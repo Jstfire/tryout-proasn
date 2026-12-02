@@ -144,7 +144,10 @@ app.all('*', async (c) => {
       })
       .on('div#root', {
         element(el) {
-          el.setInnerContent(seoMeta.preHydrationHtml, { html: true });
+          el.setInnerContent(
+            `<div class="boot-shell" aria-hidden="true"><div class="boot-bar"></div></div><noscript>${seoMeta.preHydrationHtml}</noscript>`,
+            { html: true }
+          );
         },
       })
       .transform(res);
