@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { apiFetch, saveAttemptNonce } from '../lib/api';
+import { apiFetch, formatMinutesLabel, saveAttemptNonce } from '../lib/api';
 import type { ExamSet, SubtestMeta } from '../lib/types';
 import { ChevronRightIcon, ShieldCheckIcon } from '../components/Icons';
 
@@ -56,10 +56,10 @@ export const SimulasiHubPage: React.FC = () => {
       <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="space-y-1.5 max-w-3xl">
           <h1 className="font-display text-[var(--text-h1)] font-extrabold tracking-[-0.025em] text-[var(--text-primary)]">
-            Simulasi Penuh ProASN (5 Paket x 531 Soal)
+            Simulasi Penuh ProASN (5 Paket x 621 Butir)
           </h1>
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-            Setiap paket berisi 531 butir soal unik dalam 15 subtes berantai berdurasi 150 menit dengan urutan soal teracak per attempt. Pilih kerjakan soal atau buka pembahasan langsung.
+            Setiap paket mengikuti struktur proasn.bkn.go.id: 531 soal CAT BKN (15 subtes) + 90 pernyataan slider Talent DNA = 621 butir unik berdurasi 152 menit (~2,5 jam, batas SE Kepala BKN No. 6/2026 180 menit). Pilih kerjakan soal atau buka pembahasan langsung.
           </p>
         </div>
 
@@ -113,8 +113,8 @@ export const SimulasiHubPage: React.FC = () => {
                         {s.description}
                       </p>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono-num text-[var(--text-muted)]">
-                        <span>{s.total_questions} soal</span>
-                        <span>150 menit / 15 subtes</span>
+                        <span>{s.total_questions} butir</span>
+                        <span>152 menit / 16 subtes</span>
                         {st && (
                           <span className="text-[var(--accent-text)] font-semibold">
                             Riwayat: {st.attempts}x attempt{st.bestScore !== null ? ` (Terbaik ${st.bestScore}%)` : ''}
@@ -151,10 +151,10 @@ export const SimulasiHubPage: React.FC = () => {
       <section className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
           <h2 className="font-display text-[var(--text-h2)] font-bold text-[var(--text-primary)]">
-            Struktur Resmi 15 Subtes Berantai
+            Struktur Resmi 16 Subtes Berantai (BKN 2026)
           </h2>
           <span className="text-xs text-[var(--text-muted)]">
-            Subtes 1-10 masuk skor Leaderboard; Subtes 11-15 memetakan Profil MyASN
+            Subtes 1-11 masuk skor Leaderboard; Subtes 12-16 memetakan Profil MyASN
           </span>
         </div>
 
@@ -179,7 +179,7 @@ export const SimulasiHubPage: React.FC = () => {
                     <td className="py-2.5 px-4 font-semibold text-[var(--text-primary)]">{st.title}</td>
                     <td className="py-2.5 px-4 font-mono-num font-semibold text-right">{st.question_count}</td>
                     <td className="py-2.5 px-4 font-mono-num text-right text-[var(--text-secondary)]">
-                      {Math.round(st.duration_sec / 60)} mnt
+                      {formatMinutesLabel(st.duration_sec)}
                     </td>
                     <td className="py-2.5 px-4">
                       <span
@@ -198,8 +198,8 @@ export const SimulasiHubPage: React.FC = () => {
               <tfoot className="bg-[var(--surface-subtle)] border-t border-[var(--border-strong)] font-semibold text-[var(--text-primary)]">
                 <tr>
                   <td colSpan={3} className="py-2.5 px-4">Total Satu Paket Simulasi Penuh</td>
-                  <td className="py-2.5 px-4 font-mono-num text-right">531</td>
-                  <td className="py-2.5 px-4 font-mono-num text-right">150 mnt</td>
+                  <td className="py-2.5 px-4 font-mono-num text-right">621</td>
+                  <td className="py-2.5 px-4 font-mono-num text-right">152 mnt</td>
                   <td className="py-2.5 px-4 text-xs text-[var(--text-secondary)]">Timer per subtes</td>
                 </tr>
               </tfoot>

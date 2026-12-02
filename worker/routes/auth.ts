@@ -452,7 +452,16 @@ avatarRoutes.post('/upload', async (c) => {
   const ext = detectedMime === 'image/png' ? 'png' : detectedMime === 'image/webp' ? 'webp' : 'jpg';
   const safeName = `avatar-${auth.user.username}-${Date.now()}.${ext}`;
 
-  const uploaded = await uploadAvatarToDrive(c.env, buf, safeName, detectedMime);
+  let uploaded: { id: string; name: string };
+  try {
+    uploaded = await uploadAvatarToDrive(c.env, buf, safeName, detectedMime);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('belum dikonfigurasi')) {
+      return c.json({ ok: false, error: 'Layanan Google Drive belum dikonfigurasi pada server ini', code: 'DRIVE_UNAVAILABLE' }, 503);
+    }
+    return c.json({ ok: false, error: 'Gagal mengunggah avatar ke penyimpanan awan', code: 'DRIVE_UPLOAD_FAILED' }, 502);
+  }
 
   if (auth.user.avatar_drive_id && auth.user.avatar_drive_id !== uploaded.id) {
     await deleteDriveFileQuietly(c.env, auth.user.avatar_drive_id);

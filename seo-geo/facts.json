@@ -10,8 +10,8 @@
         "locator": "SUBTESTS + EXAM_SETS"
       },
       "checks": {
-        "scope_regex": "2\\.655 soal unik",
-        "required_text": ["2.655 soal unik"],
+        "scope_regex": "3\\.105 soal unik",
+        "required_text": ["3.105 soal unik"],
         "forbidden_text": ["situs resmi BKN", "garansi lulus 100%"],
         "preserve_snippet_context": true
       }
@@ -25,8 +25,8 @@
         "locator": "EXAM_SETS"
       },
       "checks": {
-        "scope_regex": "5 paket[^.]{0,120}531 soal[^.]{0,120}15 subtes",
-        "required_text": ["5 paket", "531 soal", "15 subtes"],
+        "scope_regex": "5 paket[^.]{0,160}621[^.]{0,160}16 subtes",
+        "required_text": ["5 paket", "621", "16 subtes"],
         "forbidden_text": ["berbayar"],
         "preserve_snippet_context": true
       }

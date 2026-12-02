@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { apiFetch, formatDurationClock, getStoredNonce } from '../lib/api';
+import { apiFetch, formatDurationClock, formatMinutesLabel, getStoredNonce } from '../lib/api';
 import { soundEngine } from '../lib/sound';
 import { useExamIntegrity } from '../lib/anticheat';
 import type { ActiveQuestion } from '../lib/types';
@@ -77,6 +77,9 @@ export const ExamArenaPage: React.FC = () => {
   const [finishing, setFinishing] = useState(false);
   const [muted, setMuted] = useState(soundEngine.isMuted());
   const [showNavGrid, setShowNavGrid] = useState(false);
+  const [showInstructions, setShowInstructions] = useState(false);
+  const [dnaSliderVal, setDnaSliderVal] = useState(50);
+  const [dnaRepeatWarn, setDnaRepeatWarn] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const [transitionMsg, setTransitionMsg] = useState('');
   const [navDirection, setNavDirection] = useState<'next' | 'prev' | 'deal'>('deal');
@@ -91,6 +94,7 @@ export const ExamArenaPage: React.FC = () => {
   const lastSubIdxRef = useRef<number | null>(null);
   const cardStartMsRef = useRef<number>(Date.now());
   const autoAdvanceLockRef = useRef(false);
+  const recentDnaValsRef = useRef<number[]>([]);
 
   const loadState = useCallback(async () => {
     if (!attemptId) return;
@@ -214,8 +218,52 @@ export const ExamArenaPage: React.FC = () => {
 
   const activeQuestion: ActiveQuestion | null = mode === 'flashcard' ? currentCard : questions[currentIdx] ?? null;
 
+  useEffect(() => {
+    if (activeQuestion?.questionType === 'likert_dna') {
+      const saved =
+        activeQuestion.answered && typeof activeQuestion.earnedScore === 'number'
+          ? activeQuestion.earnedScore
+          : 50;
+      setDnaSliderVal(Math.max(0, Math.min(100, Math.round(saved))));
+    }
+  }, [activeQuestion?.itemId, activeQuestion?.questionType, activeQuestion?.answered, activeQuestion?.earnedScore]);
+
+  const dnaToBucketKey = (pct: number): 'A' | 'B' | 'C' | 'D' | 'E' => {
+    if (pct < 20) return 'A';
+    if (pct < 40) return 'B';
+    if (pct < 60) return 'C';
+    if (pct < 80) return 'D';
+    return 'E';
+  };
+
+  const getSubtestInstructionText = (q: ActiveQuestion | null): string => {
+    if (!q) return '';
+    if (q.subCategory === 'figural_matriks') {
+      return 'Perhatikan pola perubahan tiap baris dan kolom pada matriks 3x3, lalu pilih satu dari enam potongan gambar (A-F) yang paling tepat melengkapi sudut kanan bawah (?).';
+    }
+    if (q.subCategory === 'komparasi_angka') {
+      return 'Bandingkan nilai kolom A dan kolom B secara cepat tanpa alat bantu hitung, lalu pilih nilai yang lebih besar.';
+    }
+    if (q.subCategory === 'figural_rotasi' || q.subCategory === 'figural_pola') {
+      return 'Amati orientasi, arah putaran, cerminan, atau aturan deret pada gambar acuan lalu pilih satu gambar yang paling tepat.';
+    }
+    if (q.sectionCode === 'mansoskul') {
+      return 'Baca situasi kerja ASN secara saksama, lalu pilih satu dari tiga alternatif tindakan terbaik (berbobot 1-3) sesuai standar perilaku ASN.';
+    }
+    if (q.sectionCode === 'literasi_digital') {
+      return 'Pilih tindakan paling tepat terkait kecakapan, budaya, etika, dan keamanan digital ASN serta pelindungan data pribadi.';
+    }
+    if (q.questionType === 'riasec_pair') {
+      return 'Pilih secara jujur apakah pernyataan aktivitas, keterampilan, bidang tugas, atau karakteristik tersebut sesuai dengan diri Anda.';
+    }
+    if (q.questionType === 'likert_dna') {
+      return 'Geser slider antara Sangat Tidak Setuju (0%) sampai Sangat Setuju (100%) sesuai kondisi nyata diri Anda, lalu klik Simpan. Variasikan jawaban agar pemetaan 45 Talenta akurat.';
+    }
+    return 'Baca pertanyaan dengan cermat dan pilih satu jawaban yang paling tepat sebelum waktu subtes berakhir.';
+  };
+
   const submitAnswer = useCallback(
-    async (displayKey: string) => {
+    async (displayKey: string, sliderValue?: number) => {
       if (!activeQuestion || submitting) return;
       if (mode === 'flashcard' && flashFeedback) return;
       setSubmitting(true);
@@ -229,12 +277,28 @@ export const ExamArenaPage: React.FC = () => {
           body: JSON.stringify({
             itemId: activeQuestion.itemId,
             selectedDisplayKey: displayKey,
+            ...(sliderValue !== undefined ? { sliderValue } : {}),
             responseMs,
           }),
         });
 
+        if (activeQuestion.questionType === 'likert_dna' && sliderValue !== undefined) {
+          const hist = [...recentDnaValsRef.current, sliderValue].slice(-5);
+          recentDnaValsRef.current = hist;
+          setDnaRepeatWarn(hist.length >= 5 && hist.every((v) => v === sliderValue));
+        }
+
         if (mode === 'flashcard') {
-          setCurrentCard((prev) => (prev ? { ...prev, selectedDisplayKey: displayKey, answered: true } : prev));
+          setCurrentCard((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  selectedDisplayKey: displayKey,
+                  earnedScore: sliderValue ?? res.earnedScore ?? prev.earnedScore,
+                  answered: true,
+                }
+              : prev
+          );
           setFlashFeedback({
             isCorrect: res.isCorrect,
             isProfileItem: res.isProfileItem,
@@ -268,7 +332,7 @@ export const ExamArenaPage: React.FC = () => {
           setQuestions((prev) =>
             prev.map((q) =>
               q.itemId === activeQuestion.itemId
-                ? { ...q, selectedDisplayKey: displayKey, answered: true }
+                ? { ...q, selectedDisplayKey: displayKey, earnedScore: sliderValue ?? q.earnedScore, answered: true }
                 : q
             )
           );
@@ -283,7 +347,7 @@ export const ExamArenaPage: React.FC = () => {
           setQuestions((prev) =>
             prev.map((q) =>
               q.itemId === activeQuestion.itemId
-                ? { ...q, selectedDisplayKey: displayKey, answered: true }
+                ? { ...q, selectedDisplayKey: displayKey, earnedScore: sliderValue ?? res.earnedScore ?? q.earnedScore, answered: true }
                 : q
             )
           );
@@ -393,7 +457,21 @@ export const ExamArenaPage: React.FC = () => {
         return;
       }
       if (!activeQuestion || loading || finishing || showFinishConfirm) return;
-      const keyMap: Record<string, string> = { '1': 'A', '2': 'B', '3': 'C', '4': 'D', '5': 'E', a: 'A', b: 'B', c: 'C', d: 'D', e: 'E' };
+      if (activeQuestion.questionType === 'likert_dna') return;
+      const keyMap: Record<string, string> = {
+        '1': 'A',
+        '2': 'B',
+        '3': 'C',
+        '4': 'D',
+        '5': 'E',
+        '6': 'F',
+        a: 'A',
+        b: 'B',
+        c: 'C',
+        d: 'D',
+        e: 'E',
+        f: 'F',
+      };
       const mapped = keyMap[e.key.toLowerCase()];
       if (mapped && activeQuestion.options.some((o) => o.key === mapped)) {
         if (mode === 'simulasi_penuh' || !flashFeedback) {
@@ -525,7 +603,7 @@ export const ExamArenaPage: React.FC = () => {
             {subtests.map((st) => (
               <span
                 key={st.subtest_idx}
-                title={`${st.title} (${Math.round(st.duration_sec / 60)} menit)`}
+                title={`${st.title} (${formatMinutesLabel(st.duration_sec)})`}
                 className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[11px] font-mono-num font-semibold shrink-0 transition-colors duration-150 ${
                   st.status === 'active'
                     ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)] shadow-[var(--shadow-sm)]'
@@ -600,6 +678,13 @@ export const ExamArenaPage: React.FC = () => {
               </span>
               <button
                 type="button"
+                onClick={() => setShowInstructions((v) => !v)}
+                className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+              >
+                {showInstructions ? 'Tutup Instruksi' : 'Buka Instruksi'}
+              </button>
+              <button
+                type="button"
                 onClick={toggleBookmark}
                 className={`min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold transition-colors duration-150 ${
                   activeQuestion.isBookmarked
@@ -621,6 +706,13 @@ export const ExamArenaPage: React.FC = () => {
               )}
             </div>
           </div>
+
+          {showInstructions && activeQuestion && (
+            <div className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 sm:p-4 text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed shadow-[var(--shadow-sm)]">
+              <span className="font-bold text-[var(--accent-text)]">Instruksi Subtes: </span>
+              {getSubtestInstructionText(activeQuestion)}
+            </div>
+          )}
 
           {showNavGrid && mode !== 'flashcard' && (
             <div className="surface-panel p-4 feedback-unfold">
@@ -685,10 +777,92 @@ export const ExamArenaPage: React.FC = () => {
                 {activeQuestion.stem}
               </p>
 
+              {activeQuestion.questionType === 'likert_dna' ? (
+                <div className="space-y-4 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-page)] p-4 sm:p-5 select-text">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[var(--text-secondary)]">
+                      {mode !== 'flashcard' && questions.length === 90
+                        ? `Progres ${Math.min(3, Math.floor(currentIdx / 30) + 1)} / 3 (Pernyataan ${currentIdx + 1} dari 90)`
+                        : 'Skala Kesesuaian Talent DNA (0% - 100%)'}
+                    </span>
+                    <span className="px-3 py-1 rounded-[var(--radius-xs)] bg-[var(--myasn-pink)] text-white font-mono-num font-bold text-sm">
+                      {dnaSliderVal}%
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={dnaSliderVal}
+                      disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback))}
+                      onChange={(e) => setDnaSliderVal(Number(e.target.value))}
+                      aria-label="Geser slider kesesuaian Talent DNA antara 0 hingga 100 persen"
+                      className="w-full h-2.5 accent-[var(--myasn-pink)] cursor-pointer"
+                    />
+                    <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)]">
+                      <span>Sangat Tidak Setuju (0%)</span>
+                      <span>Netral (50%)</span>
+                      <span>Sangat Setuju (100%)</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-1.5 pt-1">
+                    {[
+                      { pct: 0, label: '0%', sub: 'STS' },
+                      { pct: 25, label: '25%', sub: 'TS' },
+                      { pct: 50, label: '50%', sub: 'Netral' },
+                      { pct: 75, label: '75%', sub: 'Setuju' },
+                      { pct: 100, label: '100%', sub: 'SS' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.pct}
+                        type="button"
+                        disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback))}
+                        onClick={() => setDnaSliderVal(preset.pct)}
+                        className={`py-2 px-1 rounded-[var(--radius-xs)] border text-center transition-colors duration-150 ${
+                          dnaSliderVal === preset.pct
+                            ? 'bg-[var(--surface-ink)] text-[var(--text-on-ink)] border-[var(--surface-ink)] font-bold'
+                            : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="text-xs font-mono-num font-bold">{preset.label}</div>
+                        <div className="text-[10px] opacity-80">{preset.sub}</div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {dnaRepeatWarn && (
+                    <div role="status" className="rounded-[var(--radius-sm)] bg-[var(--status-warning-soft)] border border-[var(--status-warning-border)] text-[var(--status-warning-text)] px-3 py-2 text-xs font-medium">
+                      Perhatian: terdeteksi 5 jawaban beruntun dengan nilai identik. Variasikan persentase jawaban sesuai kondisi nyata agar hasil 45 Talenta akurat.
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    <span className="text-xs text-[var(--text-muted)]">
+                      {activeQuestion.answered ? `Tersimpan: ${activeQuestion.earnedScore ?? dnaSliderVal}%` : 'Geser lalu klik Simpan'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback))}
+                      onClick={() => submitAnswer(dnaToBucketKey(dnaSliderVal), dnaSliderVal)}
+                      className="btn btn-primary btn-sm"
+                    >
+                      {submitting ? 'Menyimpan...' : activeQuestion.answered ? 'Ubah & Simpan' : 'Simpan Jawaban'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
               <div
                 className={
                   activeQuestion.options.some((o) => o.svgSpec)
-                    ? 'grid grid-cols-2 sm:grid-cols-4 gap-3'
+                    ? activeQuestion.options.length === 6
+                      ? 'grid grid-cols-2 sm:grid-cols-3 gap-3'
+                      : 'grid grid-cols-2 sm:grid-cols-4 gap-3'
+                    : activeQuestion.subCategory === 'komparasi_angka' && activeQuestion.options.length === 2
+                    ? 'grid grid-cols-2 gap-3 sm:gap-4'
                     : 'grid grid-cols-1 gap-2.5'
                 }
               >
@@ -708,7 +882,9 @@ export const ExamArenaPage: React.FC = () => {
                       ? 'var(--game-opt-c)'
                       : opt.key === 'D'
                       ? 'var(--game-opt-d)'
-                      : 'var(--game-opt-e)';
+                      : opt.key === 'E'
+                      ? 'var(--game-opt-e)'
+                      : 'var(--myasn-blue)';
 
                   let cardStyle =
                     'bg-[var(--surface-card)] border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] card-lift';
@@ -733,6 +909,7 @@ export const ExamArenaPage: React.FC = () => {
                   }
 
                   const hasSvgOpt = Boolean(opt.svgSpec);
+                  const isSpeedPair = activeQuestion.subCategory === 'komparasi_angka' && activeQuestion.options.length === 2;
                   return (
                     <button
                       key={opt.key}
@@ -743,6 +920,8 @@ export const ExamArenaPage: React.FC = () => {
                       className={`${
                         hasSvgOpt
                           ? 'min-h-[120px] rounded-[var(--radius-md)] border p-3 sm:p-4 flex flex-col-reverse sm:flex-row items-center justify-center gap-2.5 sm:gap-3.5'
+                          : isSpeedPair
+                          ? 'min-h-[88px] sm:min-h-[104px] rounded-[var(--radius-md)] border p-4 sm:p-5 flex flex-col items-center justify-center gap-2 text-center'
                           : 'min-h-[54px] rounded-[var(--radius-md)] border p-3.5 sm:px-4 text-left flex items-center gap-3.5'
                       } active:scale-[0.985] transition-[transform,background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] disabled:cursor-default ${cardStyle} ${motionCls}`}
                     >
@@ -764,6 +943,21 @@ export const ExamArenaPage: React.FC = () => {
                           </div>
                           <div className="flex items-center justify-center w-full">
                             <FiguralSvg spec={opt.svgSpec!} className="w-20 h-20 sm:w-24 sm:h-24" />
+                          </div>
+                        </>
+                      ) : isSpeedPair ? (
+                        <>
+                          <span
+                            style={{
+                              color: isRevealedCorrect || isRevealedWrong || isSelected ? '#FFFFFF' : optTintVar,
+                              borderColor: isRevealedCorrect || isRevealedWrong || isSelected ? 'transparent' : optTintVar,
+                            }}
+                            className={`w-8 h-8 rounded-[var(--radius-xs)] flex items-center justify-center shrink-0 text-xs font-mono-num font-bold ${badgeStyle}`}
+                          >
+                            {opt.key}
+                          </span>
+                          <div className="font-mono-num text-lg sm:text-2xl font-bold text-[var(--text-primary)] leading-tight break-words">
+                            {opt.text}
                           </div>
                         </>
                       ) : (
@@ -789,6 +983,7 @@ export const ExamArenaPage: React.FC = () => {
                   );
                 })}
               </div>
+              )}
 
               {flashFeedback && (
                 <div
@@ -820,9 +1015,14 @@ export const ExamArenaPage: React.FC = () => {
                       </>
                     )}
                   </div>
-                  {flashFeedback.maxScore > 1 && (
+                  {activeQuestion.questionType === 'sjt' && flashFeedback.maxScore > 1 && (
                     <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-mono-num font-bold text-[var(--text-primary)]">
                       Skor SJT: {flashFeedback.earnedScore} / {flashFeedback.maxScore}
+                    </span>
+                  )}
+                  {activeQuestion.questionType === 'likert_dna' && (
+                    <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-mono-num font-bold text-[var(--text-primary)]">
+                      Skor Kesesuaian: {flashFeedback.earnedScore}%
                     </span>
                   )}
                 </div>

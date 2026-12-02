@@ -52,52 +52,52 @@ export const JpmGauge: React.FC<{ percent: number | null; category: string | nul
 };
 
 const BOX_LABELS: Record<number, string> = {
-  1: 'Pembenahan',
-  2: 'Pelaksana',
-  3: 'Berkembang',
-  4: 'Kontributor',
-  5: 'Pilar Inti',
-  6: 'Akselerasi',
-  7: 'Spesialis',
-  8: 'Kandidat Kunci',
-  9: 'Rising Star',
+  1: 'Tidak Sesuai',
+  2: 'Kurang Sesuai',
+  3: 'Kurang Sesuai',
+  4: 'Kurang Sesuai',
+  5: 'Cukup Potensial',
+  6: 'Cukup Potensial',
+  7: 'Potensial',
+  8: 'Potensial',
+  9: 'Unggul',
 };
 
 const BOX_DETAILS: Record<number, { title: string; rec: string }> = {
   1: {
-    title: 'Kotak 1 - Pembenahan Dasar',
+    title: 'Kotak 1 - Tidak Sesuai',
     rec: 'Evaluasi penempatan tugas, pembinaan intensif disiplin kerja, dan penguatan dasar.',
   },
   2: {
-    title: 'Kotak 2 - Pelaksana Rutin',
-    rec: 'Pertahankan kontribusi kinerja rutin dengan bimbingan teknis dan penguatan SOP.',
-  },
-  3: {
-    title: 'Kotak 3 - Potensi Berkembang',
+    title: 'Kotak 2 - Kurang Sesuai',
     rec: 'Konseling kinerja untuk mengatasi hambatan kerja sekaligus pelatihan kompetensi terarah.',
   },
+  3: {
+    title: 'Kotak 3 - Kurang Sesuai',
+    rec: 'Pertahankan kontribusi kinerja rutin dengan bimbingan teknis dan penguatan SOP.',
+  },
   4: {
-    title: 'Kotak 4 - Kontributor Stabil',
-    rec: 'Berikan apresiasi kinerja tinggi dan pertimbangkan rotasi horizontal untuk penyegaran peran.',
-  },
-  5: {
-    title: 'Kotak 5 - Pilar Operasional (Core)',
-    rec: 'Penempatan selaras dengan standar saat ini disertai program pengembangan terstruktur.',
-  },
-  6: {
-    title: 'Kotak 6 - Bakat Perlu Akselerasi',
+    title: 'Kotak 4 - Kurang Sesuai',
     rec: 'Coaching intensif agar potensial ProASN yang tinggi terkonversi menjadi capaian kinerja SKP.',
   },
+  5: {
+    title: 'Kotak 5 - Cukup Potensial',
+    rec: 'Berikan apresiasi kinerja tinggi dan pertimbangkan pengayaan tugas operasional spesifik.',
+  },
+  6: {
+    title: 'Kotak 6 - Cukup Potensial',
+    rec: 'Pilar operasional: penempatan selaras standar saat ini disertai program pengembangan terstruktur.',
+  },
   7: {
-    title: 'Kotak 7 - Spesialis Andal',
+    title: 'Kotak 7 - Potensial',
     rec: 'Libatkan sebagai mentor rekan sejawat serta siapkan rencana pengayaan peran (job enrichment).',
   },
   8: {
-    title: 'Kotak 8 - Kandidat Pemimpin Kunci',
+    title: 'Kotak 8 - Potensial',
     rec: 'Kandidat pengembangan kepemimpinan strategis dan penugasan proyek lintas instansi.',
   },
   9: {
-    title: 'Kotak 9 - Rising Star (Suksesi Utama)',
+    title: 'Kotak 9 - Unggul (Talent Pool Utama)',
     rec: 'Kandidat utama Kelompok Rencana Suksesi: prioritas promosi, penghargaan, dan peran strategis.',
   },
 };
@@ -118,14 +118,14 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
   const [perfTier, setPerfTier] = useState<0 | 1 | 2>(1);
 
   const rows = [
-    [4, 7, 9],
-    [2, 5, 8],
-    [1, 3, 6],
+    [5, 7, 9],
+    [3, 6, 8],
+    [1, 2, 4],
   ];
   const matrix: number[][] = [
-    [1, 3, 6],
-    [2, 5, 8],
-    [4, 7, 9],
+    [1, 2, 4],
+    [3, 6, 8],
+    [5, 7, 9],
   ];
 
   // Sumbu X Potensial resmi BKN: Kompetensi (Mansoskul) 40% + Potensi 25% (= 65% porsi ProASN)
@@ -147,8 +147,8 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
       : null;
 
   const boxToPotTier = (b: number | null): 0 | 1 | 2 => {
-    if (b === 1 || b === 2 || b === 4) return 0;
-    if (b === 6 || b === 8 || b === 9) return 2;
+    if (b === 1 || b === 3 || b === 5) return 0;
+    if (b === 4 || b === 8 || b === 9) return 2;
     return 1;
   };
 
@@ -219,7 +219,7 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
       <div className="grid grid-cols-3 gap-1.5">
         {rows.flat().map((boxNum) => {
           const isActive = projectedBox === boxNum;
-          const isTopTier = boxNum === 9 || boxNum === 8 || boxNum === 6;
+          const isTopTier = boxNum === 9 || boxNum === 8 || boxNum === 7;
 
           return (
             <div

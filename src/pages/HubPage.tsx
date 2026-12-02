@@ -6,11 +6,11 @@ import { usePageSeo } from '../lib/seo';
 import { ChevronRightIcon } from '../components/Icons';
 
 const HUB_SECTIONS = [
-  { name: '1. Potensi Kognitif', count: '280 soal', detail: 'Numerik, Figural, Verbal, Penalaran' },
-  { name: '2. Mansoskul', count: '60 soal', detail: '9 Kompetensi Manajerial & Sosial Kultural' },
-  { name: '3. Literasi Digital', count: '45 soal', detail: 'Kecakapan, Budaya, Keamanan & Etika' },
-  { name: '4. Tripatha Karier', count: '56 butir', detail: 'Minat RIASEC & Preferensi Jalur' },
-  { name: '5. Talent DNA', count: '90 butir', detail: 'Klaster Drive, Network & Action' },
+  { name: '1. Potensi Kognitif', count: '270 soal', detail: 'Matriks 3x3 (6 opsi), Numerik, 150 Komparasi, Rotasi, Pola + Verbal' },
+  { name: '2. Mansoskul', count: '45 soal', detail: 'Subtes I Sosial Kultural (9) + Subtes II Manajerial (36)' },
+  { name: '3. Literasi Digital', count: '48 soal', detail: '4 Pilar Komdigi: Skills, Culture, Ethics, Safety (4 x 12)' },
+  { name: '4. Tripatha Karier', count: '168 butir', detail: 'Aktivitas (48), Keterampilan (48), Pekerjaan (60), Estimasi (12)' },
+  { name: '5. Talent DNA', count: '90 butir', detail: '45 Talenta Alami ESQ (Slider 0%-100%, 3 progres x 30)' },
 ];
 
 export const HubPage: React.FC = () => {
@@ -74,11 +74,11 @@ export const HubPage: React.FC = () => {
             <div className="grid grid-cols-3 gap-3 pt-4 border-t border-[var(--border-subtle)] text-xs sm:text-sm">
               <div>
                 <div className="text-[var(--text-muted)]">Total Bank Unik</div>
-                <div className="font-mono-num font-bold text-[var(--text-primary)] mt-0.5">2.655 Soal</div>
+                <div className="font-mono-num font-bold text-[var(--text-primary)] mt-0.5">3.105 Soal</div>
               </div>
               <div>
                 <div className="text-[var(--text-muted)]">Timer Per Subtes</div>
-                <div className="font-mono-num font-bold text-[var(--text-primary)] mt-0.5">15 Subtes / 150m</div>
+                <div className="font-mono-num font-bold text-[var(--text-primary)] mt-0.5">16 Subtes / 152m</div>
               </div>
               <div>
                 <div className="text-[var(--text-muted)]">Biaya Akses</div>
@@ -105,13 +105,13 @@ export const HubPage: React.FC = () => {
                 Asesmen Profiling ASN (ProASN)
               </h2>
               <p className="text-sm text-[var(--text-secondary)] mt-1.5 leading-relaxed">
-                Simulasi penuh 15 subtes berantai, Flash Card 20 detik per soal, laporan JPM & 9-Box Talenta, serta Tripatha Karier RIASEC.
+                Simulasi penuh 16 subtes berantai resmi BKN 2026, Flash Card 20 detik per soal, laporan JPM & 9-Box Talenta, serta Tripatha Karier RIASEC.
               </p>
 
               <dl className="mt-4 border-t border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] text-xs sm:text-sm">
                 <div className="py-2 flex items-center justify-between">
                   <dt className="text-[var(--text-muted)]">Bank Soal Unik</dt>
-                  <dd className="font-mono-num font-bold text-[var(--text-primary)]">5 Paket x 531 Soal</dd>
+                  <dd className="font-mono-num font-bold text-[var(--text-primary)]">5 Paket x 621 Butir</dd>
                 </div>
                 <div className="py-2 flex items-center justify-between">
                   <dt className="text-[var(--text-muted)]">Mode Latihan</dt>

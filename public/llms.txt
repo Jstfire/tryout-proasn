@@ -1,12 +1,12 @@
 # tryout.buseldata.com
 
-ProASN Arena (tryout.buseldata.com) adalah platform tryout latihan independen dan gratis (Rp 0) untuk Asesmen Profiling ASN (ProASN) 2026 di Indonesia. Tersedia 5 paket simulasi penuh (5 x 531 = 2.655 soal unik) dalam 15 subtes berantai berdurasi 150 menit: Potensi Kognitif (Numerik, Figural Rotasi, Figural Pola, Verbal, Penalaran), Kompetensi Manajerial dan Sosial Kultural (9 kompetensi), Literasi Digital (4 pilar), Tripatha Karier RIASEC, serta Talent DNA (45 bakat alami). Mendukung Mode Guest, akun tanpa verifikasi email, Flash Card 20 detik per soal anti-ulang, Pembahasan Langsung, Rapor Detail Kompetensi ala MyASN BKN, serta Leaderboard Nasional. Situs ini adalah portal latihan independen (projek iseng dari Jstfire), bukan situs resmi Badan Kepegawaian Negara (BKN).
+ProASN Arena (tryout.buseldata.com) adalah platform tryout latihan independen dan gratis (Rp 0) untuk Asesmen Profiling ASN (ProASN) 2026 di Indonesia. Tersedia 5 paket simulasi penuh (5 x 621 = 3.105 soal unik: 531 soal CAT BKN dalam 15 subtes + 90 pernyataan slider Talent DNA) berdurasi 152 menit (~2,5 jam, koridor SE Kepala BKN No. 6/2026 maks 180 menit): Potensi Kognitif (270 soal termasuk Matriks 3x3 6-pilihan dan 150 Komparasi Angka), Kompetensi Manajerial dan Sosial Kultural (9 Sosial Kultural + 36 Manajerial SJT 3 opsi), Literasi Digital (48 soal 4 pilar Komdigi), Tripatha Karier RIASEC (168 butir: 48-48-60-12), serta Talent DNA (90 pernyataan slider 45 bakat alami). Mendukung Mode Guest, akun tanpa verifikasi email, Flash Card 20 detik per soal anti-ulang, Pembahasan Langsung, Rapor Detail Kompetensi ala MyASN BKN, serta Leaderboard Nasional. Situs ini adalah portal latihan independen (projek iseng dari Jstfire), bukan situs resmi Badan Kepegawaian Negara (BKN).
 
 ## Resources
 
 - [Hub Tryout BuselData](https://tryout.buseldata.com/)
 - [Arena Utama Tryout Asesmen ProASN 2026](https://tryout.buseldata.com/AsesmenProASN)
-- [5 Paket Simulasi Penuh ProASN (531 Soal / 15 Subtes) & Pembahasan](https://tryout.buseldata.com/AsesmenProASN/simulasi)
+- [5 Paket Simulasi Penuh ProASN (621 Butir / 16 Subtes) & Pembahasan](https://tryout.buseldata.com/AsesmenProASN/simulasi)
 - [Drill Fokus per Subtes, Tripatha RIASEC & Talent DNA](https://tryout.buseldata.com/AsesmenProASN/subtes)
 - [Papan Peringkat Nasional ProASN](https://tryout.buseldata.com/AsesmenProASN/leaderboard)
 - [Pembahasan Paket Simulasi A (set_1)](https://tryout.buseldata.com/AsesmenProASN/simulasi/set_1/pembahasan)

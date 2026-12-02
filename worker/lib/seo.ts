@@ -16,7 +16,7 @@ const ORIGIN = 'https://tryout.buseldata.com';
 const OG_IMAGE = `${ORIGIN}/og-proasn.png`;
 
 const BASE_KEYWORDS =
-  'Tryout ProASN 2026, Asesmen Profiling ASN, Simulasi ProASN BKN gratis, Latihan Soal ProASN 531 soal, Potensi Kognitif Figural Numerik, Mansoskul SJT, Literasi Digital ASN, Tripatha Karier RIASEC, Talent DNA ASN, Rapor MyASN';
+  'Tryout ProASN 2026, Asesmen Profiling ASN, Simulasi ProASN BKN gratis, Latihan Soal ProASN 16 subtes, Matriks 3x3 6 pilihan, Potensi 150 Komparasi Angka Figural, Mansoskul SJT 9+36, Literasi Digital Komdigi, Tripatha Karier RIASEC 48-48-60-12, Talent DNA ESQ, Rapor MyASN';
 
 export const PROASN_FAQ_ITEMS: Array<{ q: string; a: string }> = [
   {
@@ -29,11 +29,11 @@ export const PROASN_FAQ_ITEMS: Array<{ q: string; a: string }> = [
   },
   {
     q: 'Bagaimana struktur Simulasi Penuh ProASN 2026 di aplikasi ini?',
-    a: 'Tersedia 5 paket unik (Paket A sampai E) masing-masing 531 soal dalam 15 subtes berantai berdurasi 150 menit (Potensi 280 soal, Mansoskul 60 soal, Literasi Digital 45 soal, Tripatha RIASEC 56 butir, Talent DNA 90 butir) dengan timer server independen per subtes.',
+    a: 'Tersedia 5 paket unik (Paket A sampai E) mengikuti struktur proasn.bkn.go.id: 531 soal CAT BKN dalam 15 subtes (Potensi 270 soal/56 mnt, Mansoskul 9+36 soal/39 mnt, Literasi Digital 4x12 soal/24 mnt, Tripatha 48-48-60-12/18 mnt) ditambah 90 pernyataan slider Talent DNA (15 mnt) menjadi 621 butir dalam 152 menit (~2,5 jam, koridor SE Kepala BKN No. 6/2026 maks 180 mnt).',
   },
   {
     q: 'Apa keunggulan mode Flash Card Kilat 20 detik per soal?',
-    a: 'Peserta tidak harus meluangkan waktu 150 menit penuh; soal tampil satu per satu dengan batas waktu server 20 detik per soal, langsung menampilkan jawaban Anda, kunci terbaik, bobot SJT, serta pembahasan, dan tidak mengulang soal yang sudah pernah tampil.',
+    a: 'Peserta tidak harus meluangkan waktu 152 menit penuh; soal tampil satu per satu dengan batas waktu server 20 detik per soal, langsung menampilkan jawaban Anda, kunci terbaik, bobot SJT, serta pembahasan, dan tidak mengulang soal yang sudah pernah tampil.',
   },
   {
     q: 'Bagaimana format rapor profil ala MyASN yang ditampilkan setelah selesai?',
@@ -41,7 +41,7 @@ export const PROASN_FAQ_ITEMS: Array<{ q: string; a: string }> = [
   },
 ];
 
-const PREHYDRATION_NAV = `<header><nav aria-label="Navigasi Portal ProASN"><a href="/">Hub Tryout BuselData</a> | <a href="/AsesmenProASN">Beranda ProASN</a> | <a href="/AsesmenProASN/simulasi">5 Paket Simulasi Penuh</a> | <a href="/AsesmenProASN/subtes">Drill 15 Subtes &amp; RIASEC</a> | <a href="/AsesmenProASN/leaderboard">Papan Peringkat</a> | <a href="/AsesmenProASN/simulasi/set_1/pembahasan">Pembahasan Paket A</a></nav></header>`;
+const PREHYDRATION_NAV = `<header><nav aria-label="Navigasi Portal ProASN"><a href="/">Hub Tryout BuselData</a> | <a href="/AsesmenProASN">Beranda ProASN</a> | <a href="/AsesmenProASN/simulasi">5 Paket Simulasi Penuh</a> | <a href="/AsesmenProASN/subtes">Drill 16 Subtes &amp; RIASEC</a> | <a href="/AsesmenProASN/leaderboard">Papan Peringkat</a> | <a href="/AsesmenProASN/simulasi/set_1/pembahasan">Pembahasan Paket A</a></nav></header>`;
 
 const SOFTWARE_APP_LD = {
   '@context': 'https://schema.org',
@@ -64,7 +64,7 @@ const SOFTWARE_APP_LD = {
     url: 'https://github.com/Jstfire',
   },
   featureList: [
-    '5 Paket Simulasi Penuh (5 x 531 = 2.655 soal unik) dengan 15 subtes berantai 150 menit',
+    '5 Paket Simulasi Penuh (5 x 621 = 3.105 soal unik) dengan 16 subtes berantai resmi BKN 152 menit',
     'Flash Card Kilat 20 detik per soal anti-ulang dengan pembahasan instan',
     'Rapor Detail Kompetensi ala MyASN BKN (Mansoskul /4, SIMTA 4 desimal, Literasi Digital /5, JPM, 9-Box, RIASEC, Talent DNA)',
     'Mode Guest tanpa wajib daftar dan Leaderboard 3 kategori untuk akun login',
@@ -193,8 +193,8 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
   if (pembMatch) {
     const setId = pembMatch[1];
     const pkgLetter = ({ set_1: 'A', set_2: 'B', set_3: 'C', set_4: 'D', set_5: 'E' } as Record<string, string>)[setId] || setId;
-    const title = `Pembahasan Soal ProASN 2026 Paket ${pkgLetter} (531 Soal & Kunci Jawaban) | ProASN Arena`;
-    const description = `Pelajari pembahasan lengkap 531 soal ProASN Paket ${pkgLetter} per subtes (Potensi Numerik, Figural, Verbal, Penalaran, Mansoskul, Literasi Digital, Tripatha RIASEC, Talent DNA) lengkap dengan kunci dan bobot SJT.`;
+    const title = `Pembahasan Soal ProASN 2026 Paket ${pkgLetter} (621 Butir & Kunci Jawaban) | ProASN Arena`;
+    const description = `Pelajari pembahasan lengkap 621 butir soal ProASN Paket ${pkgLetter} dalam 16 subtes (Potensi 270 soal termasuk 150 Komparasi Angka, Mansoskul 45 SJT, Literasi Digital 48 soal, Tripatha 168 butir, Talent DNA 90 butir) beserta kunci dan bobot SJT.`;
     const canonical = `${ORIGIN}${cleanPath}`;
     return {
       status: 200,
@@ -215,22 +215,22 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
           { name: `Pembahasan Paket ${pkgLetter}`, url: canonical },
         ]),
       ],
-      preHydrationHtml: `${PREHYDRATION_NAV}<main><h1>Pembahasan Lengkap Tryout ProASN 2026 Paket ${pkgLetter}</h1><p>${escapeHtmlText(description)}</p><section><h2>Cakupan 15 Subtes Paket ${pkgLetter}</h2><ul><li>Potensi Kognitif (280 soal): Numerik, Figural Rotasi, Figural Pola, Verbal, Penalaran</li><li>Kompetensi Mansoskul (60 soal): 9 kompetensi dengan bobot SJT 1-4</li><li>Literasi Digital ASN (45 soal): Digital Culture, Ethic, Safety, Skill</li><li>Tripatha Karier RIASEC (56 butir) &amp; Talent DNA (90 butir)</li></ul></section></main>`,
+      preHydrationHtml: `${PREHYDRATION_NAV}<main><h1>Pembahasan Lengkap Tryout ProASN 2026 Paket ${pkgLetter}</h1><p>${escapeHtmlText(description)}</p><section><h2>Cakupan 16 Subtes Paket ${pkgLetter}</h2><ul><li>01. Potensi Kognitif (270 soal / 56 mnt): Verbal, Numerik, 150 Komparasi Angka, Figural Rotasi &amp; Pola</li><li>02. Kompetensi Mansoskul (45 soal / 39 mnt): Manajerial (36) &amp; Sosial Kultural (9) SJT 3 opsi</li><li>03. Literasi Digital ASN (48 soal / 24 mnt): Digital Skills, Culture, Ethics, Safety (4 x 12)</li><li>04. Tripatha Karier RIASEC (168 butir / 18 mnt) &amp; 05. Talent DNA (90 butir / 15 mnt)</li></ul></section></main>`,
     };
   }
 
   // /AsesmenProASN/simulasi
   if (cleanPath === '/AsesmenProASN/simulasi') {
-    const title = '5 Paket Simulasi Penuh ProASN 2026 (531 Soal / 15 Subtes) | ProASN Arena';
+    const title = '5 Paket Simulasi Penuh ProASN 2026 (621 Butir / 16 Subtes) | ProASN Arena';
     const description =
-      'Pilih 5 paket unik simulasi CAT Profiling ASN 2026 (2.655 soal unik) lengkap dengan timer server per subtes atau langsung pelajari pembahasan setiap paket secara gratis.';
+      'Pilih 5 paket unik simulasi CAT Profiling ASN 2026 (3.105 soal unik dalam 16 subtes resmi BKN 152 menit) lengkap dengan timer server per subtes atau langsung pelajari pembahasan setiap paket secara gratis.';
     const canonical = `${ORIGIN}/AsesmenProASN/simulasi`;
     return {
       status: 200,
       isIndexable: true,
       title,
       description,
-      keywords: `Simulasi Penuh ProASN, 5 Paket ProASN 531 Soal, ${BASE_KEYWORDS}`,
+      keywords: `Simulasi Penuh ProASN, 5 Paket ProASN 16 Subtes, ${BASE_KEYWORDS}`,
       canonical,
       robots: robotsAllow,
       xRobotsTag: robotsAllow,
@@ -243,15 +243,15 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
           { name: 'Simulasi Penuh', url: canonical },
         ]),
       ],
-      preHydrationHtml: `${PREHYDRATION_NAV}<main><h1>Simulasi Penuh Asesmen ProASN 2026 (5 Paket x 531 Soal)</h1><p>${escapeHtmlText(description)}</p><ul><li><a href="/AsesmenProASN/simulasi/set_1/pembahasan">Paket Simulasi A - Pembahasan Lengkap</a></li><li><a href="/AsesmenProASN/simulasi/set_2/pembahasan">Paket Simulasi B - Pembahasan Lengkap</a></li><li><a href="/AsesmenProASN/simulasi/set_3/pembahasan">Paket Simulasi C - Pembahasan Lengkap</a></li><li><a href="/AsesmenProASN/simulasi/set_4/pembahasan">Paket Simulasi D - Pembahasan Lengkap</a></li><li><a href="/AsesmenProASN/simulasi/set_5/pembahasan">Paket Simulasi E - Pembahasan Lengkap</a></li></ul></main>`,
+      preHydrationHtml: `${PREHYDRATION_NAV}<main><h1>Simulasi Penuh Asesmen ProASN 2026 (5 Paket x 621 Butir / 16 Subtes)</h1><p>${escapeHtmlText(description)}</p><ul><li><a href="/AsesmenProASN/simulasi/set_1/pembahasan">Paket Simulasi A - Pembahasan Lengkap</a></li><li><a href="/AsesmenProASN/simulasi/set_2/pembahasan">Paket Simulasi B - Pembahasan Lengkap</a></li><li><a href="/AsesmenProASN/simulasi/set_3/pembahasan">Paket Simulasi C - Pembahasan Lengkap</a></li><li><a href="/AsesmenProASN/simulasi/set_4/pembahasan">Paket Simulasi D - Pembahasan Lengkap</a></li><li><a href="/AsesmenProASN/simulasi/set_5/pembahasan">Paket Simulasi E - Pembahasan Lengkap</a></li></ul></main>`,
     };
   }
 
   // /AsesmenProASN/subtes
   if (cleanPath === '/AsesmenProASN/subtes') {
-    const title = 'Drill 15 Subtes ProASN, Tripatha Karier RIASEC & Talent DNA | ProASN Arena';
+    const title = 'Drill 16 Subtes ProASN, Tripatha Karier RIASEC & Talent DNA | ProASN Arena';
     const description =
-      'Latih fokus 15 subtes ProASN (Potensi Numerik, Figural, Verbal, Penalaran, 9 Kompetensi Mansoskul, 4 Pilar Literasi Digital) serta isi instrumen Tripatha RIASEC & 45 Talent DNA secara mandiri.';
+      'Latih fokus 16 subtes ProASN (5 subtes Potensi termasuk Matriks 3x3 & 150 Komparasi Angka, 2 subtes Mansoskul 9+36 SJT, 4 Pilar Literasi Digital) serta isi instrumen Tripatha RIASEC 48-48-60-12 & slider 90 Talent DNA.';
     const canonical = `${ORIGIN}/AsesmenProASN/subtes`;
     return {
       status: 200,
@@ -271,7 +271,7 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
           { name: 'Drill Subtes & Instrumen', url: canonical },
         ]),
       ],
-      preHydrationHtml: `${PREHYDRATION_NAV}<main><h1>Drill 15 Subtes ProASN, Tripatha RIASEC &amp; Talent DNA</h1><p>${escapeHtmlText(description)}</p></main>`,
+      preHydrationHtml: `${PREHYDRATION_NAV}<main><h1>Drill 16 Subtes ProASN, Tripatha RIASEC &amp; Talent DNA</h1><p>${escapeHtmlText(description)}</p></main>`,
     };
   }
 
@@ -305,9 +305,9 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
 
   // /AsesmenProASN (primary ProASN landing)
   if (cleanPath === '/AsesmenProASN') {
-    const title = 'Tryout Asesmen ProASN 2026 Gratis (531 Soal CAT & Rapor ala MyASN)';
+    const title = 'Tryout Asesmen ProASN 2026 Gratis (16 Subtes BKN & Rapor ala MyASN)';
     const description =
-      'Latihan Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: 5 paket simulasi 531 soal dalam 15 subtes (2.655 soal unik), Flash Card 20 detik anti-ulang, Mansoskul, Literasi Digital, RIASEC, Talent DNA & rapor ala MyASN.';
+      'Latihan Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: 5 paket simulasi 621 butir (531 soal CAT BKN + 90 slider Talent DNA) dalam 16 subtes resmi BKN 152 menit (3.105 soal unik), Flash Card 20 detik, Mansoskul, Literasi Digital, RIASEC & rapor ala MyASN.';
     const canonical = `${ORIGIN}/AsesmenProASN`;
     return {
       status: 200,
@@ -335,7 +335,7 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
           '@type': 'Course',
           name: 'Simulasi & Latihan Asesmen Profiling ASN (ProASN) 2026',
           description:
-            'Bank latihan 2.655 soal unik dalam 5 paket x 531 soal mencakup Potensi Kognitif (280 soal), Mansoskul (60 soal), Literasi Digital (45 soal), Tripatha Karier RIASEC (56 butir), dan Talent DNA (90 butir). Portal latihan independen (bukan situs resmi BKN).',
+            'Bank latihan 3.105 soal unik dalam 5 paket x 621 butir (531 soal 4 komponen inti + 90 Talent DNA) mencakup Potensi Kognitif (270 soal), Mansoskul (45 soal), Literasi Digital (48 soal), Tripatha Karier RIASEC (168 butir), dan Talent DNA (90 butir). Portal latihan independen (bukan situs resmi BKN).',
           provider: {
             '@type': 'Person',
             name: 'Jstfire',
@@ -361,15 +361,15 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
         ]),
       ],
       preHydrationHtml: `${PREHYDRATION_NAV}<main>
-<h1>Tryout Asesmen ProASN 2026 Gratis - Simulasi 531 Soal &amp; Rapor ala MyASN</h1>
-<p>Portal latihan independen gratis (projek iseng dari <a href="https://github.com/Jstfire">Jstfire</a>, bukan situs resmi BKN) dengan bank soal 2.655 soal unik dalam 5 paket x 531 soal dan 15 subtes berantai berbatas waktu server, Mode Guest tanpa wajib daftar, Flash Card 20 detik anti-ulang, dan pemetaan JPM, 9-Box Talenta, Mansoskul skala 4, Literasi Digital, Tripatha RIASEC, serta Talent DNA.</p>
-<section><h2>Struktur 5 Bagian Utama ProASN (531 Soal / 150 Menit per Paket)</h2>
+<h1>Tryout Asesmen ProASN 2026 Gratis - Simulasi 16 Subtes BKN &amp; Rapor ala MyASN</h1>
+<p>Portal latihan independen gratis (projek iseng dari <a href="https://github.com/Jstfire">Jstfire</a>, bukan situs resmi BKN) dengan bank soal 3.105 soal unik dalam 5 paket x 621 butir dan 16 subtes berantai berbatas waktu server (152 menit), Mode Guest tanpa wajib daftar, Flash Card 20 detik anti-ulang, dan pemetaan JPM, 9-Box Talenta, Mansoskul skala 4, Literasi Digital, Tripatha RIASEC, serta Talent DNA.</p>
+<section><h2>Struktur 5 Bagian Utama ProASN (531 Soal CAT BKN + 90 Talent DNA = 621 Butir / 152 Menit)</h2>
 <ul>
-<li>1. Potensi Kognitif: 280 soal (Numerik 80, Figural Rotasi 60, Figural Pola 40, Verbal 50, Penalaran 50).</li>
-<li>2. Kompetensi Manajerial dan Sosial Kultural (Mansoskul): 60 soal (9 kompetensi, skala 1-4 dan Rekap SIMTA).</li>
-<li>3. Literasi Digital ASN: 45 soal (4 pilar: Digital Culture, Digital Ethic, Digital Safety, Digital Skill).</li>
-<li>4. Tripatha Karier (RIASEC): 56 butir pemetaan minat kerja R-I-A-S-E-C dan jalur karier.</li>
-<li>5. Talent DNA: 90 butir pemetaan 45 bakat alami dalam klaster Drive, Network, Action.</li>
+<li>1. Potensi Kognitif: 270 soal / 56 mnt (Matriks 3x3 6-pilihan 20, Numerik Dasar 30, Komparasi Cepat 150, Figural Rotasi 30, Pola Visual &amp; Verbal 40).</li>
+<li>2. Kompetensi Manajerial dan Sosial Kultural (Mansoskul): 45 soal / 39 mnt (Sub Tes I Sosial Kultural 9, Sub Tes II Manajerial 36).</li>
+<li>3. Literasi Digital ASN: 48 soal / 24 mnt (4 pilar x 12: Digital Skills, Culture, Ethics, Safety).</li>
+<li>4. Tripatha Karier (RIASEC): 168 butir / 18 mnt (48 Aktivitas, 48 Keterampilan, 60 Pekerjaan, 12 Estimasi Diri).</li>
+<li>5. Talent DNA (ESQ Handoff): 90 pernyataan / 15 mnt (slider 0%-100%, 45 bakat alami klaster Drive, Network, Action).</li>
 </ul></section>
 <section><h2>Pertanyaan Umum</h2>${PROASN_FAQ_ITEMS.map((it) => `<h3>${escapeHtmlText(it.q)}</h3><p>${escapeHtmlText(it.a)}</p>`).join('')}</section>
 </main>`,
@@ -380,7 +380,7 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
   if (cleanPath === '/') {
     const title = 'Tryout BuselData | Portal Tryout CAT Asesmen ProASN 2026 Gratis';
     const description =
-      'Portal tryout CAT independen gratis untuk Asesmen Profiling ASN (ProASN) 2026: 2.655 soal unik (5 paket x 531 soal), timer per subtes, Flash Card 20 detik, pembahasan, dan rapor profil ala MyASN. Projek iseng dari Jstfire.';
+      'Portal tryout CAT independen gratis untuk Asesmen Profiling ASN (ProASN) 2026: 3.105 soal unik (5 paket x 621 butir dalam 16 subtes resmi BKN 152 menit), Flash Card 20 detik, pembahasan, dan rapor profil ala MyASN. Projek iseng dari Jstfire.';
     const canonical = `${ORIGIN}/`;
     return {
       status: 200,
@@ -453,7 +453,7 @@ export function buildMetaHeadHtml(meta: RouteSeoMeta): string {
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Tryout Asesmen ProASN 2026 - 5 Paket 531 Soal dan Rapor ala MyASN" />
+    <meta property="og:image:alt" content="Tryout Asesmen ProASN 2026 - 5 Paket 16 Subtes BKN dan Rapor ala MyASN" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${esc(meta.title)}" />
     <meta name="twitter:description" content="${esc(meta.description)}" />

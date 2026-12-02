@@ -101,7 +101,27 @@ profileMeRoutes.get('/me', async (c) => {
   } else {
     // akumulasi: merge all scorable + profiling items across all completed non-flagged attempts
     const rows = await aggregateUserItems(c.env.DB, user.id, 'all');
-    if (rows.length > 0) report = computeMyAsnReport(rows, user.jenjang_target);
+    if (rows.length > 0) {
+      report = computeMyAsnReport(rows, user.jenjang_target);
+    } else if (simAttempts.results[0]?.id) {
+      const latestSim = await c.env.DB.prepare('SELECT * FROM attempts WHERE id = ? AND user_id = ?')
+        .bind(simAttempts.results[0].id as string, user.id)
+        .first<AttemptRow>();
+      if (latestSim) {
+        report = {
+          scoreOverall: latestSim.score_overall,
+          scorePotensi: latestSim.score_potensi,
+          scoreMansoskul: latestSim.score_mansoskul,
+          scoreLiterasi: latestSim.score_literasi,
+          jpmPercent: latestSim.jpm_percent,
+          jpmCategory: latestSim.jpm_category,
+          nineBoxPos: latestSim.nine_box_pos,
+          riasec: latestSim.riasec_json ? JSON.parse(latestSim.riasec_json) : null,
+          talentDna: latestSim.talent_dna_json ? JSON.parse(latestSim.talent_dna_json) : null,
+          detail: latestSim.detail_report_json ? JSON.parse(latestSim.detail_report_json) : null,
+        };
+      }
+    }
   }
 
   return c.json({

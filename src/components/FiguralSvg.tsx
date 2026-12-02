@@ -19,27 +19,27 @@ function renderSingleMotif(m: MotifSpec, uid: string, boxSize = 100): React.Reac
   const renderShape = () => {
     switch (m.shape) {
       case 'L':
-        return <path d="M26 20 H44 V60 H74 V78 H26 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
+        return <path d="M28 14 H44 V68 H70 V86 H28 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
       case 'flag':
         return (
           <g>
-            <rect x="28" y="18" width="8" height="64" rx="2" fill={strokeVal} />
-            <polygon points="36,20 76,34 36,48" fill={fillVal} stroke={strokeVal} strokeWidth="3.2" strokeLinejoin="round" />
+            <rect x="24" y="14" width="10" height="72" rx="2" fill={strokeVal} />
+            <polygon points="34,16 80,34 34,50" fill={fillVal} stroke={strokeVal} strokeWidth="3.2" strokeLinejoin="round" />
           </g>
         );
       case 'hook':
-        return <path d="M30 20 H66 V40 H48 V64 H72 V80 H30 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
+        return <path d="M26 16 H68 V36 H46 V66 H78 V84 H26 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
       case 'step':
-        return <path d="M22 64 H44 V42 H66 V22 H80 V78 H22 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
+        return <path d="M22 64 H42 V38 H60 V14 H78 V84 H22 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
       case 'key':
-        return <path d="M24 26 H60 V40 H78 V54 H64 V68 H50 V54 H24 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
+        return <path d="M20 26 H60 V40 H82 V56 H64 V74 H48 V56 H20 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
       case 'prong':
-        return <path d="M24 20 H42 V54 H58 V32 H74 V76 H24 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
+        return <path d="M22 16 H40 V56 H56 V28 H76 V82 H22 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
       case 'wedge':
-        return <polygon points="24,22 76,32 54,78 24,62" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
+        return <polygon points="22,16 82,36 46,84 22,60" fill={fillVal} stroke={strokeVal} strokeWidth="3.5" strokeLinejoin="round" />;
       case 'arrow':
       default:
-        return <path d="M24 44 H54 V26 L80 50 L54 74 V56 H24 V36 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.2" strokeLinejoin="round" />;
+        return <path d="M22 42 H54 V24 L82 50 L54 76 V58 H22 Z" fill={fillVal} stroke={strokeVal} strokeWidth="3.2" strokeLinejoin="round" />;
     }
   };
 

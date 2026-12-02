@@ -56,7 +56,7 @@ export type FiguralSpec =
   | { kind: 'matrix3'; cells: MotifSpec[] };
 
 export interface DisplayOption {
-  key: 'A' | 'B' | 'C' | 'D' | 'E';
+  key: 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
   text: string;
   svgSpec?: MotifSpec;
 }
@@ -72,6 +72,7 @@ export interface ActiveQuestion {
   svgSpec: FiguralSpec | null;
   options: DisplayOption[];
   selectedDisplayKey: string | null;
+  earnedScore?: number | null;
   answered: boolean;
   servedAt?: number;
   expiresAt?: number;
@@ -158,10 +159,20 @@ export interface TalentAxisXBreakdown {
   proasnPotensialPct: number | null;
 }
 
+export interface BknSummaryScale {
+  potensiScale40: number | null;
+  potensiCategory: string | null;
+  mansoskulScale36: number | null;
+  mansoskulCategory: string | null;
+  litdigScale12: number | null;
+  litdigCategory: string | null;
+}
+
 export interface MyAsnDetailReport {
   targetLevel: number;
   jenjangTarget: string;
   scorableCounts: { potensi: number; mansoskul: number; literasi_digital: number };
+  bknSummary?: BknSummaryScale;
   potensiPsychogram: Array<{ key: string; pct: number | null; scale5: number | null; count: number }>;
   mansoskul: MansoskulDetailItem[];
   mansoskulSummary?: MansoskulSummary;

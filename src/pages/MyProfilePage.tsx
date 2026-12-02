@@ -13,6 +13,16 @@ import {
 import { MyAsnDetailKompetensi } from '../components/MyAsnDetailKompetensi';
 import { UploadIcon, UserIcon } from '../components/Icons';
 
+const POTENSI_LABELS: Record<string, string> = {
+  figural_matriks: 'Matriks Figural 3x3',
+  numerik: 'Numerik & Pola Angka',
+  komparasi_angka: 'Komparasi Angka Cepat',
+  figural_rotasi: 'Figural Rotasi',
+  figural_pola: 'Figural Pola',
+  verbal: 'Verbal & Logika',
+  penalaran: 'Penalaran',
+};
+
 const JENJANG_OPTIONS = [
   { value: 'Pelaksana / Terampil', label: 'Pelaksana / Terampil (Lv 1)' },
   { value: 'Ahli Pertama', label: 'Ahli Pertama / Pengawas (Lv 2)' },
@@ -400,7 +410,9 @@ export const MyProfilePage: React.FC = () => {
                       .map((p: any) => (
                         <div key={p.key} className="space-y-1">
                           <div className="flex justify-between text-xs font-semibold">
-                            <span className="capitalize text-[var(--text-secondary)]">{p.key.replace('_', ' ')}</span>
+                            <span className="text-[var(--text-secondary)]">
+                              {POTENSI_LABELS[p.key] || p.key.replace('_', ' ')}
+                            </span>
                             <span className="font-mono-num text-[var(--text-primary)]">
                               {p.scale5} / 5 ({p.pct}%)
                             </span>

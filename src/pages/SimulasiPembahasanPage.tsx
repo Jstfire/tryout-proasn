@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { apiFetch, saveAttemptNonce } from '../lib/api';
+import { apiFetch, formatMinutesLabel, saveAttemptNonce } from '../lib/api';
 import type { ExamSet, FiguralSpec, SubtestMeta } from '../lib/types';
 import { FiguralSvg } from '../components/FiguralSvg';
 import { AlertTriangleIcon, CheckCircleIcon, ChevronRightIcon } from '../components/Icons';
@@ -27,7 +27,7 @@ export const SimulasiPembahasanPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const nav = useNavigate();
 
-  const subtestId = searchParams.get('subtestId') || 'pot_numerik';
+  const subtestId = searchParams.get('subtestId') || 'pot_tes1_matriks';
   const [examSet, setExamSet] = useState<ExamSet | null>(null);
   const [subtests, setSubtests] = useState<SubtestMeta[]>([]);
   const [activeSub, setActiveSub] = useState<SubtestMeta | null>(null);
@@ -116,7 +116,7 @@ export const SimulasiPembahasanPage: React.FC = () => {
             {examSet ? examSet.title : `Pembahasan ${setId.toUpperCase()}`}
           </h1>
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-            Pelajari kunci jawaban, bobot SJT, dan pembahasan seluruh 531 soal. Saat memulai mode ujian, urutan soal dan opsi diacak ulang.
+            Pelajari kunci jawaban, bobot SJT, dan pembahasan seluruh {examSet?.total_questions ?? 621} butir soal. Saat memulai mode ujian, urutan soal dan opsi diacak ulang.
           </p>
         </div>
 
@@ -138,10 +138,12 @@ export const SimulasiPembahasanPage: React.FC = () => {
 
       <section className="space-y-2">
         <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
-          <span className="font-semibold text-[var(--text-secondary)]">Pilih Subtes (1 - 15)</span>
+          <span className="font-semibold text-[var(--text-secondary)]">
+            Pilih Subtes (1 - {subtests.length || 16})
+          </span>
           {activeSub && (
             <span className="font-mono-num text-[var(--accent-text)] font-semibold">
-              {activeSub.question_count} Soal - Alokasi {Math.round(activeSub.duration_sec / 60)} Menit
+              {activeSub.question_count} Soal - Alokasi {formatMinutesLabel(activeSub.duration_sec)}
             </span>
           )}
         </div>
@@ -201,7 +203,9 @@ export const SimulasiPembahasanPage: React.FC = () => {
               <div
                 className={
                   q.options.some((o) => o.svgSpec)
-                    ? 'grid grid-cols-2 sm:grid-cols-4 gap-2.5'
+                    ? q.options.length === 6
+                      ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5'
+                      : 'grid grid-cols-2 sm:grid-cols-4 gap-2.5'
                     : 'grid grid-cols-1 sm:grid-cols-2 gap-2'
                 }
               >
@@ -231,13 +235,13 @@ export const SimulasiPembahasanPage: React.FC = () => {
                         )}
                       </div>
                       <div className="shrink-0 flex items-center gap-1.5">
-                        {weight !== undefined && (
+                        {weight !== undefined && weight !== '-' && (
                           <span className="text-[11px] font-mono-num text-[var(--text-muted)]">
                             {typeof weight === 'number' && q.questionType === 'sjt'
                               ? `Bobot ${weight}`
-                              : typeof weight === 'number'
-                              ? `${weight}%`
-                              : String(weight)}
+                              : q.questionType === 'likert_dna'
+                              ? `Skor ${weight}`
+                              : `Dimensi ${String(weight)}`}
                           </span>
                         )}
                         {isKey && <CheckCircleIcon className="w-4 h-4 text-[var(--status-success-text)]" />}

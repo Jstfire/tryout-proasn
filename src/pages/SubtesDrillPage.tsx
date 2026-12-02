@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { apiFetch, saveAttemptNonce } from '../lib/api';
+import { apiFetch, formatMinutesLabel, saveAttemptNonce } from '../lib/api';
 import type { SubtestMeta } from '../lib/types';
 
 export const SubtesDrillPage: React.FC = () => {
@@ -74,19 +74,19 @@ export const SubtesDrillPage: React.FC = () => {
         <div style={{ '--stagger-i': 0 } as React.CSSProperties} className="surface-panel border-t-2 border-t-[var(--accent-primary)] p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
           <div className="space-y-1.5">
             <span className="text-xs font-mono-num font-semibold text-[var(--accent-text)]">
-              56 Butir - Pemetaan Minat
+              168 Butir - Pemetaan Minat &amp; Keterampilan
             </span>
             <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
               Tripatha Karier (RIASEC)
             </h2>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-              Menghasilkan grafik heksagon RIASEC, kode 3 huruf (mis. IEC), dan preferensi 3 jalur karier ASN.
+              Menghasilkan grafik heksagon RIASEC, kode 3 huruf (mis. SIE), dan preferensi 3 jalur karier ASN sesuai format 48-48-60-12 BKN.
             </p>
           </div>
           <button
             type="button"
             disabled={launching === 'tripatha'}
-            onClick={() => startMode('subtes_drill', 'tripatha', 56, 'tripatha')}
+            onClick={() => startMode('subtes_drill', 'tripatha', 168, 'tripatha')}
             className="btn btn-primary btn-sm w-full"
           >
             {launching === 'tripatha' ? 'Memuat...' : 'Mulai Tes Tripatha'}
@@ -140,7 +140,7 @@ export const SubtesDrillPage: React.FC = () => {
 
       <section className="space-y-5">
         <h2 className="font-display text-[var(--text-h2)] font-bold text-[var(--text-primary)]">
-          Daftar 15 Subtes Individual
+          Daftar {subtests.length || 16} Subtes Individual
         </h2>
 
         <div className="space-y-5">
@@ -159,7 +159,7 @@ export const SubtesDrillPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-sm sm:text-base text-[var(--text-primary)]">{st.title}</span>
                         <span className="text-xs font-mono-num text-[var(--text-muted)]">
-                          {st.question_count} soal ({Math.round(st.duration_sec / 60)} mnt resmi)
+                          {st.question_count} soal ({formatMinutesLabel(st.duration_sec)} resmi)
                         </span>
                       </div>
                       <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">

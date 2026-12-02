@@ -139,15 +139,31 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
   }, [normalizedMansoskul]);
 
   const emergingIndicators = useMemo(() => {
-    const penalaran = detail.potensiPsychogram.find((p) => p.key === 'penalaran');
+    const kognitif =
+      detail.potensiPsychogram.find((p) => p.key === 'numerik' && p.pct !== null) ||
+      detail.potensiPsychogram.find((p) => p.key === 'figural_matriks' && p.pct !== null) ||
+      detail.potensiPsychogram.find((p) => p.key === 'figural_pola' && p.pct !== null) ||
+      detail.potensiPsychogram.find((p) => p.key === 'verbal' && p.pct !== null) ||
+      detail.potensiPsychogram.find((p) => p.key === 'penalaran' && p.pct !== null) ||
+      detail.potensiPsychogram.find((p) => p.pct !== null);
+    const kogLabel =
+      kognitif?.key === 'figural_matriks'
+        ? 'Potensi Matriks Figural 3x3'
+        : kognitif?.key === 'figural_pola'
+        ? 'Potensi Penalaran Visual'
+        : kognitif?.key === 'verbal'
+        ? 'Potensi Verbal & Logika'
+        : kognitif?.key === 'penalaran'
+        ? 'Potensi Penalaran'
+        : 'Potensi Numerik & Pola Angka';
     const perubahan = normalizedMansoskul.find((m) => m.cfg.key === 'mengelola_perubahan');
     const skill = normalizedLiterasi.find((l) => l.key === 'digital_skills');
     return [
       {
         label: 'Analisis Data & Penalaran Kritis',
-        source: 'Potensi Penalaran',
-        value: penalaran && penalaran.pct !== null ? `${penalaran.pct}%` : '-',
-        ratio: penalaran && penalaran.pct !== null ? penalaran.pct : 0,
+        source: kogLabel,
+        value: kognitif && kognitif.pct !== null ? `${kognitif.pct}%` : '-',
+        ratio: kognitif && kognitif.pct !== null ? kognitif.pct : 0,
       },
       {
         label: 'Adaptasi Perubahan & Inovasi Kerja',

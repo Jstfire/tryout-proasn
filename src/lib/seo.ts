@@ -40,23 +40,23 @@ function resolveClientMeta(pathname: string): ClientMetaEntry {
     const pkg = ({ set_1: 'A', set_2: 'B', set_3: 'C', set_4: 'D', set_5: 'E' } as Record<string, string>)[pm[1]] || pm[1];
     return {
       title: `Pembahasan Soal ProASN 2026 Paket ${pkg} | ProASN Arena`,
-      description: `Pembahasan lengkap 531 soal Tryout ProASN 2026 Paket ${pkg} per subtes lengkap dengan kunci dan bobot SJT.`,
+      description: `Pembahasan lengkap 621 butir soal Tryout ProASN 2026 Paket ${pkg} dalam 16 subtes lengkap dengan kunci dan bobot SJT.`,
       canonical: `${ORIGIN}${clean}`,
       robots: allow,
     };
   }
   if (clean === '/AsesmenProASN/simulasi') {
     return {
-      title: '5 Paket Simulasi Penuh ProASN 2026 (531 Soal / 15 Subtes) | ProASN Arena',
-      description: 'Pilih 5 paket simulasi CAT Profiling ASN 2026 (2.655 soal unik) atau pelajari pembahasan langsung.',
+      title: '5 Paket Simulasi Penuh ProASN 2026 (621 Butir / 16 Subtes) | ProASN Arena',
+      description: 'Pilih 5 paket simulasi CAT Profiling ASN 2026 (3.105 soal unik dalam 16 subtes resmi BKN 152 menit) atau pelajari pembahasan langsung.',
       canonical: `${ORIGIN}/AsesmenProASN/simulasi`,
       robots: allow,
     };
   }
   if (clean === '/AsesmenProASN/subtes') {
     return {
-      title: 'Drill 15 Subtes ProASN, Tripatha RIASEC & Talent DNA | ProASN Arena',
-      description: 'Latih fokus 15 subtes ProASN serta isi instrumen Tripatha RIASEC dan 45 Talent DNA.',
+      title: 'Drill 16 Subtes ProASN, Tripatha RIASEC & Talent DNA | ProASN Arena',
+      description: 'Latih fokus 16 subtes ProASN serta isi instrumen Tripatha RIASEC 48-48-60-12 dan slider 90 Talent DNA.',
       canonical: `${ORIGIN}/AsesmenProASN/subtes`,
       robots: allow,
     };
@@ -71,15 +71,15 @@ function resolveClientMeta(pathname: string): ClientMetaEntry {
   }
   if (clean === '/AsesmenProASN') {
     return {
-      title: 'Tryout Asesmen ProASN 2026 Gratis (531 Soal CAT & Rapor ala MyASN)',
-      description: 'Latihan Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: 5 paket simulasi 531 soal dalam 15 subtes (2.655 soal unik), Flash Card 20 detik anti-ulang, Mansoskul, Literasi Digital, RIASEC, Talent DNA & rapor ala MyASN.',
+      title: 'Tryout Asesmen ProASN 2026 Gratis (16 Subtes BKN & Rapor ala MyASN)',
+      description: 'Latihan Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: 5 paket simulasi 621 butir (531 CAT BKN + 90 slider Talent DNA) dalam 16 subtes resmi BKN 152 menit (3.105 soal unik), Flash Card 20 detik anti-ulang, Mansoskul, Literasi Digital, RIASEC & rapor ala MyASN.',
       canonical: `${ORIGIN}/AsesmenProASN`,
       robots: allow,
     };
   }
   return {
     title: 'Tryout BuselData | Portal Tryout CAT Asesmen ProASN 2026 Gratis',
-    description: 'Portal tryout CAT independen gratis untuk Asesmen Profiling ASN (ProASN) 2026: 2.655 soal unik (5 paket x 531 soal), timer per subtes, Flash Card 20 detik, dan rapor profil ala MyASN.',
+    description: 'Portal tryout CAT independen gratis untuk Asesmen Profiling ASN (ProASN) 2026: 3.105 soal unik (5 paket x 621 butir dalam 16 subtes resmi BKN 152 menit), Flash Card 20 detik, dan rapor profil ala MyASN.',
     canonical: `${ORIGIN}/`,
     robots: allow,
   };

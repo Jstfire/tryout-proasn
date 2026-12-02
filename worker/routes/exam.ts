@@ -19,12 +19,13 @@ const StartSchema = z.object({
   mode: z.enum(['simulasi_penuh', 'flashcard', 'subtes_drill', 'blitz_sprint', 'review_salah']),
   setId: z.enum(['set_1', 'set_2', 'set_3', 'set_4', 'set_5']).optional(),
   sectionOrSubtest: z.string().max(40).optional(),
-  questionCount: z.number().int().min(5).max(531).optional(),
+  questionCount: z.number().int().min(5).max(621).optional(),
 });
 
 const AnswerSchema = z.object({
   itemId: z.string().min(4).max(64),
-  selectedDisplayKey: z.enum(['A', 'B', 'C', 'D', 'E']),
+  selectedDisplayKey: z.enum(['A', 'B', 'C', 'D', 'E', 'F']),
+  sliderValue: z.number().int().min(0).max(100).optional(),
   responseMs: z.number().int().min(0).max(3_600_000).optional(),
 });
 
@@ -58,7 +59,7 @@ function buildOptionShuffle(q: QuestionRow): {
     for (const o of rawOpts) map[o.key] = o.key;
     return { displayOptions: rawOpts, optionMap: map };
   }
-  const letters = ['A', 'B', 'C', 'D', 'E'];
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
   const shuffled = shuffleArray(rawOpts);
   const map: Record<string, string> = {};
   const displayOptions = shuffled.map((o, idx) => {
@@ -381,7 +382,7 @@ examRoutes.get('/sets/:setId/pembahasan', async (c) => {
     sort_order: number;
   }>();
 
-  const requestedSub = c.req.query('subtestId') || subtests.results[0]?.id || 'pot_numerik';
+  const requestedSub = c.req.query('subtestId') || subtests.results[0]?.id || 'pot_tes1_matriks';
   const activeSub = subtests.results.find((s) => s.id === requestedSub) || subtests.results[0];
 
   const qRes = await c.env.DB.prepare(
@@ -484,7 +485,7 @@ examRoutes.post('/attempts/start', async (c) => {
     }
   } else if (mode === 'flashcard') {
     const filter = sectionOrSubtest || 'all';
-    const desiredCount = questionCount ?? 531;
+    const desiredCount = questionCount ?? 363;
 
     // Collect previously served question_ids for this user or guest across prior Flash Card sessions
     // so next Flash Card questions never repeat previous ones!
@@ -544,7 +545,7 @@ examRoutes.post('/attempts/start', async (c) => {
       questions: qSlice,
     });
   } else if (mode === 'subtes_drill') {
-    const target = sectionOrSubtest || 'pot_numerik';
+    const target = sectionOrSubtest || 'pot_tes1_matriks';
     const stMeta = subtestsMeta.results.find((s) => s.id === target);
     const isSec = ['potensi', 'mansoskul', 'literasi_digital', 'tripatha', 'talent_dna'].includes(target);
     const desiredCount = questionCount ?? (stMeta ? stMeta.question_count : 20);
@@ -554,29 +555,42 @@ examRoutes.post('/attempts/start', async (c) => {
     const qRes = await c.env.DB.prepare(sql).bind(target, desiredCount).all<QuestionRow>();
     const isScorable =
       target === 'tripatha' || target === 'talent_dna' || (stMeta && stMeta.is_scorable === 0) ? 0 : 1;
-    const perQ = target.startsWith('mansoskul') ? 36 : target.startsWith('litdig') ? 30 : 20;
+    const durationSec = stMeta
+      ? Math.max(30, Math.round((stMeta.duration_sec / Math.max(1, stMeta.question_count)) * qRes.results.length))
+      : target === 'tripatha'
+      ? Math.max(60, Math.round((1080 / 168) * qRes.results.length))
+      : target === 'talent_dna'
+      ? Math.max(60, Math.round((900 / 90) * qRes.results.length))
+      : qRes.results.length * (target.startsWith('mansoskul') ? 52 : target.startsWith('litdig') ? 30 : 12);
     selectedSubtests.push({
       subtestId: target,
       sectionCode: stMeta?.section_code || target,
       title: stMeta?.title || `Latihan Fokus: ${target}`,
       isScorable,
-      durationSec: qRes.results.length * perQ,
+      durationSec,
       questions: qRes.results,
     });
   } else if (mode === 'blitz_sprint') {
     // 5 micro-sprints x 5 questions = 25 rapid context switches
-    const sprintTargets = ['pot_numerik', 'pot_figural_rotasi', 'pot_verbal', 'mansoskul_1', 'litdig_2'];
-    for (const tid of sprintTargets) {
-      const stMeta = subtestsMeta.results.find((s) => s.id === tid)!;
+    const sprintConfigs: Array<{ id: string; sec: number }> = [
+      { id: 'pot_tes1_matriks', sec: 90 },
+      { id: 'pot_tes3_komparasi', sec: 40 },
+      { id: 'pot_tes2_numerik', sec: 120 },
+      { id: 'mansoskul_manajerial', sec: 240 },
+      { id: 'litdig_safety', sec: 150 },
+    ];
+    for (const cfg of sprintConfigs) {
+      const stMeta = subtestsMeta.results.find((s) => s.id === cfg.id);
+      if (!stMeta) continue;
       const qRes = await c.env.DB.prepare('SELECT * FROM questions WHERE subtest_id = ? ORDER BY RANDOM() LIMIT 5')
-        .bind(tid)
+        .bind(cfg.id)
         .all<QuestionRow>();
       selectedSubtests.push({
-        subtestId: tid,
+        subtestId: cfg.id,
         sectionCode: stMeta.section_code,
         title: `Blitz: ${stMeta.title}`,
         isScorable: 1,
-        durationSec: tid === 'mansoskul_1' ? 150 : 90,
+        durationSec: cfg.sec,
         questions: qRes.results,
       });
     }
@@ -658,7 +672,9 @@ examRoutes.post('/attempts/start', async (c) => {
       if (q.question_type === 'sjt' && q.option_weights_json) {
         const w = JSON.parse(q.option_weights_json) as Record<string, number>;
         maxScore = Math.max(...Object.values(w));
-      } else if (q.question_type === 'riasec_pair' || q.question_type === 'likert_dna') {
+      } else if (q.question_type === 'likert_dna') {
+        maxScore = 100;
+      } else if (q.question_type === 'riasec_pair') {
         maxScore = 0;
       }
       stmts.push(
@@ -690,6 +706,16 @@ examRoutes.get('/attempts/:id/state', async (c) => {
   if (attemptOrRes instanceof Response) return attemptOrRes;
 
   const attempt = await syncAttemptTimers(c.env.DB, attemptOrRes);
+  if (attempt.status === 'abandoned') {
+    return c.json(
+      {
+        ok: false,
+        error: 'Sesi lama ini telah diarsipkan karena struktur soal diperbarui ke 16 subtes resmi ProASN 2026. Silakan mulai sesi baru.',
+        code: 'ATTEMPT_ABANDONED',
+      },
+      409
+    );
+  }
   if (attempt.status === 'completed') {
     return c.json({ ok: true, status: 'completed', attemptId: attempt.id });
   }
@@ -784,6 +810,7 @@ examRoutes.get('/attempts/:id/state', async (c) => {
         svgSpec: item.svg_spec_json ? JSON.parse(item.svg_spec_json) : null,
         options: displayOptions,
         selectedDisplayKey: item.selected_display_key,
+        earnedScore: item.earned_score ?? null,
         answered: Boolean(item.answered_at),
         servedAt,
         expiresAt,
@@ -820,6 +847,7 @@ examRoutes.get('/attempts/:id/state', async (c) => {
       svgSpec: r.svg_spec_json ? JSON.parse(r.svg_spec_json) : null,
       options: dispOpts,
       selectedDisplayKey: r.selected_display_key,
+      earnedScore: r.earned_score ?? null,
       answered: Boolean(r.answered_at),
     };
   });
@@ -859,7 +887,7 @@ examRoutes.post('/attempts/:id/answer', async (c) => {
   const parsed = AnswerSchema.safeParse(body);
   if (!parsed.success) return c.json({ ok: false, error: 'Pilihan jawaban tidak valid' }, 400);
 
-  const { itemId, selectedDisplayKey, responseMs } = parsed.data;
+  const { itemId, selectedDisplayKey, sliderValue, responseMs } = parsed.data;
   const now = Date.now();
 
   const item = await c.env.DB.prepare(
@@ -916,8 +944,13 @@ examRoutes.post('/attempts/:id/answer', async (c) => {
     earnedScore = weights[canonicalKey] ?? 0;
     const maxW = Math.max(...Object.values(weights));
     isCorrect = earnedScore >= maxW ? 1 : 0;
-    earnedPoints = earnedScore * 20;
-  } else if (item.question_type === 'riasec_pair' || item.question_type === 'likert_dna') {
+    earnedPoints = maxW > 0 ? Math.round((earnedScore / maxW) * 100) : 0;
+  } else if (item.question_type === 'likert_dna') {
+    const weights = item.option_weights_json ? (JSON.parse(item.option_weights_json) as Record<string, number>) : {};
+    isCorrect = null;
+    earnedScore = sliderValue !== undefined ? sliderValue : (weights[canonicalKey] ?? 50);
+    earnedPoints = 15;
+  } else if (item.question_type === 'riasec_pair') {
     isCorrect = null;
     earnedScore = 0;
     earnedPoints = 15;
@@ -1183,7 +1216,7 @@ examRoutes.get('/attempts/:id/result', async (c) => {
                   q.id as question_id, q.section_code, q.sub_category, q.question_type, q.stem, q.svg_spec_json, q.options_json, q.correct_option, q.explanation
            FROM attempt_items ai JOIN questions q ON q.id = ai.question_id
            WHERE ai.attempt_id = ?
-           ORDER BY ai.subtest_idx ASC, ai.item_order ASC LIMIT 600`;
+           ORDER BY ai.subtest_idx ASC, ai.item_order ASC LIMIT 621`;
 
     const rRes =
       attempt.mode === 'flashcard'

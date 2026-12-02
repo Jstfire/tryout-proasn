@@ -54,3 +54,9 @@ export function formatDurationClock(totalSec: number): string {
   }
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
+
+export function formatMinutesLabel(sec: number): string {
+  const mins = sec / 60;
+  if (Number.isInteger(mins)) return `${mins} mnt`;
+  return `${mins.toFixed(1).replace('.', ',')} mnt`;
+}

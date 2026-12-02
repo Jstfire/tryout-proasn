@@ -8,12 +8,12 @@ Platform tryout CAT independen dan gratis (`Rp 0`) untuk latihan persiapan **Ase
 
 ## Fitur Utama
 
-- **5 Paket Simulasi Penuh (5 x 531 = 2.655 soal unik):** Mengikuti struktur 15 subtes berantai berdurasi 150 menit dengan timer server independen dan pengacakan urutan soal/opsi per attempt:
-  1. **Potensi Kognitif (280 soal):** Numerik (80), Figural Rotasi & Pencerminan (60), Figural Pola & Matriks (40), Verbal (50), Penalaran (50).
-  2. **Kompetensi Manajerial & Sosial Kultural / Mansoskul (60 soal):** 9 kompetensi Permenpan RB dengan bobot Situational Judgment Test (SJT).
-  3. **Literasi Digital (45 soal):** Digital Skills, Digital Culture, Digital Ethics, dan Digital Safety.
-  4. **Tripatha Karier / RIASEC (56 butir):** Pemetaan Holland R-I-A-S-E-C dan jalur karier.
-  5. **Talent DNA (90 butir):** 45 bakat alami dalam klaster Drive, Network, dan Action.
+- **5 Paket Simulasi Penuh (5 x 621 = 3.105 soal unik):** Mengikuti struktur resmi `proasn.bkn.go.id` (531 soal CAT BKN dalam 15 subtes + 90 pernyataan slider Talent DNA = 621 butir dalam 152 menit / ~2,5 jam, koridor SE Kepala BKN No. 6/2026 maks 180 menit):
+  1. **Potensi Kognitif (270 soal / 56 menit):** Matriks Gambar 3x3 6 pilihan A-F (20), Numerik & Pola Angka (30), Kecepatan Perbandingan Angka A vs B (150), Figural Rotasi (30), Pola Visual Ringan & Penalaran Verbal (40).
+  2. **Kompetensi Manajerial & Sosial Kultural / Mansoskul (45 soal / 39 menit):** Studi kasus SJT 3 opsi terkalibrasi (Sub Tes I Sosial Kultural 9 + Sub Tes II Manajerial 36).
+  3. **Literasi Digital (48 soal / 24 menit):** 4 Pilar Komdigi x 12 soal (Digital Skills, Digital Culture, Digital Ethics, Digital Safety).
+  4. **Tripatha Karier / RIASEC (168 butir / 18 menit):** Model SDS Holland presisi (Aktivitas 48, Keterampilan 48, Pekerjaan 60, Estimasi Diri 12).
+  5. **Talent DNA (90 pernyataan / 15 menit):** Handoff 3 halaman x 30 pernyataan dengan slider `0%-100%` memetakan 45 bakat alami klaster Drive, Network, dan Action.
 - **5 Mode Latihan:**
   - **Simulasi Penuh** + opsi **Langsung ke Pembahasan** (otomatis terblokir saat ujian paket yang sama sedang aktif).
   - **Flash Card Kilat** (20 detik per soal, langsung menampilkan soal, jawaban Anda, kunci terbaik, bobot SJT, pembahasan, dan jaminan anti-ulang).

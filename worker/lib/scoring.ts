@@ -70,15 +70,15 @@ export const RIASEC_META: Record<string, { name: string; title: string; summary:
 };
 
 export const NINE_BOX_RECOMMENDATIONS: Record<number, { title: string; performance: string; potential: string; action: string }> = {
-  1: { title: 'Kotak 1 - Pembenahan Dasar', performance: 'Di Bawah Ekspektasi', potential: 'Rendah', action: 'Evaluasi penempatan tugas, pembinaan intensif disiplin kerja, dan bimbingan teknis dasar.' },
-  2: { title: 'Kotak 2 - Pelaksana Rutin', performance: 'Sesuai Ekspektasi', potential: 'Rendah', action: 'Pertahankan kontribusi rutin dengan bimbingan kinerja dan penguatan SOP kerja.' },
-  3: { title: 'Kotak 3 - Potensi Berkembang', performance: 'Di Bawah Ekspektasi', potential: 'Menengah', action: 'Konseling kinerja untuk mengatasi hambatan kerja sekaligus pelatihan kompetensi terarah.' },
-  4: { title: 'Kotak 4 - Kontributor Stabil', performance: 'Di Atas Ekspektasi', potential: 'Rendah', action: 'Berikan apresiasi kinerja dan pertimbangkan rotasi horizontal untuk penyegaran tugas.' },
-  5: { title: 'Kotak 5 - Pilar Operasional (Core)', performance: 'Sesuai Ekspektasi', potential: 'Menengah', action: 'Penempatan sesuai kompetensi saat ini disertai program pengembangan terstruktur menuju level berikutnya.' },
-  6: { title: 'Kotak 6 - Bakat Perlu Akselerasi', performance: 'Di Bawah Ekspektasi', potential: 'Tinggi', action: 'Coaching intensif dan penugasan proyek menantang agar potensi tinggi terkonversi menjadi kinerja nyata.' },
-  7: { title: 'Kotak 7 - Senior / Spesialis Andal', performance: 'Di Atas Ekspektasi', potential: 'Menengah', action: 'Libatkan sebagai mentor rekan sejawat serta siapkan rencana pengayaan peran (job enrichment).' },
-  8: { title: 'Kotak 8 - Kandidat Pemimpin Kunci', performance: 'Sesuai Ekspektasi', potential: 'Tinggi', action: 'Masukkan dalam kandidat pengembangan kepemimpinan strategis dan proyek lintas instansi.' },
-  9: { title: 'Kotak 9 - Rising Star (Suksesi Utama)', performance: 'Di Atas Ekspektasi', potential: 'Tinggi', action: 'Kandidat utama Kelompok Rencana Suksesi Nasional: prioritas promosi, penghargaan, dan penugasan strategis.' },
+  1: { title: 'Kotak 1 - Tidak Sesuai', performance: 'Di Bawah Ekspektasi', potential: 'Rendah', action: 'Evaluasi penempatan tugas, pembinaan intensif disiplin kerja, dan bimbingan teknis dasar.' },
+  2: { title: 'Kotak 2 - Kurang Sesuai', performance: 'Di Bawah Ekspektasi', potential: 'Menengah', action: 'Konseling kinerja untuk mengatasi hambatan kerja sekaligus pelatihan kompetensi terarah.' },
+  3: { title: 'Kotak 3 - Kurang Sesuai', performance: 'Sesuai Ekspektasi', potential: 'Rendah', action: 'Pertahankan kontribusi rutin dengan bimbingan kinerja dan penguatan SOP kerja.' },
+  4: { title: 'Kotak 4 - Kurang Sesuai', performance: 'Di Bawah Ekspektasi', potential: 'Tinggi', action: 'Coaching intensif dan penugasan proyek menantang agar potensial tinggi terkonversi menjadi kinerja nyata.' },
+  5: { title: 'Kotak 5 - Cukup Potensial', performance: 'Di Atas Ekspektasi', potential: 'Rendah', action: 'Berikan apresiasi kinerja tinggi dan pertimbangkan pengayaan tugas operasional spesifik.' },
+  6: { title: 'Kotak 6 - Cukup Potensial', performance: 'Sesuai Ekspektasi', potential: 'Menengah', action: 'Pilar operasional: penempatan sesuai kompetensi saat ini disertai program pengembangan terstruktur menuju level berikutnya.' },
+  7: { title: 'Kotak 7 - Potensial', performance: 'Di Atas Ekspektasi', potential: 'Menengah', action: 'Libatkan sebagai mentor rekan sejawat serta siapkan rencana pengayaan peran (job enrichment).' },
+  8: { title: 'Kotak 8 - Potensial', performance: 'Sesuai Ekspektasi', potential: 'Tinggi', action: 'Masukkan dalam kandidat pengembangan kepemimpinan strategis dan proyek lintas instansi.' },
+  9: { title: 'Kotak 9 - Unggul (Talent Pool Utama)', performance: 'Di Atas Ekspektasi', potential: 'Tinggi', action: 'Kandidat utama Kelompok Rencana Suksesi: prioritas promosi, penghargaan, dan peran strategis.' },
 };
 
 export function targetLevelForJenjang(jenjang: string): number {
@@ -122,11 +122,12 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
   };
 
   const potFacets: Record<string, { earned: number; max: number; count: number }> = {
+    figural_matriks: { earned: 0, max: 0, count: 0 },
     numerik: { earned: 0, max: 0, count: 0 },
+    komparasi_angka: { earned: 0, max: 0, count: 0 },
     figural_rotasi: { earned: 0, max: 0, count: 0 },
     figural_pola: { earned: 0, max: 0, count: 0 },
     verbal: { earned: 0, max: 0, count: 0 },
-    penalaran: { earned: 0, max: 0, count: 0 },
   };
 
   const mansoskulComp: Record<string, { earned: number; max: number; count: number }> = {};
@@ -140,6 +141,7 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
   }
 
   // Non-scorable profiling accumulators
+  let tripathaAnsweredCount = 0;
   const riasecCounts: Record<string, number> = { R: 0, I: 0, A: 0, S: 0, E: 0, C: 0 };
   const riasecTotalShown: Record<string, number> = { R: 0, I: 0, A: 0, S: 0, E: 0, C: 0 };
   const jalurCounts: Record<string, number> = { struktural: 0, fungsional: 0, strategis: 0 };
@@ -154,7 +156,11 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
       if (r.is_correct === 1) b.correct += 1;
 
       if (r.section_code === 'potensi') {
-        const sub = potFacets[r.sub_category] ? r.sub_category : 'penalaran';
+        const sub = potFacets[r.sub_category]
+          ? r.sub_category
+          : r.sub_category === 'penalaran'
+          ? 'verbal'
+          : 'numerik';
         potFacets[sub].earned += r.earned_score;
         potFacets[sub].max += r.max_score;
         potFacets[sub].count += 1;
@@ -172,15 +178,21 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
     } else if (r.section_code === 'tripatha' && r.option_weights_json) {
       try {
         const weights = JSON.parse(r.option_weights_json) as Record<string, string>;
-        if (r.sub_category === 'riasec') {
+        if (r.sub_category.startsWith('riasec')) {
           for (const dim of Object.values(weights)) {
-            if (riasecTotalShown[dim] !== undefined) riasecTotalShown[dim] += 1;
+            if (dim && riasecTotalShown[dim] !== undefined) riasecTotalShown[dim] += 1;
           }
-          if (r.selected_canonical_key && weights[r.selected_canonical_key]) {
+          if (r.selected_canonical_key) {
+            tripathaAnsweredCount += 1;
             const chosen = weights[r.selected_canonical_key];
-            if (riasecCounts[chosen] !== undefined) riasecCounts[chosen] += 1;
+            if (chosen && riasecCounts[chosen] !== undefined) riasecCounts[chosen] += 1;
+            if (r.selected_canonical_key === 'A' && r.competency_tag.includes(':')) {
+              const [, track] = r.competency_tag.split(':');
+              if (track && jalurCounts[track] !== undefined) jalurCounts[track] += 1;
+            }
           }
         } else if (r.sub_category === 'jalur_karier' && r.selected_canonical_key) {
+          tripathaAnsweredCount += 1;
           const chosen = weights[r.selected_canonical_key];
           if (chosen && jalurCounts[chosen] !== undefined) jalurCounts[chosen] += 1;
         }
@@ -190,7 +202,7 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
     } else if (r.section_code === 'talent_dna' && r.option_weights_json && r.selected_canonical_key) {
       try {
         const weights = JSON.parse(r.option_weights_json) as Record<string, number>;
-        const val = weights[r.selected_canonical_key];
+        const val = r.max_score === 100 ? r.earned_score : weights[r.selected_canonical_key];
         if (typeof val === 'number') {
           const [cluster = 'drive', code = r.competency_tag, label = r.competency_tag] = r.competency_tag.split(':');
           if (!talentMap[code]) {
@@ -280,9 +292,9 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
     const potTier = proasnPotensialPct >= 75 ? 2 : proasnPotensialPct >= 55 ? 1 : 0; // 0=Rendah,1=Menengah,2=Tinggi
     const perfTier = 1; // Sesuai Ekspektasi (Penilaian Kinerja ASN di luar tes ProASN)
     const matrix: number[][] = [
-      [1, 3, 6],
-      [2, 5, 8],
-      [4, 7, 9],
+      [1, 2, 4],
+      [3, 6, 8],
+      [5, 7, 9],
     ];
     nineBoxPos = matrix[perfTier][potTier];
   }
@@ -347,7 +359,7 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
 
   // Tripatha RIASEC + Jalur Karier
   const riasecTotalAnswers = Object.values(riasecCounts).reduce((a, b) => a + b, 0);
-  const riasecProfile = riasecTotalAnswers > 0
+  const riasecProfile = tripathaAnsweredCount > 0 || riasecTotalAnswers > 0
     ? (() => {
         const dims = (['R', 'I', 'A', 'S', 'E', 'C'] as const).map((code) => {
           const chosen = riasecCounts[code];
@@ -366,7 +378,7 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
         }));
         return {
           hollandCode,
-          totalAnswered: riasecTotalAnswers,
+          totalAnswered: Math.max(tripathaAnsweredCount, riasecTotalAnswers),
           dimensions: dims,
           topDimensions: sorted.slice(0, 3),
           careerTracks,
@@ -419,6 +431,30 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
     idpRecommendations.push('Seluruh indikator kompetensi telah memenuhi atau melampaui standar target; pertahankan melalui penugasan proyek lintas unit.');
   }
 
+  const bknSummary = {
+    potensiScale40: scorePotensi !== null ? Math.round((scorePotensi / 100) * 40 * 10) / 10 : null,
+    potensiCategory:
+      scorePotensi === null ? null : scorePotensi >= 75 ? 'Tinggi' : scorePotensi >= 58 ? 'Menengah' : 'Rendah',
+    mansoskulScale36: mansoskulSummary.nilaiKuantitatif,
+    mansoskulCategory:
+      scoreMansoskul === null
+        ? null
+        : scoreMansoskul >= 90
+        ? 'Optimal'
+        : scoreMansoskul >= 70
+        ? 'Cukup Optimal'
+        : 'Kurang Optimal',
+    litdigScale12: scoreLiterasi !== null ? Math.round((scoreLiterasi / 100) * 12 * 10) / 10 : null,
+    litdigCategory:
+      scoreLiterasi === null
+        ? null
+        : scoreLiterasi >= 85
+        ? 'Optimal'
+        : scoreLiterasi >= 70
+        ? 'Cukup Optimal'
+        : 'Kurang Optimal',
+  };
+
   return {
     scoreOverall,
     scorePotensi,
@@ -438,6 +474,7 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
         mansoskul: secBuckets.mansoskul.count,
         literasi_digital: secBuckets.literasi_digital.count,
       },
+      bknSummary,
       potensiPsychogram,
       mansoskul: mansoskulDetails,
       mansoskulSummary,

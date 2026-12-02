@@ -14,6 +14,16 @@ import { FiguralSvg } from '../components/FiguralSvg';
 import { AnimatedNumber, BurstConfetti } from '../components/MotionEffects';
 import { CheckCircleIcon, ShieldCheckIcon, XCircleIcon } from '../components/Icons';
 
+const POTENSI_LABELS: Record<string, string> = {
+  figural_matriks: 'Matriks Figural 3x3',
+  numerik: 'Numerik & Pola Angka',
+  komparasi_angka: 'Komparasi Angka Cepat',
+  figural_rotasi: 'Figural Rotasi',
+  figural_pola: 'Figural Pola',
+  verbal: 'Verbal & Logika',
+  penalaran: 'Penalaran',
+};
+
 export const ResultReportPage: React.FC = () => {
   const { user } = useAuth();
   const { attemptId = '' } = useParams();
@@ -141,6 +151,64 @@ export const ResultReportPage: React.FC = () => {
 
       {tab === 'myasn' ? (
         <div className="space-y-5 enter-panel">
+          {detail?.bknSummary && (
+            <section aria-label="Ringkasan Capaian Layar Akhir ProASN" className="surface-panel p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                  Ringkasan Capaian (Skala Layar Akhir ProASN BKN)
+                </h2>
+                <span className="text-xs text-[var(--text-muted)]">Integrasi MyASN dalam 2x24 jam pada tes resmi</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+                <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-page)] p-3 space-y-1">
+                  <div className="text-[var(--text-muted)] font-semibold">Tes Potensi</div>
+                  <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                    {detail.bknSummary.potensiScale40 !== null ? `${detail.bknSummary.potensiScale40} / 40` : '-'}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[var(--accent-text)]">
+                    {detail.bknSummary.potensiCategory || 'Belum diisi'}
+                  </div>
+                </div>
+                <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-page)] p-3 space-y-1">
+                  <div className="text-[var(--text-muted)] font-semibold">Mansoskul</div>
+                  <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                    {detail.bknSummary.mansoskulScale36 !== null ? `${detail.bknSummary.mansoskulScale36} / 36` : '-'}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[var(--accent-text)]">
+                    {detail.bknSummary.mansoskulCategory || 'Belum diisi'}
+                  </div>
+                </div>
+                <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-page)] p-3 space-y-1">
+                  <div className="text-[var(--text-muted)] font-semibold">Literasi Digital</div>
+                  <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                    {detail.bknSummary.litdigScale12 !== null ? `${detail.bknSummary.litdigScale12} / 12` : '-'}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[var(--accent-text)]">
+                    {detail.bknSummary.litdigCategory || 'Belum diisi'}
+                  </div>
+                </div>
+                <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-page)] p-3 space-y-1">
+                  <div className="text-[var(--text-muted)] font-semibold">Tripatha Karir ASN</div>
+                  <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                    {riasec ? riasec.hollandCode : '-'}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Kode Dominan R/I/A/S/E/C
+                  </div>
+                </div>
+                <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-page)] p-3 space-y-1">
+                  <div className="text-[var(--text-muted)] font-semibold">Hasil Talent DNA</div>
+                  <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                    {talentDna ? `${talentDna.totalTalentsMeasured} Talenta` : '-'}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    10 Teratas | 5 Terbawah
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
           {detail && (
             <MyAsnDetailKompetensi
               detail={detail}
@@ -184,7 +252,9 @@ export const ResultReportPage: React.FC = () => {
                       .map((p) => (
                         <div key={p.key} className="space-y-1">
                           <div className="flex justify-between text-xs font-semibold">
-                            <span className="capitalize text-[var(--text-secondary)]">{p.key.replace('_', ' ')}</span>
+                            <span className="text-[var(--text-secondary)]">
+                              {POTENSI_LABELS[p.key] || p.key.replace('_', ' ')}
+                            </span>
                             <span className="font-mono-num text-[var(--text-primary)]">
                               {p.scale5} / 5 ({p.pct}%)
                             </span>

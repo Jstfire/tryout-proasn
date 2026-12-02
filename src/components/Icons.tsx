@@ -250,6 +250,13 @@ export const OptionShapeBadge: React.FC<{ letter: string; className?: string }> 
       </svg>
     );
   }
+  if (letter === 'F') {
+    return (
+      <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+        <polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
       <polygon points="12,2 15,8.5 22,9.3 17,14 18.3,21 12,17.6 5.7,21 7,14 2,9.3 9,8.5" />

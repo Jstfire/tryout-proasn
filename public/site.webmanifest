@@ -1,7 +1,7 @@
 {
   "name": "ProASN Arena - Tryout Asesmen ProASN 2026",
   "short_name": "ProASN Arena",
-  "description": "Platform Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: Simulasi 531 Soal (15 subtes), Flash Card, Drill Subtes, Tripatha RIASEC, Talent DNA, dan Rapor ala MyASN.",
+  "description": "Platform Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: Simulasi 621 Butir (16 subtes resmi BKN), Flash Card, Drill Subtes, Tripatha RIASEC, Talent DNA, dan Rapor ala MyASN.",
   "start_url": "/AsesmenProASN",
   "scope": "/",
   "display": "standalone",
