@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { usePageSeo } from './lib/seo';
@@ -65,7 +65,18 @@ const ProAsnLayout: React.FC = () => {
               Jstfire
             </a>
           </span>
-          <span className="font-mono-num">tryout.buseldata.com/AsesmenProASN</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Link to="/AsesmenProASN/simulasi" className="hover:text-[var(--text-primary)] hover:underline">
+              Simulasi
+            </Link>
+            <Link to="/AsesmenProASN/subtes" className="hover:text-[var(--text-primary)] hover:underline">
+              Subtes
+            </Link>
+            <Link to="/AsesmenProASN/leaderboard" className="hover:text-[var(--text-primary)] hover:underline">
+              Peringkat
+            </Link>
+            <span>Portal latihan independen (bukan situs resmi BKN)</span>
+          </div>
         </div>
       </footer>
     </div>

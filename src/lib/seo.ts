@@ -72,7 +72,7 @@ function resolveClientMeta(pathname: string): ClientMetaEntry {
   if (clean === '/AsesmenProASN') {
     return {
       title: 'Tryout Asesmen ProASN 2026 Gratis (531 Soal CAT & Rapor ala MyASN)',
-      description: 'Latihan Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: 5 paket simulasi 531 soal dalam 15 subtes, Flash Card 20 detik, Mansoskul, Literasi Digital, RIASEC, Talent DNA & rapor ala MyASN.',
+      description: 'Latihan Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: 5 paket simulasi 531 soal dalam 15 subtes (2.655 soal unik), Flash Card 20 detik anti-ulang, Mansoskul, Literasi Digital, RIASEC, Talent DNA & rapor ala MyASN.',
       canonical: `${ORIGIN}/AsesmenProASN`,
       robots: allow,
     };
@@ -85,15 +85,22 @@ function resolveClientMeta(pathname: string): ClientMetaEntry {
   };
 }
 
+function setMetaAttr(selector: string, attr: string, value: string) {
+  const el = document.querySelector(selector);
+  if (el) el.setAttribute(attr, value);
+}
+
 export function usePageSeo(pathname: string) {
   useEffect(() => {
     const meta = resolveClientMeta(pathname);
     document.title = meta.title;
-    const descEl = document.querySelector('meta[name="description"]');
-    if (descEl) descEl.setAttribute('content', meta.description);
-    const robotsEl = document.querySelector('meta[name="robots"]');
-    if (robotsEl) robotsEl.setAttribute('content', meta.robots);
-    const canonEl = document.querySelector('link[rel="canonical"]');
-    if (canonEl) canonEl.setAttribute('href', meta.canonical);
+    setMetaAttr('meta[name="description"]', 'content', meta.description);
+    setMetaAttr('meta[name="robots"]', 'content', meta.robots);
+    setMetaAttr('link[rel="canonical"]', 'href', meta.canonical);
+    setMetaAttr('meta[property="og:title"]', 'content', meta.title);
+    setMetaAttr('meta[property="og:description"]', 'content', meta.description);
+    setMetaAttr('meta[property="og:url"]', 'content', meta.canonical);
+    setMetaAttr('meta[name="twitter:title"]', 'content', meta.title);
+    setMetaAttr('meta[name="twitter:description"]', 'content', meta.description);
   }, [pathname]);
 }

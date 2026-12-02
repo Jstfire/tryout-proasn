@@ -10,14 +10,18 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": [
-      "/",
-      "/AsesmenProASN",
-      "/AsesmenProASN/*",
-      "/api/*",
-      "/wp-*",
-      "/.env*",
-      "/.git/*",
-      "/xmlrpc*"
+      "/*",
+      "!/assets/*",
+      "!/brand/*",
+      "!/favicon.svg",
+      "!/apple-touch-icon.png",
+      "!/og-proasn.png",
+      "!/theme-init.js",
+      "!/site.webmanifest",
+      "!/robots.txt",
+      "!/sitemap.xml",
+      "!/llms.txt",
+      "!/your-indexnow-key.txt"
     ]
   },
   "routes": [

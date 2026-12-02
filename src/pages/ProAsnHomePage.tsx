@@ -430,11 +430,15 @@ export const ProAsnHomePage: React.FC = () => {
             },
             {
               q: 'Bagaimana struktur Simulasi Penuh ProASN 2026 di aplikasi ini?',
-              a: 'Tersedia 5 paket unik (Paket A sampai E) masing-masing 531 soal dalam 15 subtes berantai berdurasi 150 menit dengan timer server independen per subtes.',
+              a: 'Tersedia 5 paket unik (Paket A sampai E) masing-masing 531 soal dalam 15 subtes berantai berdurasi 150 menit (Potensi 280 soal, Mansoskul 60 soal, Literasi Digital 45 soal, Tripatha RIASEC 56 butir, Talent DNA 90 butir) dengan timer server independen per subtes.',
+            },
+            {
+              q: 'Apa keunggulan mode Flash Card Kilat 20 detik per soal?',
+              a: 'Peserta tidak harus meluangkan waktu 150 menit penuh; soal tampil satu per satu dengan batas waktu server 20 detik per soal, langsung menampilkan jawaban Anda, kunci terbaik, bobot SJT, serta pembahasan, dan tidak mengulang soal yang sudah pernah tampil.',
             },
             {
               q: 'Bagaimana format rapor profil ala MyASN yang ditampilkan setelah selesai?',
-              a: 'Rapor mencakup Detail Kompetensi (Mansoskul skala 1-4 beserta Nilai Kuantitatif dan Riwayat SIMTA 4 desimal, Literasi Digital skala 1-5), JPM, 9-Box Talenta, Psikogram Potensi, Tripatha RIASEC, serta Talent DNA.',
+              a: 'Rapor mencakup tampilan Detail Kompetensi (Manajerial dan Sosiokultural skala 1-4 beserta Nilai Kuantitatif dan Riwayat SIMTA 4 desimal, Literasi Digital skala 1-5), Job-Person Match (JPM), Pemetaan 9 Kotak Talenta, Psikogram Potensi, Tripatha Karier RIASEC, serta Talent DNA.',
             },
           ].map((faq, faqIdx) => (
             <div key={faq.q} style={{ '--stagger-i': faqIdx } as React.CSSProperties} className="surface-panel p-4 space-y-1.5 card-lift stagger-item">

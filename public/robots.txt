@@ -15,12 +15,6 @@ Disallow: /AsesmenProASN/profil
 
 User-agent: Googlebot
 Allow: /
-Allow: /AsesmenProASN
-Allow: /AsesmenProASN/simulasi
-Allow: /AsesmenProASN/subtes
-Allow: /AsesmenProASN/leaderboard
-Allow: /assets/
-Allow: /brand/
 Disallow: /api/
 Disallow: /AsesmenProASN/exam/
 Disallow: /AsesmenProASN/hasil/
@@ -30,12 +24,33 @@ Disallow: /AsesmenProASN/profil
 
 User-agent: Bingbot
 Allow: /
-Allow: /AsesmenProASN
-Allow: /AsesmenProASN/simulasi
-Allow: /AsesmenProASN/subtes
-Allow: /AsesmenProASN/leaderboard
-Allow: /assets/
-Allow: /brand/
+Disallow: /api/
+Disallow: /AsesmenProASN/exam/
+Disallow: /AsesmenProASN/hasil/
+Disallow: /AsesmenProASN/login
+Disallow: /AsesmenProASN/register
+Disallow: /AsesmenProASN/profil
+
+User-agent: DuckDuckBot
+Allow: /
+Disallow: /api/
+Disallow: /AsesmenProASN/exam/
+Disallow: /AsesmenProASN/hasil/
+Disallow: /AsesmenProASN/login
+Disallow: /AsesmenProASN/register
+Disallow: /AsesmenProASN/profil
+
+User-agent: Applebot
+Allow: /
+Disallow: /api/
+Disallow: /AsesmenProASN/exam/
+Disallow: /AsesmenProASN/hasil/
+Disallow: /AsesmenProASN/login
+Disallow: /AsesmenProASN/register
+Disallow: /AsesmenProASN/profil
+
+User-agent: Google-Extended
+Allow: /
 Disallow: /api/
 Disallow: /AsesmenProASN/exam/
 Disallow: /AsesmenProASN/hasil/
@@ -45,12 +60,6 @@ Disallow: /AsesmenProASN/profil
 
 User-agent: OAI-SearchBot
 Allow: /
-Allow: /AsesmenProASN
-Allow: /AsesmenProASN/simulasi
-Allow: /AsesmenProASN/subtes
-Allow: /AsesmenProASN/leaderboard
-Allow: /assets/
-Allow: /brand/
 Disallow: /api/
 Disallow: /AsesmenProASN/exam/
 Disallow: /AsesmenProASN/hasil/
@@ -60,12 +69,15 @@ Disallow: /AsesmenProASN/profil
 
 User-agent: ChatGPT-User
 Allow: /
-Allow: /AsesmenProASN
-Allow: /AsesmenProASN/simulasi
-Allow: /AsesmenProASN/subtes
-Allow: /AsesmenProASN/leaderboard
-Allow: /assets/
-Allow: /brand/
+Disallow: /api/
+Disallow: /AsesmenProASN/exam/
+Disallow: /AsesmenProASN/hasil/
+Disallow: /AsesmenProASN/login
+Disallow: /AsesmenProASN/register
+Disallow: /AsesmenProASN/profil
+
+User-agent: GPTBot
+Allow: /
 Disallow: /api/
 Disallow: /AsesmenProASN/exam/
 Disallow: /AsesmenProASN/hasil/
@@ -75,12 +87,6 @@ Disallow: /AsesmenProASN/profil
 
 User-agent: PerplexityBot
 Allow: /
-Allow: /AsesmenProASN
-Allow: /AsesmenProASN/simulasi
-Allow: /AsesmenProASN/subtes
-Allow: /AsesmenProASN/leaderboard
-Allow: /assets/
-Allow: /brand/
 Disallow: /api/
 Disallow: /AsesmenProASN/exam/
 Disallow: /AsesmenProASN/hasil/
@@ -90,12 +96,6 @@ Disallow: /AsesmenProASN/profil
 
 User-agent: Perplexity-User
 Allow: /
-Allow: /AsesmenProASN
-Allow: /AsesmenProASN/simulasi
-Allow: /AsesmenProASN/subtes
-Allow: /AsesmenProASN/leaderboard
-Allow: /assets/
-Allow: /brand/
 Disallow: /api/
 Disallow: /AsesmenProASN/exam/
 Disallow: /AsesmenProASN/hasil/
@@ -105,12 +105,6 @@ Disallow: /AsesmenProASN/profil
 
 User-agent: Claude-SearchBot
 Allow: /
-Allow: /AsesmenProASN
-Allow: /AsesmenProASN/simulasi
-Allow: /AsesmenProASN/subtes
-Allow: /AsesmenProASN/leaderboard
-Allow: /assets/
-Allow: /brand/
 Disallow: /api/
 Disallow: /AsesmenProASN/exam/
 Disallow: /AsesmenProASN/hasil/
@@ -120,12 +114,15 @@ Disallow: /AsesmenProASN/profil
 
 User-agent: Claude-User
 Allow: /
-Allow: /AsesmenProASN
-Allow: /AsesmenProASN/simulasi
-Allow: /AsesmenProASN/subtes
-Allow: /AsesmenProASN/leaderboard
-Allow: /assets/
-Allow: /brand/
+Disallow: /api/
+Disallow: /AsesmenProASN/exam/
+Disallow: /AsesmenProASN/hasil/
+Disallow: /AsesmenProASN/login
+Disallow: /AsesmenProASN/register
+Disallow: /AsesmenProASN/profil
+
+User-agent: ClaudeBot
+Allow: /
 Disallow: /api/
 Disallow: /AsesmenProASN/exam/
 Disallow: /AsesmenProASN/hasil/

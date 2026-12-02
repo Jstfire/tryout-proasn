@@ -23,7 +23,23 @@ export const HubPage: React.FC = () => {
         className="border-b border-[var(--border-subtle)] nav-elevated backdrop-blur-md sticky top-0 z-30"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4">
-          <BrandLockup subtitle="tryout.buseldata.com" markClassName="w-8 h-8" />
+          <BrandLockup subtitle="Portal CAT ASN Gratis" markClassName="w-8 h-8" />
+          <nav aria-label="Navigasi hub" className="hidden lg:flex items-stretch h-full gap-1.5">
+            {[
+              { to: '/AsesmenProASN', label: 'Arena ProASN' },
+              { to: '/AsesmenProASN/simulasi', label: 'Simulasi' },
+              { to: '/AsesmenProASN/subtes', label: 'Subtes' },
+              { to: '/AsesmenProASN/leaderboard', label: 'Peringkat' },
+            ].map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="relative inline-flex items-center px-3.5 py-2 my-auto rounded-[var(--radius-sm)] text-[13.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors duration-150"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
           <div className="flex items-center gap-2 shrink-0">
             <ThemeToggle />
             <Link to="/AsesmenProASN/login" className="hidden sm:inline-flex btn btn-ghost btn-sm">
@@ -140,7 +156,21 @@ export const HubPage: React.FC = () => {
               Jstfire
             </a>
           </span>
-          <span className="font-mono-num">tryout.buseldata.com</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Link to="/AsesmenProASN" className="hover:text-[var(--text-primary)] hover:underline">
+              Arena ProASN
+            </Link>
+            <Link to="/AsesmenProASN/simulasi" className="hover:text-[var(--text-primary)] hover:underline">
+              Simulasi
+            </Link>
+            <Link to="/AsesmenProASN/subtes" className="hover:text-[var(--text-primary)] hover:underline">
+              Subtes
+            </Link>
+            <Link to="/AsesmenProASN/leaderboard" className="hover:text-[var(--text-primary)] hover:underline">
+              Peringkat
+            </Link>
+            <span>Gratis - bukan situs resmi BKN</span>
+          </div>
         </div>
       </main>
     </div>

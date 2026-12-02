@@ -698,6 +698,22 @@
   animation: themeIconSpin 260ms var(--ease-spring) both;
 }
 
+@keyframes navIndicatorIn {
+  from {
+    opacity: 0;
+    transform: scaleX(0.25);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.nav-indicator-in {
+  transform-origin: center;
+  animation: navIndicatorIn 240ms var(--ease-spring) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -729,7 +745,8 @@
   .bar-grow-x,
   .gauge-arc-draw,
   .nine-box-pulse,
-  .theme-icon-spin {
+  .theme-icon-spin,
+  .nav-indicator-in {
     animation: none !important;
     transition: none !important;
     transform: none !important;

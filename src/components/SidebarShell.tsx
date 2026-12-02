@@ -139,7 +139,7 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                     title={collapsed ? it.label : undefined}
                     aria-label={it.label}
                     aria-current={active ? 'page' : undefined}
-                    className={`min-h-[42px] px-2.5 rounded-[var(--radius-sm)] flex items-center gap-2.5 text-sm transition-colors duration-150 ${
+                    className={`relative min-h-[42px] px-2.5 rounded-[var(--radius-sm)] flex items-center gap-2.5 text-sm transition-colors duration-150 ${
                       collapsed ? 'justify-center' : ''
                     } ${
                       active
@@ -147,6 +147,12 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                         : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] font-medium'
                     }`}
                   >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent-primary)]"
+                      />
+                    )}
                     <Icon className="w-4 h-4 shrink-0" />
                     {!collapsed && <span className="truncate">{it.label}</span>}
                   </Link>
@@ -170,7 +176,7 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                     title={collapsed ? it.label : undefined}
                     aria-label={it.label}
                     aria-current={active ? 'page' : undefined}
-                    className={`min-h-[42px] px-2.5 rounded-[var(--radius-sm)] flex items-center gap-2.5 text-sm transition-colors duration-150 ${
+                    className={`relative min-h-[42px] px-2.5 rounded-[var(--radius-sm)] flex items-center gap-2.5 text-sm transition-colors duration-150 ${
                       collapsed ? 'justify-center' : ''
                     } ${
                       active
@@ -178,6 +184,12 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                         : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] font-medium'
                     }`}
                   >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent-primary)]"
+                      />
+                    )}
                     <Icon className="w-4 h-4 shrink-0" />
                     {!collapsed && <span className="truncate">{it.label}</span>}
                   </Link>
@@ -295,7 +307,18 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                 Jstfire
               </a>
             </span>
-            <span className="font-mono-num">tryout.buseldata.com/AsesmenProASN</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Link to="/AsesmenProASN/simulasi" className="hover:text-[var(--text-primary)] hover:underline">
+                Simulasi
+              </Link>
+              <Link to="/AsesmenProASN/subtes" className="hover:text-[var(--text-primary)] hover:underline">
+                Subtes
+              </Link>
+              <Link to="/AsesmenProASN/leaderboard" className="hover:text-[var(--text-primary)] hover:underline">
+                Peringkat
+              </Link>
+              <span>Portal latihan independen (bukan situs resmi BKN)</span>
+            </div>
           </div>
         </footer>
       </div>
