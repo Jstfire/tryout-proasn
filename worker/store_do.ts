@@ -140,6 +140,11 @@ export class ProAsnStoreDO implements DurableObject {
         progress_json TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       );
+
+      DELETE FROM sessions_do WHERE user_id IN (SELECT id FROM users_do WHERE username_lower LIKE 'qa_live_%');
+      DELETE FROM attempts_do WHERE user_id IN (SELECT id FROM users_do WHERE username_lower LIKE 'qa_live_%');
+      DELETE FROM uqp_do WHERE user_id IN (SELECT id FROM users_do WHERE username_lower LIKE 'qa_live_%');
+      DELETE FROM users_do WHERE username_lower LIKE 'qa_live_%';
     `);
     this.initialized = true;
   }

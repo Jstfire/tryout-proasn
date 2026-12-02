@@ -184,7 +184,7 @@ export const AudioControlPopover: React.FC = () => {
                 onChange={(e) => handleVolumeChange(Number(e.target.value))}
                 className="flex-1 h-2 accent-[var(--accent-primary)] cursor-pointer"
               />
-              <span className="w-9 text-right text-[11px] font-mono-num font-bold text-[var(--text-primary)]">
+              <span className="shrink-0 w-11 text-right text-[11px] font-mono-num font-bold text-[var(--text-primary)]">
                 {vol}%
               </span>
             </div>

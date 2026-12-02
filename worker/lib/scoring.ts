@@ -427,8 +427,14 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
       idpRecommendations.push(`Ikuti penguatan ${l.label} (capaian ${l.pct}%) terutama penerapan SPBE dan pelindungan data pribadi.`);
     }
   }
+  const hasMansoskulOrLitdig =
+    mansoskulDetails.some((m) => m.count > 0) || literasiDetails.some((l) => l.count > 0);
   if (idpRecommendations.length === 0 && scoreOverall !== null) {
-    idpRecommendations.push('Seluruh indikator kompetensi telah memenuhi atau melampaui standar target; pertahankan melalui penugasan proyek lintas unit.');
+    if (hasMansoskulOrLitdig) {
+      idpRecommendations.push('Seluruh indikator kompetensi telah memenuhi atau melampaui standar target; pertahankan melalui penugasan proyek lintas unit.');
+    } else {
+      idpRecommendations.push('Kerjakan subtes Mansoskul dan Literasi Digital untuk memetakan gap kompetensi dan rekomendasi IDP secara utuh.');
+    }
   }
 
   const bknSummary = {
