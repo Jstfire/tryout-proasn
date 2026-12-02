@@ -38,6 +38,20 @@
       "migrations_dir": "migrations"
     }
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PROASN_STORE",
+        "class_name": "ProAsnStoreDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["ProAsnStoreDO"]
+    }
+  ],
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1

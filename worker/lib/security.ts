@@ -1,5 +1,6 @@
 import type { Context } from 'hono';
 import type { Env } from '../types';
+import { storeRpc } from '../store_do';
 
 const DEV_FALLBACK_SECRET = 'tryout-proasn-local-dev-secret-change-in-prod-2026';
 
@@ -121,13 +122,18 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
   return out;
 }
 
+export const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 365; // 365 days
+
 export function serializeCookie(
   name: string,
   value: string,
   opts: { maxAge?: number; httpOnly?: boolean; secure?: boolean; sameSite?: 'Lax' | 'Strict' | 'None'; path?: string }
 ): string {
   const segs = [`${name}=${encodeURIComponent(value)}`, `Path=${opts.path ?? '/'}`];
-  if (opts.maxAge !== undefined) segs.push(`Max-Age=${opts.maxAge}`);
+  if (opts.maxAge !== undefined) {
+    segs.push(`Max-Age=${opts.maxAge}`);
+    segs.push(`Expires=${new Date(Date.now() + opts.maxAge * 1000).toUTCString()}`);
+  }
   if (opts.httpOnly !== false) segs.push('HttpOnly');
   if (opts.secure) segs.push('Secure');
   segs.push(`SameSite=${opts.sameSite ?? 'Lax'}`);
@@ -176,33 +182,20 @@ export const BLOCKED_SCAN_PATTERNS = [
 ];
 
 export async function checkRateLimit(
-  db: D1Database,
+  env: Env,
   bucketKey: string,
   limit: number,
   windowMs: number
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number }> {
-  const now = Date.now();
-  const row = await db
-    .prepare('SELECT count, reset_at FROM rate_limits WHERE bucket_key = ?')
-    .bind(bucketKey)
-    .first<{ count: number; reset_at: number }>();
-
-  if (!row || row.reset_at <= now) {
-    const resetAt = now + windowMs;
-    await db
-      .prepare(
-        'INSERT INTO rate_limits (bucket_key, count, reset_at) VALUES (?, 1, ?) ON CONFLICT(bucket_key) DO UPDATE SET count = 1, reset_at = excluded.reset_at'
-      )
-      .bind(bucketKey, resetAt)
-      .run();
-    return { allowed: true, remaining: limit - 1, resetAt };
+  try {
+    const res = await storeRpc<{ ok: boolean; allowed: boolean; remaining: number; resetAt: number }>(
+      env,
+      'checkRateLimit',
+      { bucketKey, limit, windowMs }
+    );
+    if (res && typeof res.allowed === 'boolean') return res;
+  } catch {
+    // Allow gracefully on transient DO hiccup
   }
-
-  if (row.count >= limit) {
-    return { allowed: false, remaining: 0, resetAt: row.reset_at };
-  }
-
-  const nextCount = row.count + 1;
-  await db.prepare('UPDATE rate_limits SET count = ? WHERE bucket_key = ?').bind(nextCount, bucketKey).run();
-  return { allowed: true, remaining: limit - nextCount, resetAt: row.reset_at };
+  return { allowed: true, remaining: limit, resetAt: Date.now() + windowMs };
 }

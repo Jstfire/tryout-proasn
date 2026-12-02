@@ -714,6 +714,115 @@
   animation: navIndicatorIn 240ms var(--ease-spring) both;
 }
 
+@keyframes urgentVignettePulse {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes countdownDigitPop {
+  0% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes comboBannerSlam {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, 3px, 0) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes answerFlashPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.015);
+  }
+}
+
+@keyframes bknRedPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(185, 28, 28, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(185, 28, 28, 0);
+  }
+}
+
+@keyframes eqBounce1 {
+  0%, 100% { transform: scaleY(0.5); }
+  50% { transform: scaleY(1.1); }
+}
+@keyframes eqBounce2 {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.42); }
+}
+@keyframes eqBounce3 {
+  0%, 100% { transform: scaleY(0.65); }
+  50% { transform: scaleY(1.15); }
+}
+
+.urgent-vignette-pulse {
+  animation: urgentVignettePulse 850ms ease-in-out infinite;
+}
+
+.countdown-digit-pop {
+  animation: countdownDigitPop 280ms var(--ease-spring) both;
+}
+
+.combo-banner-slam {
+  animation: comboBannerSlam 420ms var(--ease-spring) both;
+}
+
+.answer-flash-pulse {
+  animation: answerFlashPulse 680ms var(--ease-out) both;
+}
+
+.bkn-red-pulse {
+  animation: bknRedPulse 1.8s ease-in-out infinite;
+}
+
+.eq-bar-1 {
+  transform-origin: bottom;
+  animation: eqBounce1 680ms ease-in-out infinite;
+}
+.eq-bar-2 {
+  transform-origin: bottom;
+  animation: eqBounce2 560ms ease-in-out infinite;
+}
+.eq-bar-3 {
+  transform-origin: bottom;
+  animation: eqBounce3 740ms ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -746,7 +855,15 @@
   .gauge-arc-draw,
   .nine-box-pulse,
   .theme-icon-spin,
-  .nav-indicator-in {
+  .nav-indicator-in,
+  .urgent-vignette-pulse,
+  .countdown-digit-pop,
+  .combo-banner-slam,
+  .answer-flash-pulse,
+  .bkn-red-pulse,
+  .eq-bar-1,
+  .eq-bar-2,
+  .eq-bar-3 {
     animation: none !important;
     transition: none !important;
     transform: none !important;

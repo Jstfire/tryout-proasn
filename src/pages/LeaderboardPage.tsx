@@ -41,7 +41,7 @@ export const LeaderboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div role="tablist" aria-label="Kategori papan peringkat" className="segmented-track w-fit">
+        <div role="tablist" aria-label="Kategori papan peringkat" className="segmented-track w-fit max-w-full flex-nowrap overflow-x-auto shrink-0">
           {[
             { id: 'akumulasi', label: 'Akumulasi Total' },
             { id: 'simulasi', label: 'Simulasi Penuh' },
@@ -53,7 +53,7 @@ export const LeaderboardPage: React.FC = () => {
               role="tab"
               aria-selected={tab === t.id}
               onClick={() => setTab(t.id as any)}
-              className="segmented-tab"
+              className="segmented-tab whitespace-nowrap shrink-0"
             >
               {t.label}
             </button>

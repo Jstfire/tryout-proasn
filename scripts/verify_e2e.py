@@ -100,13 +100,16 @@ def main() -> None:
     cA = Client()
     cB = Client()
 
-    st, _, regA = cA.json("POST", "/api/auth/register", {
+    st, hdr_reg, regA = cA.json("POST", "/api/auth/register", {
         "name": "Andi QA ProASN",
         "username": uA,
         "email": f"{uA}@example.com",
         "password": "Password123!",
     })
     assert st == 201 and regA["user"]["username"] == uA, f"Reg A fail: {st} {regA}"
+    assert "Max-Age=31536000" in hdr_reg.get("set-cookie", "") and "Expires=" in hdr_reg.get("set-cookie", ""), (
+        f"Expected 365-day persistent session cookie, got {hdr_reg.get('set-cookie')}"
+    )
 
     st, _, regB = cB.json("POST", "/api/auth/register", {
         "name": "Bima Peer QA",
@@ -157,6 +160,20 @@ def main() -> None:
     st_bn, _, _ = cA.json("GET", f"/api/attempts/{sim_id}/state", headers={"X-Attempt-Nonce": "wrong_nonce"})
     assert st_bn == 409, f"Expected 409 on bad nonce, got {st_bn}"
 
+    # Initial authentic BKN Daftar Tes state (cannot jump to subtest 2!)
+    st_dt, _, dt_state = cA.json("GET", f"/api/attempts/{sim_id}/state", headers={"X-Attempt-Nonce": sim_nonce})
+    assert st_dt == 200 and dt_state["viewPhase"] == "daftar_tes", f"Expected daftar_tes, got {dt_state}"
+    assert dt_state["subtests"][0]["status"] == "pending_intro" and dt_state["subtests"][1]["status"] == "locked"
+
+    st_jump, _, _ = cA.json("POST", f"/api/attempts/{sim_id}/open-instruksi", {"subtestIdx": 2}, headers={"X-Attempt-Nonce": sim_nonce})
+    assert st_jump == 403, f"Expected 403 SUBTEST_LOCKED on subtest jump, got {st_jump}"
+
+    # Open Instruksi -> Start Subtest 0
+    st_oi, _, oi_res = cA.json("POST", f"/api/attempts/{sim_id}/open-instruksi", {"subtestIdx": 0}, headers={"X-Attempt-Nonce": sim_nonce})
+    assert st_oi == 200 and oi_res["viewPhase"] == "instruksi"
+    st_ss, _, ss_res = cA.json("POST", f"/api/attempts/{sim_id}/start-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
+    assert st_ss == 200 and ss_res["viewPhase"] == "ujian" and ss_res["deadlineAt"]
+
     # Valid state -> Sub Tes I = pot_tes1_matriks (20 items, 840s, 6 options A..F + matrix3 SVG), zero answer keys
     st_st, _, sim_state = cA.json("GET", f"/api/attempts/{sim_id}/state", headers={"X-Attempt-Nonce": sim_nonce})
     assert st_st == 200 and len(sim_state["questions"]) == 20
@@ -166,6 +183,17 @@ def main() -> None:
     assert len(q0["options"]) == 6 and q0["svgSpec"]["kind"] == "matrix3", f"Expected 6-opt 3x3 matrix, got {q0}"
     raw_state_str = json.dumps(sim_state)
     assert "correct_option" not in raw_state_str and "option_weights" not in raw_state_str and "explanation" not in raw_state_str
+
+    # Cannot skip subtest before answering all 20 questions!
+    st_inc, _, inc_res = cA.json("POST", f"/api/attempts/{sim_id}/next-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
+    assert st_inc == 400 and inc_res.get("code") == "SUBTEST_INCOMPLETE", f"Expected 400 SUBTEST_INCOMPLETE, got {st_inc} {inc_res}"
+
+    # Answer all 20 items in Subtest 0, then advance sequentially -> returns to daftar_tes at Subtest 1!
+    for q in sim_state["questions"]:
+        st_sa, _, _ = cA.json("POST", f"/api/attempts/{sim_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_sa == 200
+    st_ns, _, ns_res = cA.json("POST", f"/api/attempts/{sim_id}/next-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
+    assert st_ns == 200 and ns_res["viewPhase"] == "daftar_tes" and ns_res["currentSubtestIdx"] == 1
 
     # 3 tab switches -> flagged
     for _ in range(3):
@@ -202,12 +230,14 @@ def main() -> None:
 
     # Per-subtest random shuffling check
     _, _, sim_b = cB.json("POST", "/api/attempts/start", {"mode": "simulasi_penuh", "setId": "set_1"})
+    cB.json("POST", f"/api/attempts/{sim_b['attemptId']}/open-instruksi", {"subtestIdx": 0}, headers={"X-Attempt-Nonce": sim_b["sessionNonce"]})
+    cB.json("POST", f"/api/attempts/{sim_b['attemptId']}/start-subtest", {}, headers={"X-Attempt-Nonce": sim_b["sessionNonce"]})
     _, _, sim_b_state = cB.json("GET", f"/api/attempts/{sim_b['attemptId']}/state", headers={"X-Attempt-Nonce": sim_b["sessionNonce"]})
     seq_a = [q["questionId"] for q in sim_state["questions"]]
     seq_b = [q["questionId"] for q in sim_b_state["questions"]]
     assert seq_a != seq_b and set(seq_a) == set(seq_b), "Simulasi Penuh subtest questions were not shuffled!"
     assert sim_b_state["subtests"][1]["status"] == "locked"
-    print("[PASS] 5. Anti-cheat + 16 Official Subtests (Matriks 6-opt/Komparasi 2-opt/Mansoskul 9+36/Tripatha 48-48-60-12)")
+    print("[PASS] 5. Anti-cheat + Official BKN Sequential Flow (no subtest skip, 20/20 lock, Matriks 6-opt, 16 subtests)")
 
     # 5. Guest Flash Card (enriched answer + key + explanation + non-repeating across sessions!)
     st, _, g_start = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 363})
@@ -268,9 +298,20 @@ def main() -> None:
     _, _, dna_fin = cA.json("GET", f"/api/attempts/{dna_id}/result")
     assert dna_fin["attempt"]["talentDna"] and dna_fin["attempt"]["talentDna"]["top10"][0]["score"] == 83.0, f"Talent DNA slider avg != 83: {dna_fin}"
 
-    # Blitz Sprint check (25 items starting with pot_tes1_matriks)
+    # Blitz Sprint check (25 items, answer lock on repeat -> 409 ALREADY_ANSWERED, and finish -> result)
     _, _, bz_s = cA.json("POST", "/api/attempts/start", {"mode": "blitz_sprint"})
     assert bz_s["totalQuestions"] == 25, f"Blitz sprint expected 25, got {bz_s}"
+    bz_id, bz_n = bz_s["attemptId"], bz_s["sessionNonce"]
+    _, _, bz_st = cA.json("GET", f"/api/attempts/{bz_id}/state", headers={"X-Attempt-Nonce": bz_n})
+    bz_q0 = bz_st["questions"][0]
+    st_ba1, _, bz_ans1 = cA.json("POST", f"/api/attempts/{bz_id}/answer", {"itemId": bz_q0["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": bz_n})
+    assert st_ba1 == 200 and bz_ans1.get("explanation")
+    st_ba2, _, bz_ans2 = cA.json("POST", f"/api/attempts/{bz_id}/answer", {"itemId": bz_q0["itemId"], "selectedDisplayKey": "B"}, headers={"X-Attempt-Nonce": bz_n})
+    assert st_ba2 == 409 and bz_ans2.get("code") == "ALREADY_ANSWERED", f"Expected 409 ALREADY_ANSWERED in blitz, got {st_ba2} {bz_ans2}"
+    st_bf, _, _ = cA.json("POST", f"/api/attempts/{bz_id}/finish", {}, headers={"X-Attempt-Nonce": bz_n})
+    assert st_bf == 200
+    st_br, _, bz_res = cA.json("GET", f"/api/attempts/{bz_id}/result?review=1")
+    assert st_br == 200 and bz_res["attempt"]["answeredCount"] == 1
 
     _, _, lb_akum = cB.json("GET", "/api/leaderboard?tab=akumulasi")
     _, _, lb_fc = cB.json("GET", "/api/leaderboard?tab=flashcard")
@@ -283,7 +324,13 @@ def main() -> None:
     pub_dump = json.dumps(pubA)
     for forbidden in ["scoreOverall", "scorePotensi", "scoreMansoskul", "scoreLiterasi", "jpmPercent", "nineBoxPos", "talentDna"]:
         assert forbidden not in pub_dump, f"PRIVACY LEAK: {forbidden} found in public profile!"
-    print("[PASS] 7. Leaderboard + Talent DNA continuous slider (83%) + Public Profile privacy (RIASEC only, 0 leaks)")
+    print("[PASS] 7. Blitz answer-lock & finish + Leaderboard + Talent DNA (83%) + Public Profile privacy")
+
+    # Clean up synthetic QA test accounts
+    for cli in (cA, cB):
+        st_del, _, _ = cli.json("DELETE", "/api/auth/me")
+        assert st_del == 200, f"Cleanup DELETE /api/auth/me failed: {st_del}"
+    print("[PASS] 8. QA test accounts cleanly deleted via DELETE /api/auth/me")
 
 
 if __name__ == "__main__":

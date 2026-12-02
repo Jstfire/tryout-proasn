@@ -3,19 +3,37 @@ import type { AppVariables, Env, UserRow } from './types';
 import {
   BLOCKED_SCAN_PATTERNS,
   SECURITY_HEADERS,
+  SESSION_MAX_AGE_SEC,
   getClientIp,
   getSessionSecret,
   hmacVerify,
   isAllowedOrigin,
+  isHttpsRequest,
   parseCookies,
+  randomId,
+  serializeCookie,
   sha256Hex,
 } from './lib/security';
 import { buildMetaHeadHtml, resolveCanonicalRedirect, resolveRouteSeoMeta } from './lib/seo';
 import { authRoutes, avatarRoutes } from './routes/auth';
 import { examRoutes } from './routes/exam';
 import { leaderboardRoutes, profileMeRoutes, publicProfileRoutes } from './routes/profile_leaderboard';
+import { storeRpc } from './store_do';
+export { ProAsnStoreDO } from './store_do';
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+app.onError((err, c) => {
+  console.error('Unhandled Worker Error:', err);
+  if (c.req.path.startsWith('/api/')) {
+    return c.json(
+      { ok: false, error: 'Gangguan sementara pada server. Silakan coba lagi beberapa saat.' },
+      500,
+      SECURITY_HEADERS
+    );
+  }
+  return c.text('Terjadi gangguan sementara pada server.', 500, SECURITY_HEADERS);
+});
 
 // 1. Block vulnerability scanner paths & enforce security headers on ALL Worker responses
 app.use('*', async (c, next) => {
@@ -44,16 +62,107 @@ app.use('/api/*', async (c, next) => {
 
   let user: UserRow | null = null;
   const rawSession = cookies['tryout_session'];
+  const secureCookie = isHttpsRequest(c.req.raw);
   if (rawSession) {
     const tokenHash = await sha256Hex(rawSession);
-    const sess = await c.env.DB.prepare(
-      'SELECT user_id, expires_at FROM sessions WHERE token_hash = ? LIMIT 1'
-    )
-      .bind(tokenHash)
-      .first<{ user_id: string; expires_at: number }>();
+    const doSess = await storeRpc<{ user: UserRow | null; renewed?: boolean }>(c.env, 'getSession', { tokenHash }).catch(
+      () => ({ user: null, renewed: false })
+    );
+    user = doSess.user;
 
-    if (sess && sess.expires_at > Date.now()) {
-      user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1').bind(sess.user_id).first<UserRow>();
+    if (user && doSess.renewed) {
+      c.header(
+        'Set-Cookie',
+        serializeCookie('tryout_session', rawSession, {
+          maxAge: SESSION_MAX_AGE_SEC,
+          httpOnly: true,
+          secure: secureCookie,
+          sameSite: 'Lax',
+        }),
+        { append: true }
+      );
+    }
+
+    if (!user) {
+      try {
+        const sess = await c.env.DB.prepare(
+          'SELECT user_id, expires_at FROM sessions WHERE token_hash = ? LIMIT 1'
+        )
+          .bind(tokenHash)
+          .first<{ user_id: string; expires_at: number }>();
+
+        if (sess && sess.expires_at > Date.now()) {
+          const d1User = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
+            .bind(sess.user_id)
+            .first<UserRow>();
+          if (d1User) {
+            user = d1User;
+            const nextExp = Date.now() + SESSION_MAX_AGE_SEC * 1000;
+            await storeRpc(c.env, 'upsertUser', { user: d1User }).catch(() => {});
+            await storeRpc(c.env, 'createSession', {
+              tokenHash,
+              userId: d1User.id,
+              expiresAt: nextExp,
+            }).catch(() => {});
+            c.header(
+              'Set-Cookie',
+              serializeCookie('tryout_session', rawSession, {
+                maxAge: SESSION_MAX_AGE_SEC,
+                httpOnly: true,
+                secure: secureCookie,
+                sameSite: 'Lax',
+              }),
+              { append: true }
+            );
+          }
+        }
+      } catch {
+        // D1 fallback unavailable; ignore gracefully
+      }
+    }
+  }
+
+  // Backup signed auth cookie recovery if session token was rotated/evicted while account still exists
+  if (!user && cookies['tryout_auth_sig']) {
+    const verifiedSig = await hmacVerify(cookies['tryout_auth_sig'], getSessionSecret(c.env));
+    if (verifiedSig) {
+      try {
+        const parsedSig = JSON.parse(verifiedSig) as { uid?: string; exp?: number };
+        if (parsedSig.uid && parsedSig.exp && parsedSig.exp > Date.now()) {
+          let found = (await storeRpc<{ user: UserRow | null }>(c.env, 'getUserById', { id: parsedSig.uid })).user;
+          if (!found) {
+            try {
+              found = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
+                .bind(parsedSig.uid)
+                .first<UserRow>();
+              if (found) await storeRpc(c.env, 'upsertUser', { user: found }).catch(() => {});
+            } catch {
+              found = null;
+            }
+          }
+          if (found) {
+            user = found;
+            const nextToken = randomId(32);
+            const nextHash = await sha256Hex(nextToken);
+            const nextExp = Date.now() + SESSION_MAX_AGE_SEC * 1000;
+            await storeRpc(c.env, 'createSession', { tokenHash: nextHash, userId: found.id, expiresAt: nextExp }).catch(
+              () => {}
+            );
+            c.header(
+              'Set-Cookie',
+              serializeCookie('tryout_session', nextToken, {
+                maxAge: SESSION_MAX_AGE_SEC,
+                httpOnly: true,
+                secure: secureCookie,
+                sameSite: 'Lax',
+              }),
+              { append: true }
+            );
+          }
+        }
+      } catch {
+        // ignore invalid sig payload
+      }
     }
   }
 

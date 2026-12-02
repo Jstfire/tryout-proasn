@@ -1,5 +1,6 @@
 export interface Env {
   DB: D1Database;
+  PROASN_STORE: DurableObjectNamespace;
   ASSETS: Fetcher;
   SESSION_SECRET?: string;
   GOOGLE_DRIVE_CLIENT_ID?: string;

@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, formatMinutesLabel, saveAttemptNonce } from '../lib/api';
 import type { ExamSet, FiguralSpec, SubtestMeta } from '../lib/types';
 import { FiguralSvg } from '../components/FiguralSvg';
-import { AlertTriangleIcon, CheckCircleIcon, ChevronRightIcon } from '../components/Icons';
+import { AlertTriangleIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/Icons';
 
 interface PembahasanQuestion {
   id: string;
@@ -36,6 +36,14 @@ export const SimulasiPembahasanPage: React.FC = () => {
   const [error, setError] = useState('');
   const [activeExamAttemptId, setActiveExamAttemptId] = useState<string | null>(null);
   const [startingExam, setStartingExam] = useState(false);
+  const pillStripRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const activeEl = pillStripRef.current?.querySelector<HTMLElement>('[data-active-pill="true"]');
+    if (activeEl) {
+      activeEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [subtestId, subtests.length]);
 
   useEffect(() => {
     setLoading(true);
@@ -147,24 +155,43 @@ export const SimulasiPembahasanPage: React.FC = () => {
             </span>
           )}
         </div>
-        <div className="flex gap-1.5 overflow-x-auto pb-1.5 snap-x">
-          {subtests.map((st, idx) => {
-            const active = st.id === (activeSub?.id || subtestId);
-            return (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => setSearchParams({ subtestId: st.id })}
-                className={`snap-start min-h-[38px] px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold border shrink-0 transition-colors duration-150 ${
-                  active
-                    ? 'bg-[var(--surface-ink)] text-[var(--text-on-ink)] border-[var(--surface-ink)]'
-                    : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {idx + 1}. {st.title.split(':')[0]} ({st.question_count})
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="Geser daftar subtes ke kiri"
+            onClick={() => pillStripRef.current?.scrollBy({ left: -240, behavior: 'smooth' })}
+            className="hidden sm:inline-flex w-9 h-9 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] items-center justify-center shrink-0"
+          >
+            <ChevronLeftIcon className="w-4 h-4" />
+          </button>
+          <div ref={pillStripRef} className="flex gap-1.5 overflow-x-auto pb-1.5 snap-x flex-1">
+            {subtests.map((st, idx) => {
+              const active = st.id === (activeSub?.id || subtestId);
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  data-active-pill={active ? 'true' : undefined}
+                  onClick={() => setSearchParams({ subtestId: st.id })}
+                  className={`snap-start min-h-[38px] px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold border shrink-0 transition-colors duration-150 ${
+                    active
+                      ? 'bg-[var(--surface-ink)] text-[var(--text-on-ink)] border-[var(--surface-ink)]'
+                      : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {idx + 1}. {st.title.split(':')[0]} ({st.question_count})
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            aria-label="Geser daftar subtes ke kanan"
+            onClick={() => pillStripRef.current?.scrollBy({ left: 240, behavior: 'smooth' })}
+            className="hidden sm:inline-flex w-9 h-9 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] items-center justify-center shrink-0"
+          >
+            <ChevronRightIcon className="w-4 h-4" />
+          </button>
         </div>
       </section>
 

@@ -61,6 +61,21 @@ export interface DisplayOption {
   svgSpec?: MotifSpec;
 }
 
+export interface QuestionFeedback {
+  isCorrect: boolean;
+  isProfileItem: boolean;
+  selectedDisplayKey: string;
+  selectedText: string | null;
+  correctDisplayKey: string | null;
+  correctText: string | null;
+  earnedScore: number;
+  maxScore: number;
+  displayOptionWeights: Record<string, number | string> | null;
+  earnedPoints: number;
+  streakCurrent: number;
+  explanation: string;
+}
+
 export interface ActiveQuestion {
   itemId: string;
   questionId: string;
@@ -77,6 +92,7 @@ export interface ActiveQuestion {
   servedAt?: number;
   expiresAt?: number;
   isBookmarked?: boolean;
+  feedback?: QuestionFeedback | null;
 }
 
 export interface RiasecDim {

@@ -202,3 +202,102 @@ export const TimerRing: React.FC<{
     </svg>
   );
 };
+
+export const UrgentTimeVignette: React.FC<{
+  active: boolean;
+  seconds: number;
+  label?: string;
+}> = ({ active, seconds, label }) => {
+  if (!active || seconds <= 0) return null;
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-20 urgent-vignette-pulse"
+        style={{
+          boxShadow: 'inset 0 0 65px 8px rgba(220, 38, 38, 0.24)',
+        }}
+      />
+      <div
+        aria-live="polite"
+        className="pointer-events-none fixed bottom-20 right-4 sm:right-6 z-40 px-3.5 py-2 rounded-[var(--radius-md)] bg-[var(--status-danger)] text-white shadow-[var(--shadow-modal)] flex items-center gap-2 countdown-digit-pop"
+        key={seconds}
+      >
+        <span className="text-[11px] font-semibold uppercase tracking-wider opacity-90">
+          {label || 'Waktu Hampir Habis'}
+        </span>
+        <span className="font-mono-num font-extrabold text-base sm:text-lg leading-none">
+          {seconds}s
+        </span>
+      </div>
+    </>
+  );
+};
+
+export const StreakComboBanner: React.FC<{
+  streak: number;
+  triggerKey: number;
+}> = ({ streak, triggerKey }) => {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (triggerKey <= 0 || streak < 3) return;
+    setVisible(true);
+    const t = window.setTimeout(() => setVisible(false), 1800);
+    return () => window.clearTimeout(t);
+  }, [triggerKey, streak]);
+
+  if (!visible || triggerKey <= 0 || streak < 3) return null;
+
+  const headline =
+    streak >= 10
+      ? `COMBO ${streak}x! LUAR BIASA`
+      : streak >= 5
+      ? `STREAK ${streak}x! ON FIRE`
+      : `COMBO ${streak}x! MANTAP`;
+
+  return (
+    <div
+      key={triggerKey}
+      aria-live="polite"
+      className="pointer-events-none fixed top-20 inset-x-0 z-40 flex justify-center px-4 combo-banner-slam"
+    >
+      <div className="px-4 py-2 rounded-full bg-[var(--surface-ink)] text-[var(--text-on-ink)] border border-[var(--game-gold)] shadow-[var(--shadow-modal)] flex items-center gap-2 text-xs sm:text-sm font-display font-extrabold tracking-wide">
+        <svg viewBox="0 0 24 24" className="w-4 h-4 text-[var(--game-gold)] shrink-0" fill="currentColor" aria-hidden="true">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+        </svg>
+        <span>{headline}</span>
+      </div>
+    </div>
+  );
+};
+
+export const AnswerFlashOverlay: React.FC<{
+  state: 'correct' | 'wrong' | null;
+  triggerKey: number;
+}> = ({ state, triggerKey }) => {
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    if (triggerKey <= 0 || !state) return;
+    setShow(true);
+    const t = window.setTimeout(() => setShow(false), 680);
+    return () => window.clearTimeout(t);
+  }, [triggerKey, state]);
+
+  if (!show || !state || triggerKey <= 0) return null;
+
+  const tint =
+    state === 'correct'
+      ? 'inset 0 0 0 3px var(--status-success), 0 0 28px rgba(16, 185, 129, 0.24)'
+      : 'inset 0 0 0 3px var(--status-danger), 0 0 24px rgba(220, 38, 38, 0.22)';
+
+  return (
+    <div
+      key={triggerKey}
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-2 sm:inset-4 rounded-[var(--radius-lg)] z-30 answer-flash-pulse"
+      style={{ boxShadow: tint }}
+    />
+  );
+};

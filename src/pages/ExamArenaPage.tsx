@@ -3,11 +3,20 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, formatDurationClock, formatMinutesLabel, getStoredNonce } from '../lib/api';
 import { soundEngine } from '../lib/sound';
 import { useExamIntegrity } from '../lib/anticheat';
-import type { ActiveQuestion } from '../lib/types';
+import type { ActiveQuestion, QuestionFeedback } from '../lib/types';
 import { FiguralSvg } from '../components/FiguralSvg';
 import { BrandMark } from '../components/BrandMark';
 import { ThemeToggle } from '../components/ThemeToggle';
-import { AnimatedNumber, BurstConfetti, FloatingScorePop, TimerRing } from '../components/MotionEffects';
+import { AudioControlPopover } from '../components/AudioControlPopover';
+import {
+  AnimatedNumber,
+  AnswerFlashOverlay,
+  BurstConfetti,
+  FloatingScorePop,
+  StreakComboBanner,
+  TimerRing,
+  UrgentTimeVignette,
+} from '../components/MotionEffects';
 import {
   AlertTriangleIcon,
   BookmarkIcon,
@@ -15,8 +24,10 @@ import {
   ChevronRightIcon,
   ClockIcon,
   FlameIcon,
+  ListChecksIcon,
+  LockIcon,
   OptionShapeBadge,
-  VolumeIcon,
+  PlayIcon,
   XCircleIcon,
 } from '../components/Icons';
 
@@ -28,25 +39,18 @@ interface SubtestState {
   is_scorable: number;
   question_count: number;
   duration_sec: number;
-  status: string;
+  status: string; // 'pending_intro' | 'locked' | 'active' | 'completed' | 'expired'
   started_at: number | null;
   deadline_at: number | null;
 }
 
-interface FlashFeedback {
-  isCorrect: boolean;
-  isProfileItem: boolean;
-  selectedDisplayKey: string;
-  selectedText: string | null;
-  correctDisplayKey: string | null;
-  correctText: string | null;
-  earnedScore: number;
-  maxScore: number;
-  displayOptionWeights: Record<string, number | string> | null;
-  earnedPoints: number;
-  streakCurrent: number;
-  explanation: string;
-}
+const SECTION_GROUP_TITLES: Record<string, string> = {
+  potensi: '01. Tes Potensi (5 Subtes - 270 Soal)',
+  mansoskul: '02. Tes Kompetensi Mansoskul (2 Subtes - 45 Soal)',
+  literasi_digital: '03. Tes Literasi Digital (4 Subtes - 48 Soal)',
+  tripatha: '04. Tes Tripatha Karir (4 Subtes - 168 Butir)',
+  talent_dna: '05. Talent DNA ESQ Handoff (90 Pernyataan)',
+};
 
 export const ExamArenaPage: React.FC = () => {
   const { attemptId = '' } = useParams();
@@ -56,12 +60,13 @@ export const ExamArenaPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [mode, setMode] = useState<string>('simulasi_penuh');
+  const [viewPhase, setViewPhase] = useState<'daftar_tes' | 'instruksi' | 'ujian'>('ujian');
   const [subtests, setSubtests] = useState<SubtestState[]>([]);
   const [activeSubtest, setActiveSubtest] = useState<SubtestState | null>(null);
   const [questions, setQuestions] = useState<ActiveQuestion[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [currentCard, setCurrentCard] = useState<ActiveQuestion | null>(null);
-  const [flashFeedback, setFlashFeedback] = useState<FlashFeedback | null>(null);
+  const [flashFeedback, setFlashFeedback] = useState<QuestionFeedback | null>(null);
 
   const [answeredCount, setAnsweredCount] = useState(0);
   const [totalQuestions, setTotalQuestions] = useState(0);
@@ -75,15 +80,23 @@ export const ExamArenaPage: React.FC = () => {
   const [serverSkewMs, setServerSkewMs] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [finishing, setFinishing] = useState(false);
-  const [muted, setMuted] = useState(soundEngine.isMuted());
   const [showNavGrid, setShowNavGrid] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
   const [dnaSliderVal, setDnaSliderVal] = useState(50);
   const [dnaRepeatWarn, setDnaRepeatWarn] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
+  const [showSubtestDonePrompt, setShowSubtestDonePrompt] = useState(false);
+  const [showSubtestFinalConfirm, setShowSubtestFinalConfirm] = useState(false);
   const [transitionMsg, setTransitionMsg] = useState('');
+  const [timeWarnBanner, setTimeWarnBanner] = useState('');
   const [navDirection, setNavDirection] = useState<'next' | 'prev' | 'deal'>('deal');
+
   const [burstKey, setBurstKey] = useState(0);
+  const [streakMilestoneKey, setStreakMilestoneKey] = useState(0);
+  const [flashOverlay, setFlashOverlay] = useState<{ state: 'correct' | 'wrong' | null; key: number }>({
+    state: null,
+    key: 0,
+  });
   const [scorePop, setScorePop] = useState<{ key: number; points: number; streak: number; isProfile: boolean }>({
     key: 0,
     points: 0,
@@ -95,6 +108,16 @@ export const ExamArenaPage: React.FC = () => {
   const cardStartMsRef = useRef<number>(Date.now());
   const autoAdvanceLockRef = useRef(false);
   const recentDnaValsRef = useRef<number[]>([]);
+  const lastTickKeyRef = useRef<string>('');
+  const warnedMilestonesRef = useRef<Set<string>>(new Set());
+
+  // Manage Backsound lifecycle cleanly (only plays if user explicitly turned BGM ON)
+  useEffect(() => {
+    soundEngine.startArenaBgm();
+    return () => {
+      soundEngine.stopArenaBgm();
+    };
+  }, []);
 
   const loadState = useCallback(async () => {
     if (!attemptId) return;
@@ -103,12 +126,14 @@ export const ExamArenaPage: React.FC = () => {
         attemptNonce,
       });
       if (res.status === 'completed') {
+        soundEngine.stopArenaBgm();
         soundEngine.playVictory();
         nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
         return;
       }
 
       setMode(res.mode);
+      setViewPhase(res.viewPhase || 'ujian');
       setSubtests(res.subtests || []);
       setActiveSubtest(res.activeSubtest || null);
       setAnsweredCount(res.answeredCount || 0);
@@ -125,13 +150,20 @@ export const ExamArenaPage: React.FC = () => {
         setRemainingSec(Math.max(0, Math.ceil((res.currentCard.expiresAt - estNow) / 1000)));
       } else if (res.activeSubtest?.deadline_at) {
         setRemainingSec(Math.max(0, Math.ceil((res.activeSubtest.deadline_at - estNow) / 1000)));
+      } else if (res.activeSubtest?.duration_sec) {
+        setRemainingSec(res.activeSubtest.duration_sec);
       }
 
       if (res.activeSubtest && lastSubIdxRef.current !== null && lastSubIdxRef.current !== res.activeSubtest.subtest_idx) {
         soundEngine.playSubtestSwitch();
-        setTransitionMsg(`Berpindah ke Subtes ${res.activeSubtest.subtest_idx + 1}: ${res.activeSubtest.title}`);
+        warnedMilestonesRef.current.clear();
+        setShowSubtestDonePrompt(false);
+        setShowSubtestFinalConfirm(false);
+        setShowNavGrid(false);
+        setShowInstructions(false);
+        setTransitionMsg(`Subtes ${res.activeSubtest.subtest_idx + 1} siap: ${res.activeSubtest.title}`);
         setCurrentIdx(0);
-        setTimeout(() => setTransitionMsg(''), 4000);
+        setTimeout(() => setTransitionMsg(''), 4200);
       }
       if (res.activeSubtest) {
         lastSubIdxRef.current = res.activeSubtest.subtest_idx;
@@ -140,12 +172,18 @@ export const ExamArenaPage: React.FC = () => {
       if (res.mode === 'flashcard') {
         setNavDirection('deal');
         setCurrentCard(res.currentCard || null);
-        setFlashFeedback(null);
+        setFlashFeedback(res.currentCard?.feedback || null);
         cardStartMsRef.current = Date.now();
       } else {
         setNavDirection('next');
-        setQuestions(res.questions || []);
-        setCurrentIdx((prev) => Math.min(prev, Math.max(0, (res.questions || []).length - 1)));
+        const loadedQs: ActiveQuestion[] = res.questions || [];
+        setQuestions(loadedQs);
+        setCurrentIdx((prev) => {
+          const safeIdx = Math.min(prev, Math.max(0, loadedQs.length - 1));
+          const q = loadedQs[safeIdx];
+          setFlashFeedback(q?.feedback || null);
+          return safeIdx;
+        });
       }
       autoAdvanceLockRef.current = false;
       setError('');
@@ -170,7 +208,7 @@ export const ExamArenaPage: React.FC = () => {
   useExamIntegrity({
     attemptId,
     attemptNonce,
-    enabled: !loading && !finishing && !error,
+    enabled: !loading && !finishing,
     onViolation: handleViolation,
   });
 
@@ -181,6 +219,7 @@ export const ExamArenaPage: React.FC = () => {
         attemptNonce,
       });
       if (res.completed) {
+        soundEngine.stopArenaBgm();
         soundEngine.playVictory();
         nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
         return;
@@ -188,35 +227,118 @@ export const ExamArenaPage: React.FC = () => {
       await loadState();
     } catch (e: any) {
       setError(e.message || 'Gagal memuat kartu berikutnya');
+      autoAdvanceLockRef.current = false;
     }
   }, [attemptId, attemptNonce, nav, loadState]);
 
+  // Countdown tick, server timer sync & urgent SFX/VFX trigger
   useEffect(() => {
     const timer = setInterval(() => {
       const estServerNow = Date.now() + serverSkewMs;
+
       if (mode === 'flashcard') {
         if (!currentCard?.expiresAt || flashFeedback) {
+          soundEngine.setUrgencyMode(false);
           return;
         }
         const rem = Math.max(0, Math.ceil((currentCard.expiresAt - estServerNow) / 1000));
         setRemainingSec(rem);
+
+        const urgent = rem <= 7;
+        soundEngine.setUrgencyMode(urgent);
+
+        const tickKey = `fc:${currentCard.itemId}:${rem}`;
+        if (tickKey !== lastTickKeyRef.current) {
+          lastTickKeyRef.current = tickKey;
+          if (rem >= 1 && rem <= 7) {
+            soundEngine.playCountdownTick(rem, rem <= 4);
+          } else if (rem === 0) {
+            soundEngine.playTimeUp();
+          }
+        }
+
         if (rem <= 0 && !autoAdvanceLockRef.current) {
           autoAdvanceLockRef.current = true;
           handleNextCard();
         }
-      } else if (activeSubtest?.deadline_at) {
+        return;
+      }
+
+      if (mode === 'simulasi_penuh' && viewPhase !== 'ujian') {
+        soundEngine.setUrgencyMode(false);
+        return;
+      }
+
+      if (activeSubtest?.deadline_at && activeSubtest.status === 'active') {
         const rem = Math.max(0, Math.ceil((activeSubtest.deadline_at - estServerNow) / 1000));
         setRemainingSec(rem);
+
+        const urgentThreshold = activeSubtest.duration_sec <= 90 ? 15 : 45;
+        const isSubUrgent = rem <= urgentThreshold;
+        soundEngine.setUrgencyMode(rem <= 15);
+
+        const subKeyBase = `sub:${activeSubtest.subtest_idx}`;
+        const tickKey = `${subKeyBase}:${rem}`;
+        if (tickKey !== lastTickKeyRef.current) {
+          lastTickKeyRef.current = tickKey;
+
+          if (rem === 60 && activeSubtest.duration_sec >= 180 && !warnedMilestonesRef.current.has(`${subKeyBase}:60`)) {
+            warnedMilestonesRef.current.add(`${subKeyBase}:60`);
+            soundEngine.playTimerWarning('60s');
+            setTimeWarnBanner('Perhatian: Sisa waktu subtes 1 menit lagi.');
+            setTimeout(() => setTimeWarnBanner(''), 4500);
+          } else if (rem === 30 && activeSubtest.duration_sec >= 60 && !warnedMilestonesRef.current.has(`${subKeyBase}:30`)) {
+            warnedMilestonesRef.current.add(`${subKeyBase}:30`);
+            soundEngine.playTimerWarning('30s');
+            setTimeWarnBanner('Perhatian: Sisa waktu subtes 30 detik lagi!');
+            setTimeout(() => setTimeWarnBanner(''), 4500);
+          } else if (rem === 15 && activeSubtest.duration_sec >= 40 && !warnedMilestonesRef.current.has(`${subKeyBase}:15`)) {
+            warnedMilestonesRef.current.add(`${subKeyBase}:15`);
+            soundEngine.playTimerWarning('15s');
+            setTimeWarnBanner('WAKTU KRITIS: 15 detik tersisa!');
+            setTimeout(() => setTimeWarnBanner(''), 4500);
+          } else if (rem >= 1 && rem <= 10) {
+            soundEngine.playCountdownTick(rem, rem <= 5);
+          } else if (rem === 0) {
+            soundEngine.playTimeUp();
+          }
+        }
+
         if (rem <= 0 && !autoAdvanceLockRef.current) {
           autoAdvanceLockRef.current = true;
           loadState();
+        } else if (!isSubUrgent && timeWarnBanner) {
+          setTimeWarnBanner('');
         }
       }
     }, 250);
-    return () => clearInterval(timer);
-  }, [mode, currentCard?.expiresAt, activeSubtest?.deadline_at, serverSkewMs, flashFeedback, loadState, handleNextCard]);
 
-  const activeQuestion: ActiveQuestion | null = mode === 'flashcard' ? currentCard : questions[currentIdx] ?? null;
+    return () => clearInterval(timer);
+  }, [
+    mode,
+    viewPhase,
+    currentCard?.expiresAt,
+    currentCard?.itemId,
+    activeSubtest?.deadline_at,
+    activeSubtest?.status,
+    activeSubtest?.subtest_idx,
+    activeSubtest?.duration_sec,
+    serverSkewMs,
+    flashFeedback,
+    loadState,
+    handleNextCard,
+    timeWarnBanner,
+  ]);
+
+  const activeQuestion: ActiveQuestion | null =
+    mode === 'flashcard' ? currentCard : viewPhase === 'ujian' ? questions[currentIdx] ?? null : null;
+
+  // Keep flashFeedback synced when navigating Prev/Next in non-simulasi modes
+  useEffect(() => {
+    if (mode !== 'flashcard') {
+      setFlashFeedback(questions[currentIdx]?.feedback || null);
+    }
+  }, [mode, currentIdx, questions]);
 
   useEffect(() => {
     if (activeQuestion?.questionType === 'likert_dna') {
@@ -236,37 +358,141 @@ export const ExamArenaPage: React.FC = () => {
     return 'E';
   };
 
+  const getSubtestInstructionBullets = (subId: string, sectionCode: string): string[] => {
+    if (subId === 'pot_tes1_matriks') {
+      return [
+        'Anda akan dihadapkan pada sejumlah matriks gambar 3x3 yang memiliki satu bagian hilang di pojok kanan bawah.',
+        'Pilihlah satu di antara enam (6) pilihan potongan gambar (A-F) yang paling tepat melengkapi pola baris dan kolom.',
+        'Jawaban akan tersimpan otomatis dan Anda dapat mengubah jawaban sebelum waktu habis atau menekan Selesai.',
+      ];
+    }
+    if (subId === 'pot_tes3_komparasi') {
+      return [
+        'Subtes kecepatan ini berisi 150 pasang nilai (kolom A vs kolom B).',
+        'Pilih secara cepat nilai mana yang lebih besar tanpa menggunakan kalkulator.',
+        'Gunakan tombol Lewatkan atau Navigasi Soal jika perlu meninjau kembali dalam subtes aktif.',
+      ];
+    }
+    if (subId === 'pot_tes2_numerik') {
+      return [
+        'Amati pola deret bilangan atau operasi hitung cepat yang ditampilkan.',
+        'Pilih satu jawaban yang paling tepat di antara opsi yang tersedia.',
+      ];
+    }
+    if (subId === 'pot_tes4_rotasi') {
+      return [
+        'Bandingkan gambar acuan dengan pilihan gambar hasil perputaran (rotasi) atau pencerminan.',
+        'Perhatikan detail sudut asimetris untuk membedakan rotasi murni dengan gambar yang dicerminkan.',
+      ];
+    }
+    if (subId === 'pot_tes5_pola') {
+      return [
+        'Subtes ini memadukan deret pola gambar, klasifikasi bentuk, sinonim/antonim, analogi kata, dan silogisme logis.',
+        'Kerjakan dengan cermat namun tetap menjaga kecepatan rata-rata subtes.',
+      ];
+    }
+    if (sectionCode === 'mansoskul') {
+      return [
+        'Anda akan dihadapkan pada studi kasus situasional di lingkungan kerja instansi pemerintah.',
+        'Pilih satu dari tiga (3) opsi solusi yang mencerminkan integritas, kerja sama, pelayanan publik, atau perekat bangsa (berbobot 1-3).',
+      ];
+    }
+    if (sectionCode === 'literasi_digital') {
+      return [
+        'Jawab setiap kasus penerapan 4 pilar Literasi Digital Komdigi: Kecakapan, Budaya, Etika, dan Keamanan Digital (UU PDP).',
+        'Pilih satu tindakan paling aman, etis, dan sesuai tata kelola SPBE.',
+      ];
+    }
+    if (sectionCode === 'tripatha') {
+      return [
+        'Pilih pernyataan aktivitas, keterampilan, bidang pekerjaan, dan karakteristik diri sesuai preferensi Anda yang sebenarnya.',
+        'Instrumen ini memetakan kecenderungan karier Holland (R/I/A/S/E/C) dan tidak menilai benar/salah.',
+      ];
+    }
+    if (sectionCode === 'talent_dna') {
+      return [
+        '90 pernyataan terbagi ke 3 tahap (30 pernyataan per tahap). Geser slider dari Sangat Tidak Setuju (0%) hingga Sangat Setuju (100%), lalu klik Simpan.',
+        'Variasikan persentase jawaban sesuai kondisi nyata diri Anda; sistem memberi peringatan jika terdeteksi 5 jawaban identik berturut-turut.',
+      ];
+    }
+    return [
+      'Baca instruksi dan setiap pertanyaan dengan saksama.',
+      'Pastikan seluruh soal terjawab sebelum menekan Selesai Subtes.',
+    ];
+  };
+
   const getSubtestInstructionText = (q: ActiveQuestion | null): string => {
     if (!q) return '';
-    if (q.subCategory === 'figural_matriks') {
-      return 'Perhatikan pola perubahan tiap baris dan kolom pada matriks 3x3, lalu pilih satu dari enam potongan gambar (A-F) yang paling tepat melengkapi sudut kanan bawah (?).';
-    }
-    if (q.subCategory === 'komparasi_angka') {
-      return 'Bandingkan nilai kolom A dan kolom B secara cepat tanpa alat bantu hitung, lalu pilih nilai yang lebih besar.';
-    }
-    if (q.subCategory === 'figural_rotasi' || q.subCategory === 'figural_pola') {
-      return 'Amati orientasi, arah putaran, cerminan, atau aturan deret pada gambar acuan lalu pilih satu gambar yang paling tepat.';
-    }
-    if (q.sectionCode === 'mansoskul') {
-      return 'Baca situasi kerja ASN secara saksama, lalu pilih satu dari tiga alternatif tindakan terbaik (berbobot 1-3) sesuai standar perilaku ASN.';
-    }
-    if (q.sectionCode === 'literasi_digital') {
-      return 'Pilih tindakan paling tepat terkait kecakapan, budaya, etika, dan keamanan digital ASN serta pelindungan data pribadi.';
-    }
-    if (q.questionType === 'riasec_pair') {
-      return 'Pilih secara jujur apakah pernyataan aktivitas, keterampilan, bidang tugas, atau karakteristik tersebut sesuai dengan diri Anda.';
-    }
-    if (q.questionType === 'likert_dna') {
-      return 'Geser slider antara Sangat Tidak Setuju (0%) sampai Sangat Setuju (100%) sesuai kondisi nyata diri Anda, lalu klik Simpan. Variasikan jawaban agar pemetaan 45 Talenta akurat.';
-    }
-    return 'Baca pertanyaan dengan cermat dan pilih satu jawaban yang paling tepat sebelum waktu subtes berakhir.';
+    return getSubtestInstructionBullets(activeSubtest?.subtest_id || '', q.sectionCode).join(' ');
   };
+
+  const openCurrentSubtestInstruksi = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setError('');
+    soundEngine.playClick();
+    try {
+      await apiFetch(`/api/attempts/${attemptId}/open-instruksi`, {
+        method: 'POST',
+        attemptNonce,
+        body: JSON.stringify({ subtestIdx: activeSubtest?.subtest_idx }),
+      });
+      await loadState();
+    } catch (e: any) {
+      setError(e.message || 'Gagal membuka instruksi subtes');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const startCurrentSubtest = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setError('');
+    soundEngine.playSubtestStart();
+    try {
+      await apiFetch(`/api/attempts/${attemptId}/start-subtest`, {
+        method: 'POST',
+        attemptNonce,
+      });
+      await loadState();
+    } catch (e: any) {
+      setError(e.message || 'Gagal memulai subtes');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const triggerAnswerEffects = useCallback((isCorrect: boolean, isProfile: boolean, pts: number, nextStreak: number) => {
+    if (isProfile) {
+      soundEngine.playBookmark();
+      setScorePop((prev) => ({ key: prev.key + 1, points: pts, streak: nextStreak, isProfile: true }));
+      return;
+    }
+    if (isCorrect) {
+      soundEngine.playCorrect(nextStreak);
+      setBurstKey((k) => k + 1);
+      setFlashOverlay((prev) => ({ state: 'correct', key: prev.key + 1 }));
+      setScorePop((prev) => ({ key: prev.key + 1, points: pts, streak: nextStreak, isProfile: false }));
+      if (nextStreak === 3 || nextStreak === 5 || (nextStreak >= 10 && nextStreak % 5 === 0)) {
+        soundEngine.playStreakMilestone(nextStreak);
+        setStreakMilestoneKey((k) => k + 1);
+      }
+    } else {
+      soundEngine.playWrong();
+      setFlashOverlay((prev) => ({ state: 'wrong', key: prev.key + 1 }));
+    }
+  }, []);
 
   const submitAnswer = useCallback(
     async (displayKey: string, sliderValue?: number) => {
       if (!activeQuestion || submitting) return;
+      const isProfileQ = activeQuestion.questionType === 'likert_dna' || activeQuestion.questionType === 'riasec_pair';
       if (mode === 'flashcard' && flashFeedback) return;
+      if (mode !== 'simulasi_penuh' && !isProfileQ && activeQuestion.answered) return;
+
       setSubmitting(true);
+      setError('');
       soundEngine.playClick();
       const responseMs = Math.max(0, Date.now() - cardStartMsRef.current);
 
@@ -289,6 +515,20 @@ export const ExamArenaPage: React.FC = () => {
         }
 
         if (mode === 'flashcard') {
+          const fb: QuestionFeedback = {
+            isCorrect: res.isCorrect,
+            isProfileItem: res.isProfileItem,
+            selectedDisplayKey: displayKey,
+            selectedText: res.selectedText || null,
+            correctDisplayKey: res.correctDisplayKey,
+            correctText: res.correctText || null,
+            earnedScore: res.earnedScore ?? 0,
+            maxScore: res.maxScore ?? 1,
+            displayOptionWeights: res.displayOptionWeights || null,
+            earnedPoints: res.earnedPoints || 0,
+            streakCurrent: res.streakCurrent || 0,
+            explanation: res.explanation || '',
+          };
           setCurrentCard((prev) =>
             prev
               ? {
@@ -296,62 +536,47 @@ export const ExamArenaPage: React.FC = () => {
                   selectedDisplayKey: displayKey,
                   earnedScore: sliderValue ?? res.earnedScore ?? prev.earnedScore,
                   answered: true,
+                  feedback: fb,
                 }
               : prev
           );
-          setFlashFeedback({
-            isCorrect: res.isCorrect,
-            isProfileItem: res.isProfileItem,
-            selectedDisplayKey: displayKey,
-            selectedText: res.selectedText || null,
-            correctDisplayKey: res.correctDisplayKey,
-            correctText: res.correctText || null,
-            earnedScore: res.earnedScore ?? 0,
-            maxScore: res.maxScore ?? 1,
-            displayOptionWeights: res.displayOptionWeights || null,
-            earnedPoints: res.earnedPoints || 0,
-            streakCurrent: res.streakCurrent || 0,
-            explanation: res.explanation || '',
-          });
+          setFlashFeedback(fb);
           setStreak(res.streakCurrent || 0);
           setPoints((p) => p + (res.earnedPoints || 0));
           setAnsweredCount((c) => c + 1);
-          if (res.isProfileItem || res.isCorrect) {
-            soundEngine.playCorrect(res.streakCurrent || 1);
-            setBurstKey((k) => k + 1);
-            setScorePop((prev) => ({
-              key: prev.key + 1,
-              points: res.earnedPoints || 0,
-              streak: res.streakCurrent || 0,
-              isProfile: Boolean(res.isProfileItem),
-            }));
-          } else {
-            soundEngine.playWrong();
-          }
+          triggerAnswerEffects(res.isCorrect, res.isProfileItem, res.earnedPoints || 0, res.streakCurrent || 0);
         } else if (mode === 'simulasi_penuh') {
-          setQuestions((prev) =>
-            prev.map((q) =>
-              q.itemId === activeQuestion.itemId
-                ? { ...q, selectedDisplayKey: displayKey, earnedScore: sliderValue ?? q.earnedScore, answered: true }
-                : q
-            )
+          const nextQs = questions.map((q) =>
+            q.itemId === activeQuestion.itemId
+              ? { ...q, selectedDisplayKey: displayKey, earnedScore: sliderValue ?? q.earnedScore, answered: true }
+              : q
           );
+          setQuestions(nextQs);
           if (!activeQuestion.answered) {
             setAnsweredCount((c) => c + 1);
           }
-          if (currentIdx < questions.length - 1) {
-            setNavDirection('next');
-            setTimeout(() => setCurrentIdx((i) => Math.min(i + 1, questions.length - 1)), 220);
+
+          const allNowAnswered = nextQs.length > 0 && nextQs.every((q) => q.answered);
+          if (allNowAnswered) {
+            soundEngine.playSubtestComplete();
+            setShowSubtestDonePrompt(true);
+          } else {
+            const nextUnansweredIdx = nextQs.findIndex((q, idx) => idx > currentIdx && !q.answered);
+            const fallbackUnansweredIdx = nextQs.findIndex((q) => !q.answered);
+            const targetIdx =
+              nextUnansweredIdx !== -1
+                ? nextUnansweredIdx
+                : currentIdx < nextQs.length - 1
+                ? currentIdx + 1
+                : fallbackUnansweredIdx;
+            if (targetIdx !== -1 && targetIdx !== currentIdx) {
+              setNavDirection(targetIdx > currentIdx ? 'next' : 'prev');
+              setTimeout(() => setCurrentIdx(targetIdx), 200);
+            }
           }
         } else {
-          setQuestions((prev) =>
-            prev.map((q) =>
-              q.itemId === activeQuestion.itemId
-                ? { ...q, selectedDisplayKey: displayKey, earnedScore: sliderValue ?? res.earnedScore ?? q.earnedScore, answered: true }
-                : q
-            )
-          );
-          setFlashFeedback({
+          // blitz_sprint / subtes_drill / review_salah
+          const fb: QuestionFeedback = {
             isCorrect: res.isCorrect,
             isProfileItem: res.isProfileItem,
             selectedDisplayKey: displayKey,
@@ -364,25 +589,30 @@ export const ExamArenaPage: React.FC = () => {
             earnedPoints: res.earnedPoints || 0,
             streakCurrent: res.streakCurrent || 0,
             explanation: res.explanation || '',
-          });
+          };
+          setQuestions((prev) =>
+            prev.map((q) =>
+              q.itemId === activeQuestion.itemId
+                ? {
+                    ...q,
+                    selectedDisplayKey: displayKey,
+                    earnedScore: sliderValue ?? res.earnedScore ?? q.earnedScore,
+                    answered: true,
+                    feedback: fb,
+                  }
+                : q
+            )
+          );
+          setFlashFeedback(fb);
           setStreak(res.streakCurrent || 0);
-          setPoints((p) => p + (res.earnedPoints || 0));
-          if (!activeQuestion.answered) setAnsweredCount((c) => c + 1);
-          if (res.isProfileItem || res.isCorrect) {
-            soundEngine.playCorrect(res.streakCurrent || 1);
-            setBurstKey((k) => k + 1);
-            setScorePop((prev) => ({
-              key: prev.key + 1,
-              points: res.earnedPoints || 0,
-              streak: res.streakCurrent || 0,
-              isProfile: Boolean(res.isProfileItem),
-            }));
-          } else {
-            soundEngine.playWrong();
+          if (!activeQuestion.answered) {
+            setPoints((p) => p + (res.earnedPoints || 0));
+            setAnsweredCount((c) => c + 1);
           }
+          triggerAnswerEffects(res.isCorrect, res.isProfileItem, res.earnedPoints || 0, res.streakCurrent || 0);
         }
       } catch (e: any) {
-        if (e.code === 'SUBTEST_EXPIRED' || e.code === 'QUESTION_EXPIRED') {
+        if (e.code === 'SUBTEST_EXPIRED' || e.code === 'QUESTION_EXPIRED' || e.code === 'ATTEMPT_CLOSED') {
           await loadState();
         } else {
           setError(e.message || 'Gagal mengirim jawaban');
@@ -391,21 +621,36 @@ export const ExamArenaPage: React.FC = () => {
         setSubmitting(false);
       }
     },
-    [activeQuestion, submitting, mode, flashFeedback, attemptId, attemptNonce, currentIdx, questions.length, loadState]
+    [
+      activeQuestion,
+      submitting,
+      mode,
+      flashFeedback,
+      attemptId,
+      attemptNonce,
+      currentIdx,
+      questions,
+      loadState,
+      triggerAnswerEffects,
+    ]
   );
 
   const handleNextSubtest = async () => {
     setSubmitting(true);
+    setError('');
     try {
       const res = await apiFetch<{ completed: boolean }>(`/api/attempts/${attemptId}/next-subtest`, {
         method: 'POST',
         attemptNonce,
       });
       if (res.completed) {
+        soundEngine.stopArenaBgm();
         soundEngine.playVictory();
         nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
         return;
       }
+      setShowSubtestDonePrompt(false);
+      setShowSubtestFinalConfirm(false);
       setFlashFeedback(null);
       await loadState();
     } catch (e: any) {
@@ -417,17 +662,39 @@ export const ExamArenaPage: React.FC = () => {
 
   const handleFinishSession = async () => {
     setFinishing(true);
+    setError('');
     try {
       await apiFetch(`/api/attempts/${attemptId}/finish`, {
         method: 'POST',
         attemptNonce,
       });
+      soundEngine.stopArenaBgm();
       soundEngine.playVictory();
       nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
     } catch (e: any) {
       setError(e.message || 'Gagal mengakhiri sesi');
       setFinishing(false);
     }
+  };
+
+  const handleSkipQuestion = () => {
+    if (mode === 'flashcard') {
+      handleNextCard();
+      return;
+    }
+    if (questions.length <= 1) return;
+    const after = questions.findIndex((q, idx) => idx > currentIdx && !q.answered);
+    const before = questions.findIndex((q, idx) => idx < currentIdx && !q.answered);
+    const nextIdx =
+      after !== -1
+        ? after
+        : before !== -1
+        ? before
+        : currentIdx < questions.length - 1
+        ? currentIdx + 1
+        : 0;
+    setNavDirection(nextIdx >= currentIdx ? 'next' : 'prev');
+    setCurrentIdx(nextIdx);
   };
 
   const toggleBookmark = async () => {
@@ -438,6 +705,7 @@ export const ExamArenaPage: React.FC = () => {
         attemptNonce,
         body: JSON.stringify({ questionId: activeQuestion.questionId }),
       });
+      soundEngine.playBookmark();
       if (mode === 'flashcard') {
         setCurrentCard((c) => (c ? { ...c, isBookmarked: res.isBookmarked } : c));
       } else {
@@ -452,11 +720,15 @@ export const ExamArenaPage: React.FC = () => {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && showFinishConfirm) {
-        setShowFinishConfirm(false);
+      if (e.key === 'Escape') {
+        if (showFinishConfirm) setShowFinishConfirm(false);
+        if (showSubtestDonePrompt) setShowSubtestDonePrompt(false);
+        if (showSubtestFinalConfirm) setShowSubtestFinalConfirm(false);
         return;
       }
-      if (!activeQuestion || loading || finishing || showFinishConfirm) return;
+      if (!activeQuestion || loading || finishing || showFinishConfirm || showSubtestDonePrompt || showSubtestFinalConfirm) {
+        return;
+      }
       if (activeQuestion.questionType === 'likert_dna') return;
       const keyMap: Record<string, string> = {
         '1': 'A',
@@ -473,8 +745,10 @@ export const ExamArenaPage: React.FC = () => {
         f: 'F',
       };
       const mapped = keyMap[e.key.toLowerCase()];
+      const isProfileQ = activeQuestion.questionType === 'riasec_pair';
+      const lockedAfterAnswer = mode !== 'simulasi_penuh' && !isProfileQ && activeQuestion.answered;
       if (mapped && activeQuestion.options.some((o) => o.key === mapped)) {
-        if (mode === 'simulasi_penuh' || !flashFeedback) {
+        if (!lockedAfterAnswer && (mode === 'simulasi_penuh' || !flashFeedback)) {
           submitAnswer(mapped);
         }
       } else if (e.key === 'Enter') {
@@ -482,14 +756,26 @@ export const ExamArenaPage: React.FC = () => {
           handleNextCard();
         } else if (mode !== 'flashcard' && currentIdx < questions.length - 1) {
           setNavDirection('next');
-          setFlashFeedback(null);
           setCurrentIdx((i) => i + 1);
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeQuestion, loading, finishing, showFinishConfirm, mode, flashFeedback, submitAnswer, handleNextCard, currentIdx, questions.length]);
+  }, [
+    activeQuestion,
+    loading,
+    finishing,
+    showFinishConfirm,
+    showSubtestDonePrompt,
+    showSubtestFinalConfirm,
+    mode,
+    flashFeedback,
+    submitAnswer,
+    handleNextCard,
+    currentIdx,
+    questions.length,
+  ]);
 
   if (loading) {
     return (
@@ -500,14 +786,14 @@ export const ExamArenaPage: React.FC = () => {
             Menyiapkan Ruang Arena
           </div>
           <p className="text-sm text-[var(--text-muted)]">
-            Mengacak opsi jawaban dan menyinkronkan timer server...
+            Menyusun subtes dan menyinkronkan timer server...
           </p>
         </div>
       </div>
     );
   }
 
-  if (error && !activeQuestion) {
+  if (error && mode !== 'simulasi_penuh' && !activeQuestion) {
     return (
       <div className="min-h-[100dvh] flex items-center justify-center px-4">
         <div className="surface-panel max-w-md w-full p-6 text-center space-y-4">
@@ -528,14 +814,43 @@ export const ExamArenaPage: React.FC = () => {
     );
   }
 
-  const isUrgent = remainingSec <= (mode === 'flashcard' ? 5 : 45);
+  const isTimedUjian = mode === 'flashcard' || mode !== 'simulasi_penuh' || viewPhase === 'ujian';
+  const isUrgent = isTimedUjian && remainingSec <= (mode === 'flashcard' ? 5 : activeSubtest?.duration_sec && activeSubtest.duration_sec <= 90 ? 15 : 45);
+  const isFinalCountdown =
+    isTimedUjian &&
+    ((mode === 'flashcard' && !flashFeedback && remainingSec <= 5) ||
+      (mode !== 'flashcard' && activeSubtest?.status === 'active' && remainingSec <= 10));
+
+  const answeredInSub = questions.filter((q) => q.answered).length;
+  const allInSubAnswered = questions.length > 0 && answeredInSub === questions.length;
   const subtestProgressPct =
     mode === 'flashcard'
       ? Math.min(100, Math.round(((currentCard?.itemOrder ?? 0) + 1) / Math.max(1, totalQuestions) * 100))
-      : Math.round(((currentIdx + 1) / Math.max(1, questions.length)) * 100);
+      : questions.length > 0
+      ? Math.round((answeredInSub / questions.length) * 100)
+      : 0;
+
+  const groupedSubtests = Object.entries(SECTION_GROUP_TITLES).map(([secCode, heading]) => ({
+    secCode,
+    heading,
+    items: subtests.filter((s) => s.section_code === secCode),
+  }));
+
+  const isProfileQuestion =
+    activeQuestion?.questionType === 'likert_dna' || activeQuestion?.questionType === 'riasec_pair';
+  const scorableLockedInPractice =
+    mode !== 'simulasi_penuh' && !isProfileQuestion && Boolean(activeQuestion?.answered);
 
   return (
     <div className="min-h-[100dvh] bg-arena-canvas pb-28 overflow-x-clip">
+      <UrgentTimeVignette
+        active={isFinalCountdown}
+        seconds={remainingSec}
+        label={mode === 'flashcard' ? 'Waktu Kartu' : 'Waktu Subtes'}
+      />
+      <StreakComboBanner streak={streak} triggerKey={streakMilestoneKey} />
+      <AnswerFlashOverlay state={flashOverlay.state} triggerKey={flashOverlay.key} />
+
       {/* Dedicated Elevated Focus HUD */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
@@ -550,7 +865,9 @@ export const ExamArenaPage: React.FC = () => {
                 : `S${(activeSubtest?.subtest_idx ?? 0) + 1}/${subtests.length}`}
             </span>
             <span className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate">
-              {activeSubtest?.title}
+              {mode === 'simulasi_penuh' && viewPhase === 'daftar_tes'
+                ? 'Daftar Tes Profiling ProASN'
+                : activeSubtest?.title}
             </span>
           </div>
 
@@ -561,31 +878,30 @@ export const ExamArenaPage: React.FC = () => {
               </div>
             )}
 
-            <div
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] font-mono-num font-bold text-sm border ${
-                isUrgent
-                  ? 'bg-[var(--status-danger-soft)] border-[var(--status-danger-border)] text-[var(--status-danger-text)] timer-urgent-pulse'
-                  : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-primary)]'
-              }`}
-            >
-              <TimerRing
-                seconds={remainingSec}
-                maxSeconds={mode === 'flashcard' ? 20 : activeSubtest?.duration_sec || 600}
-                urgent={isUrgent}
-              />
-              <span>{mode === 'flashcard' ? `${remainingSec}s` : formatDurationClock(remainingSec)}</span>
-            </div>
+            {isTimedUjian ? (
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] font-mono-num font-bold text-sm border ${
+                  isUrgent
+                    ? 'bg-[var(--status-danger-soft)] border-[var(--status-danger-border)] text-[var(--status-danger-text)] timer-urgent-pulse'
+                    : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+                }`}
+              >
+                <TimerRing
+                  seconds={remainingSec}
+                  maxSeconds={mode === 'flashcard' ? 20 : activeSubtest?.duration_sec || 600}
+                  urgent={isUrgent}
+                />
+                <span>{mode === 'flashcard' ? `${remainingSec}s` : formatDurationClock(remainingSec)}</span>
+              </div>
+            ) : (
+              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-xs font-mono-num font-semibold text-[var(--text-secondary)]">
+                <ClockIcon className="w-3.5 h-3.5" />
+                <span>{activeSubtest ? formatMinutesLabel(activeSubtest.duration_sec) : '-'}</span>
+              </div>
+            )}
 
             <ThemeToggle className="hidden sm:inline-flex" />
-
-            <button
-              type="button"
-              aria-label={muted ? 'Aktifkan suara' : 'Matikan suara'}
-              onClick={() => setMuted(soundEngine.toggleMute())}
-              className="w-10 h-10 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] flex items-center justify-center transition-colors duration-150"
-            >
-              <VolumeIcon className="w-4 h-4" muted={muted} />
-            </button>
+            <AudioControlPopover />
 
             <button
               type="button"
@@ -598,41 +914,71 @@ export const ExamArenaPage: React.FC = () => {
           </div>
         </div>
 
-        {mode === 'simulasi_penuh' && subtests.length > 1 && (
-          <div className="max-w-5xl mx-auto px-3 sm:px-6 pb-2 flex items-center gap-1 overflow-x-auto">
-            {subtests.map((st) => (
-              <span
-                key={st.subtest_idx}
-                title={`${st.title} (${formatMinutesLabel(st.duration_sec)})`}
-                className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[11px] font-mono-num font-semibold shrink-0 transition-colors duration-150 ${
-                  st.status === 'active'
-                    ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)] shadow-[var(--shadow-sm)]'
-                    : st.status === 'completed' || st.status === 'expired'
-                    ? 'bg-[var(--surface-subtle)] text-[var(--text-muted)]'
-                    : 'bg-transparent text-[var(--text-muted)] border border-[var(--border-subtle)]'
-                }`}
-              >
-                S{st.subtest_idx + 1}
+        {/* Official BKN Green/Amber Subtest Progress Bar during ujian */}
+        {isTimedUjian && (
+          <div className="max-w-5xl mx-auto px-3 sm:px-6 pb-2">
+            <div className="h-5 rounded-[var(--radius-xs)] overflow-hidden bg-[var(--game-gold)]/85 border border-[var(--border-subtle)] relative flex items-center justify-center">
+              <div
+                className="absolute inset-y-0 left-0 bg-[var(--status-success)] transition-[width] duration-300 ease-[var(--ease-out)]"
+                style={{ width: `${subtestProgressPct}%` }}
+              />
+              <span className="relative z-10 text-[11px] font-mono-num font-extrabold text-white drop-shadow-xs">
+                {mode === 'flashcard'
+                  ? `Kartu ${(currentCard?.itemOrder ?? 0) + 1} (Terjawab ${answeredCount})`
+                  : `${answeredInSub} dari ${questions.length} terjawab`}
               </span>
-            ))}
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Global Always-Visible Banners & Error Display (never silently swallow errors!) */}
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-3 space-y-2">
+        {error && (
+          <div
+            role="alert"
+            className="rounded-[var(--radius-md)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[var(--status-danger-text)] px-4 py-3 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2 enter-panel"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangleIcon className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  loadState();
+                }}
+                className="px-2.5 py-1 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--status-danger-border)] text-xs font-bold hover:bg-[var(--surface-subtle)]"
+              >
+                Muat Ulang
+              </button>
+              <button
+                type="button"
+                onClick={() => setError('')}
+                className="px-2 py-1 text-xs underline"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
         )}
 
-        <div className="h-[3px] bg-[var(--surface-subtle)] w-full overflow-hidden">
-          <div
-            className="h-full progress-shimmer transition-[width] duration-300 ease-[var(--ease-out)]"
-            style={{ width: `${subtestProgressPct}%` }}
-          />
-        </div>
-      </header>
+        {timeWarnBanner && (
+          <div role="status" className="rounded-[var(--radius-sm)] bg-[var(--status-warning)] text-white px-4 py-2 text-xs sm:text-sm font-bold flex items-center gap-2 subtest-warp-in">
+            <ClockIcon className="w-4 h-4 shrink-0" />
+            <span>{timeWarnBanner}</span>
+          </div>
+        )}
 
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-3 space-y-2">
         {transitionMsg && (
           <div className="rounded-[var(--radius-sm)] bg-[var(--surface-ink)] text-[var(--text-on-ink)] px-4 py-2.5 text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-[var(--shadow-md)] subtest-warp-in">
             <ClockIcon className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
             <span>{transitionMsg}</span>
           </div>
         )}
+
         {integrityBanner && (
           <div role="alert" className="rounded-[var(--radius-sm)] bg-[var(--status-danger)] text-white px-4 py-2.5 text-xs sm:text-sm font-semibold flex items-center gap-2 enter-panel">
             <AlertTriangleIcon className="w-4 h-4 shrink-0" />
@@ -641,10 +987,183 @@ export const ExamArenaPage: React.FC = () => {
         )}
       </div>
 
-      {activeQuestion && (
+      {/* VIEW 1 (Official BKN Simulasi Penuh): Halaman Daftar Tes Berurutan */}
+      {mode === 'simulasi_penuh' && viewPhase === 'daftar_tes' && (
+        <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-4 space-y-4 enter-panel">
+          <div className="surface-panel p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t-2 border-t-[var(--status-danger)]">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide">
+                <ListChecksIcon className="w-4 h-4 text-[var(--accent-text)]" />
+                <span>Simulasi CAT BKN Resmi (Berurutan Tanpa Lompat)</span>
+              </div>
+              <h1 className="font-display text-lg sm:text-xl font-extrabold text-[var(--text-primary)]">
+                Halaman Daftar Tes Profiling Talenta ASN
+              </h1>
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                Kerjakan subtes secara berurutan dimulai dari tombol merah aktif. Subtes hijau telah selesai dan subtes abu-abu masih terkunci.
+              </p>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-xs text-[var(--text-muted)]">Progres Total</div>
+              <div className="font-mono-num font-extrabold text-lg text-[var(--text-primary)]">
+                {subtests.filter((s) => s.status === 'completed' || s.status === 'expired').length} / {subtests.length} Subtes
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {groupedSubtests.map((grp) => (
+              <section key={grp.secCode} className="surface-panel p-4 space-y-2.5">
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-[var(--status-danger-text)] border-b border-[var(--border-subtle)] pb-2">
+                  {grp.heading}
+                </h2>
+                <div className="space-y-2">
+                  {grp.items.map((st) => {
+                    const isDone = st.status === 'completed' || st.status === 'expired';
+                    const isCurrent = activeSubtest?.subtest_idx === st.subtest_idx && !isDone;
+                    const shortBadge =
+                      st.subtest_id === 'talent_dna'
+                        ? 'DNA'
+                        : `SUB TES ${st.subtest_idx + 1}`;
+                    return (
+                      <button
+                        key={st.subtest_idx}
+                        type="button"
+                        disabled={!isCurrent || submitting}
+                        onClick={openCurrentSubtestInstruksi}
+                        className={`w-full text-left p-3 rounded-[var(--radius-sm)] border flex items-center justify-between gap-3 transition-[transform,border-color,background-color] duration-150 ${
+                          isDone
+                            ? 'bg-[var(--status-success-soft)]/50 border-[var(--status-success-border)] cursor-default'
+                            : isCurrent
+                            ? 'bg-[var(--surface-card)] border-[var(--status-danger)] ring-1 ring-[var(--status-danger)] hover:bg-[var(--surface-subtle)] cursor-pointer bkn-red-pulse'
+                            : 'bg-[var(--surface-page)] border-[var(--border-subtle)] opacity-65 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`px-2.5 py-2 rounded-[var(--radius-xs)] text-[11px] font-mono-num font-extrabold shrink-0 min-w-[82px] text-center ${
+                              isDone
+                                ? 'bg-[var(--status-success)] text-white'
+                                : isCurrent
+                                ? 'bg-[var(--status-danger)] text-white'
+                                : 'bg-[var(--surface-subtle)] text-[var(--text-muted)] border border-[var(--border-subtle)]'
+                            }`}
+                          >
+                            {shortBadge}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                              {st.title.includes(':') ? st.title.split(':')[1].trim() : st.title}
+                            </div>
+                            <div className="text-[11px] font-mono-num text-[var(--text-secondary)] flex items-center gap-2 mt-0.5">
+                              <span>Soal: {st.question_count}</span>
+                              <span>|</span>
+                              <span>Waktu: {formatMinutesLabel(st.duration_sec)}</span>
+                              {isDone && (
+                                <span className="font-bold text-[var(--status-success-text)]">
+                                  - {st.status === 'expired' ? 'Waktu Habis' : 'Selesai'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="shrink-0">
+                          {isDone ? (
+                            <CheckCircleIcon className="w-5 h-5 text-[var(--status-success-text)]" />
+                          ) : isCurrent ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-xs)] bg-[var(--status-danger)] text-white text-xs font-bold">
+                              Mulai <ChevronRightIcon className="w-3.5 h-3.5" />
+                            </span>
+                          ) : (
+                            <LockIcon className="w-4 h-4 text-[var(--text-muted)]" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+        </main>
+      )}
+
+      {/* VIEW 2 (Official BKN Simulasi Penuh): Halaman Instruksi Umum & Contoh Soal */}
+      {mode === 'simulasi_penuh' && viewPhase === 'instruksi' && activeSubtest && (
+        <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-5 enter-panel">
+          <div className="surface-panel border-2 border-[var(--status-danger)] p-5 sm:p-7 space-y-5 shadow-[var(--shadow-md)]">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
+              <div>
+                <div className="text-xs font-mono-num font-bold text-[var(--status-danger-text)] uppercase tracking-wider">
+                  SUB TES {activeSubtest.subtest_idx + 1} DARI {subtests.length}
+                </div>
+                <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] mt-1">
+                  {activeSubtest.title}
+                </h1>
+              </div>
+              <div className="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-xs font-mono-num font-bold text-[var(--text-primary)]">
+                {activeSubtest.question_count} Soal | {formatMinutesLabel(activeSubtest.duration_sec)}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                INSTRUKSI UMUM
+              </h2>
+              <ul className="list-disc pl-5 space-y-1.5 text-sm text-[var(--text-secondary)] leading-relaxed">
+                {getSubtestInstructionBullets(activeSubtest.subtest_id, activeSubtest.section_code).map((line, idx) => (
+                  <li key={idx}>{line}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4 space-y-2 text-xs sm:text-sm">
+              <div className="font-bold text-[var(--accent-text)]">CONTOH ALUR PENGERJAAN:</div>
+              <p className="text-[var(--text-primary)] leading-relaxed">
+                {activeSubtest.subtest_id === 'pot_tes1_matriks'
+                  ? 'Perhatikan perubahan elemen baris demi baris dan kolom demi kolom pada matriks 3x3. Pilih satu dari 6 opsi (A-F) untuk melengkapi bagian sudut kanan bawah.'
+                  : activeSubtest.subtest_id === 'pot_tes3_komparasi'
+                  ? 'Misal Kolom A: 48 + 19 (=67) dan Kolom B: 63. Klik nilai yang lebih besar (A) secepat mungkin.'
+                  : activeSubtest.section_code === 'mansoskul'
+                  ? 'Pilih langkah solusi yang paling berintegritas, kolaboratif, dan berdampak nyata bagi organisasi & pelayanan publik.'
+                  : activeSubtest.section_code === 'talent_dna'
+                  ? 'Pernyataan dibagi ke 3 bagian progress (30 per tahap). Geser persentase 0%-100% lalu tekan Simpan Jawaban.'
+                  : 'Timer subtes baru akan mulai berjalan saat Anda menekan tombol Lanjutkan di bawah ini.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <span className="text-xs text-[var(--text-muted)]">
+                Timer {formatMinutesLabel(activeSubtest.duration_sec)} dimulai saat klik Lanjutkan.
+              </span>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={startCurrentSubtest}
+                className="btn btn-primary"
+              >
+                <PlayIcon className="w-4 h-4" />
+                {submitting ? 'Memulai Subtes...' : 'Lanjutkan & Mulai Timer'}
+              </button>
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* VIEW 3: Active Question Stage (Simulasi Ujian, Flash Card, Blitz Sprint, Drill, Review) */}
+      {activeQuestion && (mode !== 'simulasi_penuh' || viewPhase === 'ujian') && (
         <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {mode === 'simulasi_penuh' && (
+                <button
+                  type="button"
+                  onClick={() => setShowInstructions((v) => !v)}
+                  className="min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] bg-[var(--game-gold)] text-white text-xs font-bold hover:opacity-95"
+                >
+                  {showInstructions ? 'Tutup Instruksi' : 'Buka Instruksi'}
+                </button>
+              )}
               <span className="font-mono-num font-bold text-[var(--text-primary)]">
                 {mode === 'flashcard'
                   ? `Kartu ${(currentCard?.itemOrder ?? 0) + 1} (Terjawab ${answeredCount})`
@@ -676,13 +1195,15 @@ export const ExamArenaPage: React.FC = () => {
               <span className="px-2.5 py-1 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] font-mono-num font-bold text-[var(--text-primary)] shadow-[var(--shadow-sm)]">
                 <AnimatedNumber value={points} suffix=" pts" />
               </span>
-              <button
-                type="button"
-                onClick={() => setShowInstructions((v) => !v)}
-                className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
-              >
-                {showInstructions ? 'Tutup Instruksi' : 'Buka Instruksi'}
-              </button>
+              {mode !== 'simulasi_penuh' && (
+                <button
+                  type="button"
+                  onClick={() => setShowInstructions((v) => !v)}
+                  className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                >
+                  {showInstructions ? 'Tutup Instruksi' : 'Buka Instruksi'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={toggleBookmark}
@@ -699,16 +1220,20 @@ export const ExamArenaPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowNavGrid((v) => !v)}
-                  className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  className={`min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-bold transition-colors duration-150 ${
+                    mode === 'simulasi_penuh'
+                      ? 'bg-[var(--myasn-blue)] text-white hover:opacity-95'
+                      : 'bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+                  }`}
                 >
-                  {showNavGrid ? 'Tutup Daftar' : 'Daftar Soal'}
+                  {showNavGrid ? 'Tutup Navigasi' : 'Lihat Navigasi'}
                 </button>
               )}
             </div>
           </div>
 
           {showInstructions && activeQuestion && (
-            <div className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 sm:p-4 text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed shadow-[var(--shadow-sm)]">
+            <div className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 sm:p-4 text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed shadow-[var(--shadow-sm)] feedback-unfold">
               <span className="font-bold text-[var(--accent-text)]">Instruksi Subtes: </span>
               {getSubtestInstructionText(activeQuestion)}
             </div>
@@ -716,8 +1241,18 @@ export const ExamArenaPage: React.FC = () => {
 
           {showNavGrid && mode !== 'flashcard' && (
             <div className="surface-panel p-4 feedback-unfold">
-              <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2.5">
-                Navigasi Subtes Aktif ({questions.filter((q) => q.answered).length}/{questions.length} terjawab)
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--text-secondary)] mb-2.5">
+                <span>
+                  Navigasi Subtes Aktif ({answeredInSub}/{questions.length} terjawab)
+                </span>
+                <span className="flex items-center gap-3 text-[11px]">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-[2px] bg-[var(--status-success)]" /> Dijawab
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-[2px] bg-[var(--status-danger)]" /> Belum
+                  </span>
+                </span>
               </div>
               <div className="grid grid-cols-8 sm:grid-cols-12 gap-1.5">
                 {questions.map((q, idx) => (
@@ -727,15 +1262,14 @@ export const ExamArenaPage: React.FC = () => {
                     onClick={() => {
                       setNavDirection(idx >= currentIdx ? 'next' : 'prev');
                       setCurrentIdx(idx);
-                      setFlashFeedback(null);
                       setShowNavGrid(false);
                     }}
                     className={`h-9 rounded-[var(--radius-xs)] text-xs font-mono-num font-bold border transition-colors duration-100 ${
                       idx === currentIdx
-                        ? 'bg-[var(--surface-ink)] text-[var(--text-on-ink)] border-[var(--surface-ink)]'
+                        ? 'bg-[var(--surface-ink)] text-[var(--text-on-ink)] border-[var(--surface-ink)] ring-2 ring-[var(--accent-primary)]'
                         : q.answered
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent-border)]'
-                        : 'bg-[var(--surface-page)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                        ? 'bg-[var(--status-success)] text-white border-[var(--status-success)]'
+                        : 'bg-[var(--status-danger)]/85 text-white border-[var(--status-danger)]'
                     }`}
                   >
                     {idx + 1}
@@ -855,134 +1389,139 @@ export const ExamArenaPage: React.FC = () => {
                   </div>
                 </div>
               ) : (
-              <div
-                className={
-                  activeQuestion.options.some((o) => o.svgSpec)
-                    ? activeQuestion.options.length === 6
-                      ? 'grid grid-cols-2 sm:grid-cols-3 gap-3'
-                      : 'grid grid-cols-2 sm:grid-cols-4 gap-3'
-                    : activeQuestion.subCategory === 'komparasi_angka' && activeQuestion.options.length === 2
-                    ? 'grid grid-cols-2 gap-3 sm:gap-4'
-                    : 'grid grid-cols-1 gap-2.5'
-                }
-              >
-                {activeQuestion.options.map((opt, optIdx) => {
-                  const isSelected = activeQuestion.selectedDisplayKey === opt.key;
-                  const isRevealedCorrect =
-                    flashFeedback && !flashFeedback.isProfileItem && flashFeedback.correctDisplayKey === opt.key;
-                  const isRevealedWrong =
-                    flashFeedback && !flashFeedback.isProfileItem && isSelected && !flashFeedback.isCorrect;
-
-                  const optTintVar =
-                    opt.key === 'A'
-                      ? 'var(--game-opt-a)'
-                      : opt.key === 'B'
-                      ? 'var(--game-opt-b)'
-                      : opt.key === 'C'
-                      ? 'var(--game-opt-c)'
-                      : opt.key === 'D'
-                      ? 'var(--game-opt-d)'
-                      : opt.key === 'E'
-                      ? 'var(--game-opt-e)'
-                      : 'var(--myasn-blue)';
-
-                  let cardStyle =
-                    'bg-[var(--surface-card)] border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] card-lift';
-                  let badgeStyle = 'bg-[var(--surface-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)]';
-                  let motionCls = 'option-cascade-in';
-
-                  if (isRevealedCorrect) {
-                    cardStyle =
-                      'bg-[var(--status-success-soft)] border-[var(--status-success)] ring-1 ring-[var(--status-success)]';
-                    badgeStyle = 'bg-[var(--status-success)] text-white';
-                    motionCls = 'option-correct-pop';
-                  } else if (isRevealedWrong) {
-                    cardStyle =
-                      'bg-[var(--status-danger-soft)] border-[var(--status-danger)] ring-1 ring-[var(--status-danger)]';
-                    badgeStyle = 'bg-[var(--status-danger)] text-white';
-                    motionCls = 'option-wrong-shake';
-                  } else if (isSelected) {
-                    cardStyle =
-                      'bg-[var(--accent-soft)] border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]';
-                    badgeStyle = 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]';
-                    motionCls = 'option-select-snap';
+                <div
+                  className={
+                    activeQuestion.options.some((o) => o.svgSpec)
+                      ? activeQuestion.options.length === 6
+                        ? 'grid grid-cols-2 sm:grid-cols-3 gap-3'
+                        : 'grid grid-cols-2 sm:grid-cols-4 gap-3'
+                      : activeQuestion.subCategory === 'komparasi_angka' && activeQuestion.options.length === 2
+                      ? 'grid grid-cols-2 gap-3 sm:gap-4'
+                      : 'grid grid-cols-1 gap-2.5'
                   }
+                >
+                  {activeQuestion.options.map((opt, optIdx) => {
+                    const isSelected = activeQuestion.selectedDisplayKey === opt.key;
+                    const isRevealedCorrect =
+                      flashFeedback && !flashFeedback.isProfileItem && flashFeedback.correctDisplayKey === opt.key;
+                    const isRevealedWrong =
+                      flashFeedback && !flashFeedback.isProfileItem && isSelected && !flashFeedback.isCorrect;
 
-                  const hasSvgOpt = Boolean(opt.svgSpec);
-                  const isSpeedPair = activeQuestion.subCategory === 'komparasi_angka' && activeQuestion.options.length === 2;
-                  return (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback))}
-                      onClick={() => submitAnswer(opt.key)}
-                      style={{ '--stagger-i': optIdx } as React.CSSProperties}
-                      className={`${
-                        hasSvgOpt
-                          ? 'min-h-[120px] rounded-[var(--radius-md)] border p-3 sm:p-4 flex flex-col-reverse sm:flex-row items-center justify-center gap-2.5 sm:gap-3.5'
-                          : isSpeedPair
-                          ? 'min-h-[88px] sm:min-h-[104px] rounded-[var(--radius-md)] border p-4 sm:p-5 flex flex-col items-center justify-center gap-2 text-center'
-                          : 'min-h-[54px] rounded-[var(--radius-md)] border p-3.5 sm:px-4 text-left flex items-center gap-3.5'
-                      } active:scale-[0.985] transition-[transform,background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] disabled:cursor-default ${cardStyle} ${motionCls}`}
-                    >
-                      {hasSvgOpt ? (
-                        <>
-                          <div className="flex items-center gap-2">
+                    const optTintVar =
+                      opt.key === 'A'
+                        ? 'var(--game-opt-a)'
+                        : opt.key === 'B'
+                        ? 'var(--game-opt-b)'
+                        : opt.key === 'C'
+                        ? 'var(--game-opt-c)'
+                        : opt.key === 'D'
+                        ? 'var(--game-opt-d)'
+                        : opt.key === 'E'
+                        ? 'var(--game-opt-e)'
+                        : 'var(--myasn-blue)';
+
+                    let cardStyle =
+                      'bg-[var(--surface-card)] border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] card-lift';
+                    let badgeStyle =
+                      'bg-[var(--surface-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)]';
+                    let motionCls = 'option-cascade-in';
+
+                    if (isRevealedCorrect) {
+                      cardStyle =
+                        'bg-[var(--status-success-soft)] border-[var(--status-success)] ring-1 ring-[var(--status-success)]';
+                      badgeStyle = 'bg-[var(--status-success)] text-white';
+                      motionCls = 'option-correct-pop';
+                    } else if (isRevealedWrong) {
+                      cardStyle =
+                        'bg-[var(--status-danger-soft)] border-[var(--status-danger)] ring-1 ring-[var(--status-danger)]';
+                      badgeStyle = 'bg-[var(--status-danger)] text-white';
+                      motionCls = 'option-wrong-shake';
+                    } else if (isSelected) {
+                      cardStyle =
+                        'bg-[var(--accent-soft)] border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]';
+                      badgeStyle = 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]';
+                      motionCls = 'option-select-snap';
+                    }
+
+                    const hasSvgOpt = Boolean(opt.svgSpec);
+                    const isSpeedPair =
+                      activeQuestion.subCategory === 'komparasi_angka' && activeQuestion.options.length === 2;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback)) || scorableLockedInPractice}
+                        onClick={() => submitAnswer(opt.key)}
+                        style={{ '--stagger-i': optIdx } as React.CSSProperties}
+                        className={`${
+                          hasSvgOpt
+                            ? 'min-h-[120px] rounded-[var(--radius-md)] border p-3 sm:p-4 flex flex-col-reverse sm:flex-row items-center justify-center gap-2.5 sm:gap-3.5'
+                            : isSpeedPair
+                            ? 'min-h-[88px] sm:min-h-[104px] rounded-[var(--radius-md)] border p-4 sm:p-5 flex flex-col items-center justify-center gap-2 text-center'
+                            : 'min-h-[54px] rounded-[var(--radius-md)] border p-3.5 sm:px-4 text-left flex items-center gap-3.5'
+                        } active:scale-[0.985] transition-[transform,background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] disabled:cursor-default ${cardStyle} ${motionCls}`}
+                      >
+                        {hasSvgOpt ? (
+                          <>
+                            <div className="flex items-center gap-2">
+                              <span
+                                style={{
+                                  color: isRevealedCorrect || isRevealedWrong || isSelected ? '#FFFFFF' : optTintVar,
+                                  borderColor:
+                                    isRevealedCorrect || isRevealedWrong || isSelected ? 'transparent' : optTintVar,
+                                }}
+                                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[var(--radius-xs)] flex items-center justify-center shrink-0 ${badgeStyle}`}
+                              >
+                                <OptionShapeBadge letter={opt.key} className="w-3.5 h-3.5" />
+                              </span>
+                              <span className="text-xs sm:text-sm font-mono-num font-bold text-[var(--text-primary)]">
+                                {opt.key}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-center w-full">
+                              <FiguralSvg spec={opt.svgSpec!} className="w-20 h-20 sm:w-24 sm:h-24" />
+                            </div>
+                          </>
+                        ) : isSpeedPair ? (
+                          <>
                             <span
                               style={{
                                 color: isRevealedCorrect || isRevealedWrong || isSelected ? '#FFFFFF' : optTintVar,
-                                borderColor: isRevealedCorrect || isRevealedWrong || isSelected ? 'transparent' : optTintVar,
+                                borderColor:
+                                  isRevealedCorrect || isRevealedWrong || isSelected ? 'transparent' : optTintVar,
                               }}
-                              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[var(--radius-xs)] flex items-center justify-center shrink-0 ${badgeStyle}`}
+                              className={`w-8 h-8 rounded-[var(--radius-xs)] flex items-center justify-center shrink-0 text-xs font-mono-num font-bold ${badgeStyle}`}
                             >
-                              <OptionShapeBadge letter={opt.key} className="w-3.5 h-3.5" />
-                            </span>
-                            <span className="text-xs sm:text-sm font-mono-num font-bold text-[var(--text-primary)]">
                               {opt.key}
                             </span>
-                          </div>
-                          <div className="flex items-center justify-center w-full">
-                            <FiguralSvg spec={opt.svgSpec!} className="w-20 h-20 sm:w-24 sm:h-24" />
-                          </div>
-                        </>
-                      ) : isSpeedPair ? (
-                        <>
-                          <span
-                            style={{
-                              color: isRevealedCorrect || isRevealedWrong || isSelected ? '#FFFFFF' : optTintVar,
-                              borderColor: isRevealedCorrect || isRevealedWrong || isSelected ? 'transparent' : optTintVar,
-                            }}
-                            className={`w-8 h-8 rounded-[var(--radius-xs)] flex items-center justify-center shrink-0 text-xs font-mono-num font-bold ${badgeStyle}`}
-                          >
-                            {opt.key}
-                          </span>
-                          <div className="font-mono-num text-lg sm:text-2xl font-bold text-[var(--text-primary)] leading-tight break-words">
-                            {opt.text}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <span
-                            style={{
-                              color: isRevealedCorrect || isRevealedWrong || isSelected ? '#FFFFFF' : optTintVar,
-                              borderColor: isRevealedCorrect || isRevealedWrong || isSelected ? 'transparent' : optTintVar,
-                            }}
-                            className={`w-9 h-9 rounded-[var(--radius-sm)] flex items-center justify-center shrink-0 ${badgeStyle}`}
-                          >
-                            <OptionShapeBadge letter={opt.key} className="w-4 h-4" />
-                          </span>
-                          <div className="flex-1 text-sm sm:text-[15px] font-medium text-[var(--text-primary)] leading-snug">
-                            <span className="font-mono-num font-bold mr-2 text-[var(--text-secondary)]">
-                              {opt.key}.
+                            <div className="font-mono-num text-lg sm:text-2xl font-bold text-[var(--text-primary)] leading-tight break-words">
+                              {opt.text}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <span
+                              style={{
+                                color: isRevealedCorrect || isRevealedWrong || isSelected ? '#FFFFFF' : optTintVar,
+                                borderColor:
+                                  isRevealedCorrect || isRevealedWrong || isSelected ? 'transparent' : optTintVar,
+                              }}
+                              className={`w-9 h-9 rounded-[var(--radius-sm)] flex items-center justify-center shrink-0 ${badgeStyle}`}
+                            >
+                              <OptionShapeBadge letter={opt.key} className="w-4 h-4" />
                             </span>
-                            {opt.text}
-                          </div>
-                        </>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                            <div className="flex-1 text-sm sm:text-[15px] font-medium text-[var(--text-primary)] leading-snug">
+                              <span className="font-mono-num font-bold mr-2 text-[var(--text-secondary)]">
+                                {opt.key}.
+                              </span>
+                              {opt.text}
+                            </div>
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
 
               {flashFeedback && (
@@ -995,83 +1534,197 @@ export const ExamArenaPage: React.FC = () => {
                       : 'bg-[var(--status-danger-soft)] border-[var(--status-danger-border)]'
                   }`}
                 >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 font-bold text-sm">
-                    {flashFeedback.isProfileItem ? (
-                      <span className="text-[var(--status-info-text)]">
-                        Preferensi Tersimpan (+{flashFeedback.earnedPoints} pts)
-                      </span>
-                    ) : flashFeedback.isCorrect ? (
-                      <>
-                        <CheckCircleIcon className="w-5 h-5 text-[var(--status-success-text)]" />
-                        <span className="text-[var(--status-success-text)]">
-                          Tepat! +{flashFeedback.earnedPoints} poin (Streak {flashFeedback.streakCurrent}x)
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 font-bold text-sm">
+                      {flashFeedback.isProfileItem ? (
+                        <span className="text-[var(--status-info-text)]">
+                          Preferensi Tersimpan (+{flashFeedback.earnedPoints} pts)
                         </span>
-                      </>
-                    ) : (
-                      <>
-                        <XCircleIcon className="w-5 h-5 text-[var(--status-danger-text)]" />
-                        <span className="text-[var(--status-danger-text)]">Kurang Tepat</span>
-                      </>
+                      ) : flashFeedback.isCorrect ? (
+                        <>
+                          <CheckCircleIcon className="w-5 h-5 text-[var(--status-success-text)]" />
+                          <span className="text-[var(--status-success-text)]">
+                            Tepat! +{flashFeedback.earnedPoints} poin (Streak {flashFeedback.streakCurrent}x)
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <XCircleIcon className="w-5 h-5 text-[var(--status-danger-text)]" />
+                          <span className="text-[var(--status-danger-text)]">Kurang Tepat</span>
+                        </>
+                      )}
+                    </div>
+                    {activeQuestion.questionType === 'sjt' && flashFeedback.maxScore > 1 && (
+                      <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-mono-num font-bold text-[var(--text-primary)]">
+                        Skor SJT: {flashFeedback.earnedScore} / {flashFeedback.maxScore}
+                      </span>
+                    )}
+                    {activeQuestion.questionType === 'likert_dna' && (
+                      <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-mono-num font-bold text-[var(--text-primary)]">
+                        Skor Kesesuaian: {flashFeedback.earnedScore}%
+                      </span>
                     )}
                   </div>
-                  {activeQuestion.questionType === 'sjt' && flashFeedback.maxScore > 1 && (
-                    <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-mono-num font-bold text-[var(--text-primary)]">
-                      Skor SJT: {flashFeedback.earnedScore} / {flashFeedback.maxScore}
-                    </span>
-                  )}
-                  {activeQuestion.questionType === 'likert_dna' && (
-                    <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-mono-num font-bold text-[var(--text-primary)]">
-                      Skor Kesesuaian: {flashFeedback.earnedScore}%
-                    </span>
-                  )}
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div className="bg-[var(--surface-card)] rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-3">
-                    <div className="font-semibold text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
-                      Jawaban Anda
-                    </div>
-                    <div className="font-semibold text-[var(--text-primary)] mt-1 leading-relaxed">
-                      {flashFeedback.selectedDisplayKey}. {flashFeedback.selectedText || '-'}
-                    </div>
-                  </div>
-                  {!flashFeedback.isProfileItem && flashFeedback.correctDisplayKey && (
-                    <div className="bg-[var(--surface-card)] rounded-[var(--radius-sm)] border border-[var(--status-success-border)] p-3">
-                      <div className="font-semibold text-[11px] uppercase tracking-wide text-[var(--status-success-text)]">
-                        Kunci Jawaban Terbaik
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="bg-[var(--surface-card)] rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-3">
+                      <div className="font-semibold text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
+                        Jawaban Anda
                       </div>
                       <div className="font-semibold text-[var(--text-primary)] mt-1 leading-relaxed">
-                        {flashFeedback.correctDisplayKey}. {flashFeedback.correctText || '-'}
+                        {flashFeedback.selectedDisplayKey}. {flashFeedback.selectedText || '-'}
                       </div>
                     </div>
-                  )}
-                </div>
-
-                {flashFeedback.displayOptionWeights && activeQuestion.questionType === 'sjt' && (
-                  <div className="flex flex-wrap gap-1.5 text-xs font-mono-num font-semibold">
-                    {Object.entries(flashFeedback.displayOptionWeights).map(([k, w]) => (
-                      <span
-                        key={k}
-                        className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                      >
-                        {k} = Bobot {String(w)}
-                      </span>
-                    ))}
+                    {!flashFeedback.isProfileItem && flashFeedback.correctDisplayKey && (
+                      <div className="bg-[var(--surface-card)] rounded-[var(--radius-sm)] border border-[var(--status-success-border)] p-3">
+                        <div className="font-semibold text-[11px] uppercase tracking-wide text-[var(--status-success-text)]">
+                          Kunci Jawaban Terbaik
+                        </div>
+                        <div className="font-semibold text-[var(--text-primary)] mt-1 leading-relaxed">
+                          {flashFeedback.correctDisplayKey}. {flashFeedback.correctText || '-'}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
 
-                <div className="bg-[var(--surface-card)] rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-3.5 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-                  <span className="font-bold text-[var(--text-primary)]">Pembahasan: </span>
-                  {flashFeedback.explanation}
+                  {flashFeedback.displayOptionWeights && activeQuestion.questionType === 'sjt' && (
+                    <div className="flex flex-wrap gap-1.5 text-xs font-mono-num font-semibold">
+                      {Object.entries(flashFeedback.displayOptionWeights).map(([k, w]) => (
+                        <span
+                          key={k}
+                          className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                        >
+                          {k} = Bobot {String(w)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="bg-[var(--surface-card)] rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-3.5 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                    <span className="font-bold text-[var(--text-primary)]">Pembahasan: </span>
+                    {flashFeedback.explanation}
+                  </div>
+
+                  {/* Inline Quick Advance inside Feedback Card */}
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    {mode === 'flashcard' ? (
+                      <button type="button" onClick={handleNextCard} className="btn btn-primary btn-sm">
+                        Kartu Berikutnya <ChevronRightIcon className="w-4 h-4" />
+                      </button>
+                    ) : currentIdx < questions.length - 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNavDirection('next');
+                          setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
+                        }}
+                        className="btn btn-primary btn-sm"
+                      >
+                        Soal Berikutnya <ChevronRightIcon className="w-4 h-4" />
+                      </button>
+                    ) : activeSubtest && activeSubtest.subtest_idx < subtests.length - 1 ? (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleNextSubtest}
+                        className="btn btn-primary btn-sm"
+                      >
+                        Lanjut Subtes Berikutnya <ChevronRightIcon className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={finishing}
+                        onClick={handleFinishSession}
+                        className="btn btn-primary btn-sm"
+                      >
+                        {finishing ? 'Menyimpan...' : 'Selesai & Lihat Laporan MyASN'}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
             </section>
           </div>
         </main>
       )}
 
+      {/* BKN Simulasi Modal 1: All Questions in Subtest Answered (Slide 12) */}
+      {showSubtestDonePrompt && mode === 'simulasi_penuh' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="subtest-done-title"
+          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-[var(--surface-card)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 text-center space-y-4 modal-dialog">
+            <CheckCircleIcon className="w-11 h-11 text-[var(--accent-primary)] mx-auto" />
+            <h2 id="subtest-done-title" className="font-display text-lg font-bold text-[var(--text-primary)]">
+              Anda telah selesai menjawab semua soal di sub tes ini.
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              Silakan periksa kembali jawaban Anda menggunakan Navigasi Soal, atau tekan Selesai untuk melanjutkan subtes berikutnya melalui Daftar Tes.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowSubtestDonePrompt(false)}
+                className="btn btn-secondary btn-sm"
+              >
+                Periksa Kembali
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSubtestDonePrompt(false);
+                  setShowSubtestFinalConfirm(true);
+                }}
+                className="btn btn-primary btn-sm"
+              >
+                Selesai Subtes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BKN Simulasi Modal 2: Confirm Finishing Subtest -> Back to Daftar Tes */}
+      {showSubtestFinalConfirm && mode === 'simulasi_penuh' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="subtest-confirm-title"
+          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-[var(--surface-card)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 text-center space-y-4 modal-dialog">
+            <h2 id="subtest-confirm-title" className="font-display text-lg font-bold text-[var(--text-primary)]">
+              Semua Soal Sudah Terjawab!
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              Apakah Anda yakin untuk mengunci subtes ini dan melanjutkan ke subtes berikutnya? Subtes yang sudah diselesaikan tidak dapat dibuka kembali.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleNextSubtest}
+                className="btn btn-primary btn-sm"
+              >
+                {submitting ? 'Menyimpan...' : 'Ya, Lanjutkan'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSubtestFinalConfirm(false)}
+                className="btn btn-secondary btn-sm"
+              >
+                Tidak
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full Simulation Early Finish Modal */}
       {showFinishConfirm && (
         <div
           role="dialog"
@@ -1081,10 +1734,10 @@ export const ExamArenaPage: React.FC = () => {
         >
           <div className="bg-[var(--surface-card)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 space-y-4 modal-dialog">
             <h2 id="finish-modal-title" className="font-display text-lg font-bold text-[var(--text-primary)]">
-              Akhiri Simulasi Penuh Sekarang?
+              Hentikan Simulasi Penuh Lebih Awal?
             </h2>
             <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-              Pada Simulasi Penuh, pembahasan baru terbuka setelah simulasi selesai dikerjakan. Subtes yang belum Anda kerjakan akan dinilai 0. Lanjutkan mengakhiri sesi?
+              Pada Simulasi Penuh standar BKN, pembahasan baru terbuka setelah simulasi berakhir. Subtes yang belum Anda kerjakan akan dinilai 0. Lanjutkan mengakhiri sesi?
             </p>
             <div className="flex flex-wrap justify-end gap-2.5 pt-2">
               <button
@@ -1103,89 +1756,141 @@ export const ExamArenaPage: React.FC = () => {
                 }}
                 className="btn btn-danger btn-sm"
               >
-                Ya, Akhiri & Lihat Hasil
+                Ya, Akhiri &amp; Lihat Hasil
               </button>
             </div>
           </div>
         </div>
       )}
 
-      <div
-        style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
-        className="fixed bottom-0 inset-x-0 z-30 bar-glass backdrop-blur-md border-t border-[var(--border-subtle)] px-4 pt-3"
-      >
-        <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
-          {mode === 'flashcard' ? (
-            <>
-              <button
-                type="button"
-                onClick={handleFinishSession}
-                disabled={finishing}
-                className="btn btn-secondary btn-sm"
-              >
-                Akhiri ({answeredCount} soal)
-              </button>
-              <button
-                type="button"
-                onClick={handleNextCard}
-                className="btn btn-primary btn-sm"
-              >
-                {flashFeedback ? 'Kartu Berikutnya' : 'Lewati Kartu'}
-                <ChevronRightIcon className="w-4 h-4" />
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled={currentIdx === 0}
-                onClick={() => {
-                  setNavDirection('prev');
-                  setFlashFeedback(null);
-                  setCurrentIdx((i) => Math.max(0, i - 1));
-                }}
-                className="btn btn-secondary btn-sm"
-              >
-                Sebelumnya
-              </button>
-
-              {currentIdx < questions.length - 1 ? (
+      {/* Bottom Action Bar */}
+      {(mode !== 'simulasi_penuh' || viewPhase === 'ujian') && (
+        <div
+          style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
+          className="fixed bottom-0 inset-x-0 z-30 bar-glass backdrop-blur-md border-t border-[var(--border-subtle)] px-4 pt-3"
+        >
+          <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 sm:gap-3">
+            {mode === 'flashcard' ? (
+              <>
                 <button
                   type="button"
-                  onClick={() => {
-                    setNavDirection('next');
-                    setFlashFeedback(null);
-                    setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
-                  }}
-                  className="btn btn-ink btn-sm"
-                >
-                  Soal Berikutnya
-                  <ChevronRightIcon className="w-4 h-4" />
-                </button>
-              ) : activeSubtest && activeSubtest.subtest_idx < subtests.length - 1 ? (
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleNextSubtest}
-                  className="btn btn-primary btn-sm"
-                >
-                  Lanjut Subtes Berikutnya
-                  <ChevronRightIcon className="w-4 h-4" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={finishing}
                   onClick={handleFinishSession}
+                  disabled={finishing}
+                  className="btn btn-secondary btn-sm"
+                >
+                  {finishing ? 'Menyimpan...' : `Akhiri (${answeredCount} soal)`}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextCard}
                   className="btn btn-primary btn-sm"
                 >
-                  Selesai & Lihat Laporan MyASN
+                  {flashFeedback ? 'Kartu Berikutnya' : 'Lewati Kartu'}
+                  <ChevronRightIcon className="w-4 h-4" />
                 </button>
-              )}
-            </>
-          )}
+              </>
+            ) : mode === 'simulasi_penuh' ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={currentIdx === 0}
+                    onClick={() => {
+                      setNavDirection('prev');
+                      setCurrentIdx((i) => Math.max(0, i - 1));
+                    }}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Sebelumnya
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSkipQuestion}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Lewatkan
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {allInSubAnswered ? (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setShowSubtestFinalConfirm(true)}
+                      className="btn btn-primary btn-sm"
+                    >
+                      Selesai Subtes <ChevronRightIcon className="w-4 h-4" />
+                    </button>
+                  ) : currentIdx < questions.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNavDirection('next');
+                        setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
+                      }}
+                      className="btn btn-ink btn-sm"
+                    >
+                      Soal Berikutnya <ChevronRightIcon className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <span className="text-xs font-medium text-[var(--text-muted)]">
+                      Jawab semua ({answeredInSub}/{questions.length}) untuk lanjut
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={currentIdx === 0}
+                  onClick={() => {
+                    setNavDirection('prev');
+                    setCurrentIdx((i) => Math.max(0, i - 1));
+                  }}
+                  className="btn btn-secondary btn-sm"
+                >
+                  Sebelumnya
+                </button>
+
+                {currentIdx < questions.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNavDirection('next');
+                      setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
+                    }}
+                    className="btn btn-ink btn-sm"
+                  >
+                    Soal Berikutnya
+                    <ChevronRightIcon className="w-4 h-4" />
+                  </button>
+                ) : activeSubtest && activeSubtest.subtest_idx < subtests.length - 1 ? (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleNextSubtest}
+                    className="btn btn-primary btn-sm"
+                  >
+                    Lanjut Subtes Berikutnya
+                    <ChevronRightIcon className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={finishing}
+                    onClick={handleFinishSession}
+                    className="btn btn-primary btn-sm"
+                  >
+                    {finishing ? 'Menyimpan...' : 'Selesai & Lihat Laporan MyASN'}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

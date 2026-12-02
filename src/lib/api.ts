@@ -14,7 +14,13 @@ export async function apiFetch<T = any>(
     headers,
     credentials: 'include',
   });
-  const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+  const data = await res.json().catch(() => ({
+    ok: false,
+    error:
+      res.status >= 500
+        ? `Gangguan sementara pada server (HTTP ${res.status}). Silakan coba lagi.`
+        : `Permintaan gagal (HTTP ${res.status})`,
+  }));
   if (!res.ok) {
     const err = new Error(data?.error || `Permintaan gagal (${res.status})`) as Error & {
       status?: number;

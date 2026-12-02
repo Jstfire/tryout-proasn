@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppVariables, Env, UserRow } from '../types';
 import {
+  SESSION_MAX_AGE_SEC,
   base64UrlEncode,
   checkRateLimit,
   getSessionSecret,
@@ -21,6 +22,7 @@ import {
   fetchDriveFileMedia,
   uploadAvatarToDrive,
 } from '../lib/gdrive';
+import { storeRpc } from '../store_do';
 
 export const authRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -74,20 +76,33 @@ async function createSessionForUser(c: any, userId: string): Promise<void> {
   const rawToken = randomId(32);
   const tokenHash = await sha256Hex(rawToken);
   const now = Date.now();
-  const expiresAt = now + 1000 * 60 * 60 * 24 * 14; // 14 days
-  await c.env.DB.prepare(
-    'INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)'
-  )
-    .bind(randomId(12), userId, tokenHash, expiresAt, now)
-    .run();
+  const expiresAt = now + SESSION_MAX_AGE_SEC * 1000; // 365 days persistent
+  await storeRpc(c.env, 'createSession', { tokenHash, userId, expiresAt });
 
-  const cookie = serializeCookie('tryout_session', rawToken, {
-    maxAge: 60 * 60 * 24 * 14,
-    httpOnly: true,
-    secure: isHttpsRequest(c.req.raw),
-    sameSite: 'Lax',
-  });
-  c.header('Set-Cookie', cookie, { append: true });
+  const secure = isHttpsRequest(c.req.raw);
+  c.header(
+    'Set-Cookie',
+    serializeCookie('tryout_session', rawToken, {
+      maxAge: SESSION_MAX_AGE_SEC,
+      httpOnly: true,
+      secure,
+      sameSite: 'Lax',
+    }),
+    { append: true }
+  );
+
+  // HMAC-signed persistent auth backup cookie so session recovers cleanly across restarts
+  const sigToken = await hmacSign(JSON.stringify({ uid: userId, exp: expiresAt }), getSessionSecret(c.env));
+  c.header(
+    'Set-Cookie',
+    serializeCookie('tryout_auth_sig', sigToken, {
+      maxAge: SESSION_MAX_AGE_SEC,
+      httpOnly: true,
+      secure,
+      sameSite: 'Lax',
+    }),
+    { append: true }
+  );
 }
 
 authRoutes.get('/me', (c) => {
@@ -111,7 +126,7 @@ authRoutes.get('/me', (c) => {
 
 authRoutes.post('/register', async (c) => {
   const ip = c.get('clientIp');
-  const rl = await checkRateLimit(c.env.DB, `reg:${ip}`, 10, 15 * 60 * 1000);
+  const rl = await checkRateLimit(c.env, `reg:${ip}`, 30, 15 * 60 * 1000);
   if (!rl.allowed) {
     return c.json({ ok: false, error: 'Terlalu banyak percobaan pendaftaran. Coba lagi nanti.' }, 429);
   }
@@ -132,11 +147,19 @@ authRoutes.post('/register', async (c) => {
   const usernameLower = username.toLowerCase();
   const emailLower = email.toLowerCase();
 
-  const existing = await c.env.DB.prepare(
-    'SELECT id, username, email FROM users WHERE lower(username) = ? OR lower(email) = ? LIMIT 1'
-  )
-    .bind(usernameLower, emailLower)
-    .first<{ id: string; username: string; email: string }>();
+  let existing: { id: string; username: string; email: string } | null =
+    (await storeRpc<{ user: UserRow | null }>(c.env, 'findUserByUsernameEmail', { usernameLower, emailLower })).user;
+  if (!existing) {
+    try {
+      existing = await c.env.DB.prepare(
+        'SELECT id, username, email FROM users WHERE lower(username) = ? OR lower(email) = ? LIMIT 1'
+      )
+        .bind(usernameLower, emailLower)
+        .first<{ id: string; username: string; email: string }>();
+    } catch {
+      existing = null;
+    }
+  }
 
   if (existing) {
     const field = existing.username.toLowerCase() === usernameLower ? 'Username' : 'Email';
@@ -148,23 +171,35 @@ authRoutes.post('/register', async (c) => {
   const now = Date.now();
   const avatarNum = String((Math.floor(Math.random() * 16) % 16) + 1).padStart(2, '0');
 
-  await c.env.DB.prepare(
-    `INSERT INTO users (id, name, username, email, password_hash, avatar_type, avatar_value, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'preset', ?, ?, ?)`
-  )
-    .bind(userId, name, username, emailLower, passwordHash, `asn-${avatarNum}`, now, now)
-    .run();
+  const newUser: UserRow = {
+    id: userId,
+    name,
+    username,
+    email: emailLower,
+    password_hash: passwordHash,
+    google_sub: null,
+    avatar_type: 'preset',
+    avatar_value: `asn-${avatarNum}`,
+    avatar_drive_id: null,
+    instansi: 'Umum / Pemerintah Daerah',
+    jabatan: 'Calon / Peserta ProASN',
+    jenjang_target: 'Ahli Pertama',
+    bio: '',
+    xp: 0,
+    streak_best: 0,
+    created_at: now,
+    updated_at: now,
+  };
 
-  const created = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<UserRow>();
-  if (!created) return c.json({ ok: false, error: 'Gagal membuat akun' }, 500);
+  await storeRpc(c.env, 'upsertUser', { user: newUser });
 
-  await createSessionForUser(c, created.id);
-  return c.json({ ok: true, user: sanitizeUser(created) }, 201);
+  await createSessionForUser(c, newUser.id);
+  return c.json({ ok: true, user: sanitizeUser(newUser) }, 201);
 });
 
 authRoutes.post('/login', async (c) => {
   const ip = c.get('clientIp');
-  const rl = await checkRateLimit(c.env.DB, `login:${ip}`, 10, 15 * 60 * 1000);
+  const rl = await checkRateLimit(c.env, `login:${ip}`, 30, 15 * 60 * 1000);
   if (!rl.allowed) {
     return c.json({ ok: false, error: 'Terlalu banyak percobaan login. Tunggu 15 menit.' }, 429);
   }
@@ -182,11 +217,19 @@ authRoutes.post('/login', async (c) => {
   }
 
   const ident = parsed.data.identifier.toLowerCase();
-  const user = await c.env.DB.prepare(
-    'SELECT * FROM users WHERE lower(username) = ? OR lower(email) = ? LIMIT 1'
-  )
-    .bind(ident, ident)
-    .first<UserRow>();
+  let user = (await storeRpc<{ user: UserRow | null }>(c.env, 'findUserByIdentifier', { identifier: ident })).user;
+  if (!user) {
+    try {
+      user = await c.env.DB.prepare('SELECT * FROM users WHERE lower(username) = ? OR lower(email) = ? LIMIT 1')
+        .bind(ident, ident)
+        .first<UserRow>();
+      if (user) {
+        await storeRpc(c.env, 'upsertUser', { user }).catch(() => {});
+      }
+    } catch {
+      user = null;
+    }
+  }
 
   if (!user || !user.password_hash) {
     return c.json({ ok: false, error: 'Username/email atau kata sandi salah' }, 401);
@@ -206,14 +249,66 @@ authRoutes.post('/logout', async (c) => {
   const rawToken = cookies['tryout_session'];
   if (rawToken) {
     const tokenHash = await sha256Hex(rawToken);
-    await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
+    await storeRpc(c.env, 'deleteSession', { tokenHash }).catch(() => {});
+    try {
+      await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
+    } catch {
+      // ignore
+    }
   }
+  const secure = isHttpsRequest(c.req.raw);
   c.header(
     'Set-Cookie',
     serializeCookie('tryout_session', '', {
       maxAge: 0,
       httpOnly: true,
-      secure: isHttpsRequest(c.req.raw),
+      secure,
+      sameSite: 'Lax',
+    }),
+    { append: true }
+  );
+  c.header(
+    'Set-Cookie',
+    serializeCookie('tryout_auth_sig', '', {
+      maxAge: 0,
+      httpOnly: true,
+      secure,
+      sameSite: 'Lax',
+    }),
+    { append: true }
+  );
+  return c.json({ ok: true });
+});
+
+authRoutes.delete('/me', async (c) => {
+  const auth = c.get('auth');
+  if (!auth.user) return c.json({ ok: false, error: 'Autentikasi diperlukan' }, 401);
+  if (auth.user.avatar_drive_id) {
+    await deleteDriveFileQuietly(c.env, auth.user.avatar_drive_id).catch(() => {});
+  }
+  await storeRpc(c.env, 'deleteSelfAccount', { userId: auth.user.id });
+  try {
+    await c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(auth.user.id).run();
+  } catch {
+    // ignore
+  }
+  const secure = isHttpsRequest(c.req.raw);
+  c.header(
+    'Set-Cookie',
+    serializeCookie('tryout_session', '', {
+      maxAge: 0,
+      httpOnly: true,
+      secure,
+      sameSite: 'Lax',
+    }),
+    { append: true }
+  );
+  c.header(
+    'Set-Cookie',
+    serializeCookie('tryout_auth_sig', '', {
+      maxAge: 0,
+      httpOnly: true,
+      secure,
       sameSite: 'Lax',
     }),
     { append: true }
@@ -327,33 +422,70 @@ authRoutes.get('/google/callback', async (c) => {
   }
 
   const emailLower = profile.email.toLowerCase();
-  let user = await c.env.DB.prepare('SELECT * FROM users WHERE google_sub = ? OR lower(email) = ? LIMIT 1')
-    .bind(profile.sub, emailLower)
-    .first<UserRow>();
+  let user = (
+    await storeRpc<{ user: UserRow | null }>(c.env, 'findUserByGoogleOrEmail', {
+      googleSub: profile.sub,
+      emailLower,
+    })
+  ).user;
+  if (!user) {
+    try {
+      user = await c.env.DB.prepare('SELECT * FROM users WHERE google_sub = ? OR lower(email) = ? LIMIT 1')
+        .bind(profile.sub, emailLower)
+        .first<UserRow>();
+    } catch {
+      user = null;
+    }
+  }
 
   const now = Date.now();
   if (!user) {
     const baseU = emailLower.split('@')[0].replace(/[^a-z0-9_]/g, '').slice(0, 16) || 'asn';
     let cand = baseU;
     for (let i = 0; i < 6; i++) {
-      const clash = await c.env.DB.prepare('SELECT id FROM users WHERE lower(username) = ?').bind(cand).first();
-      if (!clash) break;
+      const doClash = (
+        await storeRpc<{ user: UserRow | null }>(c.env, 'findUserByUsernameEmail', {
+          usernameLower: cand,
+          emailLower: '',
+        })
+      ).user;
+      let d1Clash = null;
+      if (!doClash) {
+        try {
+          d1Clash = await c.env.DB.prepare('SELECT id FROM users WHERE lower(username) = ?').bind(cand).first();
+        } catch {
+          d1Clash = null;
+        }
+      }
+      if (!doClash && !d1Clash) break;
       cand = `${baseU.slice(0, 14)}_${Math.floor(100 + Math.random() * 899)}`;
     }
     const uid = `usr_${randomId(10)}`;
     const avType = profile.picture ? 'google' : 'preset';
     const avVal = profile.picture || 'asn-01';
-    await c.env.DB.prepare(
-      `INSERT INTO users (id, name, username, email, google_sub, avatar_type, avatar_value, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(uid, (profile.name || cand).slice(0, 80), cand, emailLower, profile.sub, avType, avVal, now, now)
-      .run();
-    user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(uid).first<UserRow>();
+    user = {
+      id: uid,
+      name: (profile.name || cand).slice(0, 80),
+      username: cand,
+      email: emailLower,
+      password_hash: null,
+      google_sub: profile.sub,
+      avatar_type: avType,
+      avatar_value: avVal,
+      avatar_drive_id: null,
+      instansi: 'Umum / Pemerintah Daerah',
+      jabatan: 'Calon / Peserta ProASN',
+      jenjang_target: 'Ahli Pertama',
+      bio: '',
+      xp: 0,
+      streak_best: 0,
+      created_at: now,
+      updated_at: now,
+    };
+    await storeRpc(c.env, 'upsertUser', { user });
   } else if (!user.google_sub) {
-    await c.env.DB.prepare('UPDATE users SET google_sub = ?, updated_at = ? WHERE id = ?')
-      .bind(profile.sub, now, user.id)
-      .run();
+    user = { ...user, google_sub: profile.sub, updated_at: now };
+    await storeRpc(c.env, 'upsertUser', { user });
   }
 
   if (!user) return c.redirect('/AsesmenProASN/login?error=user_create_failed');
@@ -404,15 +536,20 @@ authRoutes.patch('/profile', async (c) => {
     nextDriveId = null;
   }
 
-  await c.env.DB.prepare(
-    `UPDATE users SET name = ?, instansi = ?, jabatan = ?, jenjang_target = ?, bio = ?,
-     avatar_type = ?, avatar_value = ?, avatar_drive_id = ?, updated_at = ? WHERE id = ?`
-  )
-    .bind(nextName, nextInstansi, nextJabatan, nextJenjang, nextBio, nextAvType, nextAvVal, nextDriveId, now, auth.user.id)
-    .run();
-
-  const updated = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(auth.user.id).first<UserRow>();
-  return c.json({ ok: true, user: updated ? sanitizeUser(updated) : null });
+  const updatedUser: UserRow = {
+    ...auth.user,
+    name: nextName,
+    instansi: nextInstansi,
+    jabatan: nextJabatan,
+    jenjang_target: nextJenjang,
+    bio: nextBio,
+    avatar_type: nextAvType,
+    avatar_value: nextAvVal,
+    avatar_drive_id: nextDriveId,
+    updated_at: now,
+  };
+  await storeRpc(c.env, 'upsertUser', { user: updatedUser });
+  return c.json({ ok: true, user: sanitizeUser(updatedUser) });
 });
 
 export const avatarRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -421,9 +558,9 @@ avatarRoutes.post('/upload', async (c) => {
   const auth = c.get('auth');
   if (!auth.user) return c.json({ ok: false, error: 'Login diperlukan untuk mengunggah avatar' }, 401);
 
-  const rl = await checkRateLimit(c.env.DB, `avup:${auth.user.id}`, 10, 60 * 60 * 1000);
+  const rl = await checkRateLimit(c.env, `avup:${auth.user.id}`, 20, 60 * 60 * 1000);
   if (!rl.allowed) {
-    return c.json({ ok: false, error: 'Batas unggah avatar tercapai (maksimal 10/jam).' }, 429);
+    return c.json({ ok: false, error: 'Batas unggah avatar tercapai (maksimal 20/jam).' }, 429);
   }
 
   const ctype = c.req.header('content-type') || '';
@@ -468,14 +605,15 @@ avatarRoutes.post('/upload', async (c) => {
   }
 
   const avatarProxyUrl = `/api/avatars/${uploaded.id}`;
-  await c.env.DB.prepare(
-    `UPDATE users SET avatar_type = 'drive', avatar_value = ?, avatar_drive_id = ?, updated_at = ? WHERE id = ?`
-  )
-    .bind(avatarProxyUrl, uploaded.id, Date.now(), auth.user.id)
-    .run();
-
-  const updated = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(auth.user.id).first<UserRow>();
-  return c.json({ ok: true, avatarUrl: avatarProxyUrl, driveId: uploaded.id, user: updated ? sanitizeUser(updated) : null });
+  const updatedUser: UserRow = {
+    ...auth.user,
+    avatar_type: 'drive',
+    avatar_value: avatarProxyUrl,
+    avatar_drive_id: uploaded.id,
+    updated_at: Date.now(),
+  };
+  await storeRpc(c.env, 'upsertUser', { user: updatedUser });
+  return c.json({ ok: true, avatarUrl: avatarProxyUrl, driveId: uploaded.id, user: sanitizeUser(updatedUser) });
 });
 
 // Strict DB-validated Drive avatar proxy (never proxies arbitrary Drive file IDs!)
@@ -485,8 +623,16 @@ avatarRoutes.get('/:fileId', async (c) => {
     return c.json({ ok: false, error: 'ID avatar tidak valid' }, 400);
   }
 
-  const owner = await c.env.DB.prepare('SELECT id FROM users WHERE avatar_drive_id = ? LIMIT 1').bind(fileId).first();
-  if (!owner) {
+  let found = (await storeRpc<{ found: boolean }>(c.env, 'findUserByAvatarDriveId', { fileId })).found;
+  if (!found) {
+    try {
+      const owner = await c.env.DB.prepare('SELECT id FROM users WHERE avatar_drive_id = ? LIMIT 1').bind(fileId).first();
+      found = Boolean(owner);
+    } catch {
+      found = false;
+    }
+  }
+  if (!found) {
     return c.json({ ok: false, error: 'Avatar tidak ditemukan' }, 404);
   }
 

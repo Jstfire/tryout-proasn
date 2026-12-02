@@ -1,0 +1,515 @@
+import type { Env, UserRow } from './types';
+import type { computeMyAsnReport } from './lib/scoring';
+
+type ComputedReport = ReturnType<typeof computeMyAsnReport>;
+
+export interface StoredSubtest {
+  subtest_idx: number;
+  subtest_id: string;
+  section_code: string;
+  title: string;
+  is_scorable: number;
+  question_count: number;
+  duration_sec: number;
+  status: string; // 'pending_intro' | 'locked' | 'active' | 'completed' | 'expired'
+  started_at: number | null;
+  deadline_at: number | null;
+  completed_at: number | null;
+}
+
+export interface StoredAttemptItem {
+  id: string;
+  subtest_idx: number;
+  item_order: number;
+  question_id: string;
+  option_map_json: string;
+  selected_display_key: string | null;
+  selected_canonical_key: string | null;
+  is_correct: number | null;
+  earned_score: number;
+  max_score: number;
+  earned_points: number;
+  response_ms: number | null;
+  served_at: number | null;
+  expires_at: number | null;
+  answered_at: number | null;
+}
+
+export interface StoredAttempt {
+  id: string;
+  user_id: string | null;
+  guest_token_hash: string | null;
+  mode: string;
+  set_id: string | null;
+  subtest_filter: string | null;
+  status: string; // 'active' | 'completed' | 'abandoned'
+  session_nonce: string;
+  current_subtest_idx: number;
+  current_item_idx: number;
+  view_phase: 'daftar_tes' | 'instruksi' | 'ujian';
+  total_questions: number;
+  answered_count: number;
+  correct_count: number;
+  streak_current: number;
+  streak_best: number;
+  points_total: number;
+  score_overall: number | null;
+  score_potensi: number | null;
+  score_mansoskul: number | null;
+  score_literasi: number | null;
+  jpm_percent: number | null;
+  jpm_category: string | null;
+  nine_box_pos: number | null;
+  riasec: ComputedReport['riasec'] | null;
+  talentDna: ComputedReport['talentDna'] | null;
+  detail: ComputedReport['detail'] | null;
+  violation_count: number;
+  integrity_status: string;
+  integrity_events: Array<{ id: string; event_type: string; detail: string | null; created_at: number }>;
+  started_at: number;
+  expires_at: number | null;
+  finished_at: number | null;
+  subtests: StoredSubtest[];
+  items: StoredAttemptItem[];
+}
+
+export interface UserProgressEntry {
+  seen: number;
+  corr: number;
+  wrong: number;
+  lastOk: number | null;
+  bm: number;
+  updatedAt: number;
+}
+
+export type UserProgressMap = Record<string, UserProgressEntry>;
+
+export class ProAsnStoreDO implements DurableObject {
+  private sql: SqlStorage;
+  private initialized = false;
+  private rateLimits = new Map<string, { count: number; resetAt: number }>();
+
+  constructor(state: DurableObjectState, _env: Env) {
+    this.sql = state.storage.sql;
+  }
+
+  private ensureSchema(): void {
+    if (this.initialized) return;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS users_do (
+        id TEXT PRIMARY KEY,
+        username_lower TEXT NOT NULL UNIQUE,
+        email_lower TEXT NOT NULL UNIQUE,
+        google_sub TEXT,
+        avatar_drive_id TEXT,
+        data_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_do_users_gsub ON users_do(google_sub);
+      CREATE INDEX IF NOT EXISTS idx_do_users_drive ON users_do(avatar_drive_id);
+
+      CREATE TABLE IF NOT EXISTS sessions_do (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_do_sessions_uid ON sessions_do(user_id);
+
+      CREATE TABLE IF NOT EXISTS attempts_do (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        guest_token_hash TEXT,
+        mode TEXT NOT NULL,
+        set_id TEXT,
+        status TEXT NOT NULL,
+        score_overall REAL,
+        points_total INTEGER NOT NULL DEFAULT 0,
+        answered_count INTEGER NOT NULL DEFAULT 0,
+        correct_count INTEGER NOT NULL DEFAULT 0,
+        streak_best INTEGER NOT NULL DEFAULT 0,
+        integrity_status TEXT NOT NULL DEFAULT 'clean',
+        started_at INTEGER NOT NULL,
+        finished_at INTEGER,
+        data_json TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_do_att_user ON attempts_do(user_id, mode, status);
+      CREATE INDEX IF NOT EXISTS idx_do_att_guest ON attempts_do(guest_token_hash, mode, status);
+
+      CREATE TABLE IF NOT EXISTS uqp_do (
+        user_id TEXT PRIMARY KEY,
+        progress_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+    this.initialized = true;
+  }
+
+  private firstRow<T extends Record<string, SqlStorageValue>>(query: string, ...bindings: any[]): T | null {
+    const cur = this.sql.exec<T>(query, ...bindings);
+    const next = cur.next();
+    return next.done ? null : next.value;
+  }
+
+  private allRows<T extends Record<string, SqlStorageValue>>(query: string, ...bindings: any[]): T[] {
+    const out: T[] = [];
+    const cur = this.sql.exec<T>(query, ...bindings);
+    while (true) {
+      const next = cur.next();
+      if (next.done) break;
+      out.push(next.value);
+    }
+    return out;
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    this.ensureSchema();
+    let payload: { action: string; data?: any };
+    try {
+      payload = (await request.json()) as { action: string; data?: any };
+    } catch {
+      return Response.json({ ok: false, error: 'Bad DO RPC payload' }, { status: 400 });
+    }
+
+    const { action, data } = payload;
+
+    switch (action) {
+      case 'checkRateLimit': {
+        const { bucketKey, limit, windowMs } = data as { bucketKey: string; limit: number; windowMs: number };
+        const now = Date.now();
+        // Keep map bounded
+        if (this.rateLimits.size > 4000) {
+          for (const [k, v] of this.rateLimits) {
+            if (v.resetAt <= now) this.rateLimits.delete(k);
+          }
+        }
+        const cur = this.rateLimits.get(bucketKey);
+        if (!cur || cur.resetAt <= now) {
+          const resetAt = now + windowMs;
+          this.rateLimits.set(bucketKey, { count: 1, resetAt });
+          return Response.json({ ok: true, allowed: true, remaining: limit - 1, resetAt });
+        }
+        if (cur.count >= limit) {
+          return Response.json({ ok: true, allowed: false, remaining: 0, resetAt: cur.resetAt });
+        }
+        cur.count += 1;
+        return Response.json({ ok: true, allowed: true, remaining: limit - cur.count, resetAt: cur.resetAt });
+      }
+
+      case 'getUserById': {
+        const row = this.firstRow<{ data_json: string }>('SELECT data_json FROM users_do WHERE id = ?', data.id);
+        return Response.json({ ok: true, user: row ? JSON.parse(row.data_json) : null });
+      }
+
+      case 'findUserByIdentifier': {
+        const ident = String(data.identifier || '').toLowerCase();
+        const row = this.firstRow<{ data_json: string }>(
+          'SELECT data_json FROM users_do WHERE username_lower = ? OR email_lower = ?',
+          ident,
+          ident
+        );
+        return Response.json({ ok: true, user: row ? JSON.parse(row.data_json) : null });
+      }
+
+      case 'findUserByUsernameEmail': {
+        const uLower = String(data.usernameLower || '').toLowerCase();
+        const eLower = String(data.emailLower || '').toLowerCase();
+        const row = this.firstRow<{ data_json: string }>(
+          'SELECT data_json FROM users_do WHERE username_lower = ? OR email_lower = ?',
+          uLower,
+          eLower
+        );
+        return Response.json({ ok: true, user: row ? JSON.parse(row.data_json) : null });
+      }
+
+      case 'findUserByGoogleOrEmail': {
+        const sub = String(data.googleSub || '');
+        const eLower = String(data.emailLower || '').toLowerCase();
+        const row = this.firstRow<{ data_json: string }>(
+          'SELECT data_json FROM users_do WHERE google_sub = ? OR email_lower = ?',
+          sub,
+          eLower
+        );
+        return Response.json({ ok: true, user: row ? JSON.parse(row.data_json) : null });
+      }
+
+      case 'findUserByAvatarDriveId': {
+        const row = this.firstRow<{ id: string }>(
+          'SELECT id FROM users_do WHERE avatar_drive_id = ?',
+          String(data.fileId || '')
+        );
+        return Response.json({ ok: true, found: Boolean(row) });
+      }
+
+      case 'upsertUser': {
+        const u = data.user as UserRow;
+        this.sql.exec(
+          `INSERT INTO users_do (id, username_lower, email_lower, google_sub, avatar_drive_id, data_json, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             username_lower = excluded.username_lower,
+             email_lower = excluded.email_lower,
+             google_sub = excluded.google_sub,
+             avatar_drive_id = excluded.avatar_drive_id,
+             data_json = excluded.data_json,
+             updated_at = excluded.updated_at`,
+          u.id,
+          u.username.toLowerCase(),
+          u.email.toLowerCase(),
+          u.google_sub,
+          u.avatar_drive_id,
+          JSON.stringify(u),
+          u.updated_at
+        );
+        return Response.json({ ok: true, user: u });
+      }
+
+      case 'addUserXpAndStreak': {
+        const { userId, xpGain, streakBest, updatedAt } = data as {
+          userId: string;
+          xpGain: number;
+          streakBest: number;
+          updatedAt: number;
+        };
+        const row = this.firstRow<{ data_json: string }>('SELECT data_json FROM users_do WHERE id = ?', userId);
+        if (!row) return Response.json({ ok: true, updated: false });
+        const u = JSON.parse(row.data_json) as UserRow;
+        u.xp = (u.xp || 0) + xpGain;
+        u.streak_best = Math.max(u.streak_best || 0, streakBest || 0);
+        u.updated_at = updatedAt;
+        this.sql.exec('UPDATE users_do SET data_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(u), updatedAt, userId);
+        return Response.json({ ok: true, updated: true, user: u });
+      }
+
+      case 'listAllUsers': {
+        const rows = this.allRows<{ data_json: string }>('SELECT data_json FROM users_do');
+        return Response.json({ ok: true, users: rows.map((r) => JSON.parse(r.data_json) as UserRow) });
+      }
+
+      case 'deleteSelfAccount': {
+        const userId = String(data.userId || '');
+        this.sql.exec('DELETE FROM sessions_do WHERE user_id = ?', userId);
+        this.sql.exec('DELETE FROM attempts_do WHERE user_id = ?', userId);
+        this.sql.exec('DELETE FROM uqp_do WHERE user_id = ?', userId);
+        this.sql.exec('DELETE FROM users_do WHERE id = ?', userId);
+        return Response.json({ ok: true });
+      }
+
+      case 'createSession': {
+        const { tokenHash, userId, expiresAt } = data as { tokenHash: string; userId: string; expiresAt: number };
+        this.sql.exec(
+          'INSERT OR REPLACE INTO sessions_do (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
+          tokenHash,
+          userId,
+          expiresAt
+        );
+        return Response.json({ ok: true });
+      }
+
+      case 'getSession': {
+        const tokenHash = String(data.tokenHash || '');
+        const sess = this.firstRow<{ user_id: string; expires_at: number }>(
+          'SELECT user_id, expires_at FROM sessions_do WHERE token_hash = ?',
+          tokenHash
+        );
+        const now = Date.now();
+        if (!sess || sess.expires_at <= now) {
+          return Response.json({ ok: true, userId: null, user: null, renewed: false });
+        }
+        let renewed = false;
+        let expiresAt = sess.expires_at;
+        // Sliding renewal: whenever more than 24h has elapsed, push expiry back out to 365 days
+        if (sess.expires_at - now < 1000 * 60 * 60 * 24 * 364) {
+          expiresAt = now + 1000 * 60 * 60 * 24 * 365;
+          this.sql.exec('UPDATE sessions_do SET expires_at = ? WHERE token_hash = ?', expiresAt, tokenHash);
+          renewed = true;
+        }
+        const uRow = this.firstRow<{ data_json: string }>('SELECT data_json FROM users_do WHERE id = ?', sess.user_id);
+        return Response.json({
+          ok: true,
+          userId: sess.user_id,
+          expiresAt,
+          renewed,
+          user: uRow ? (JSON.parse(uRow.data_json) as UserRow) : null,
+        });
+      }
+
+      case 'deleteSession': {
+        const tokenHash = String(data.tokenHash || '');
+        this.sql.exec('DELETE FROM sessions_do WHERE token_hash = ?', tokenHash);
+        return Response.json({ ok: true });
+      }
+
+      case 'saveAttempt': {
+        const att = data.attempt as StoredAttempt;
+        this.sql.exec(
+          `INSERT INTO attempts_do (
+             id, user_id, guest_token_hash, mode, set_id, status, score_overall,
+             points_total, answered_count, correct_count, streak_best, integrity_status,
+             started_at, finished_at, data_json
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             user_id = excluded.user_id,
+             status = excluded.status,
+             score_overall = excluded.score_overall,
+             points_total = excluded.points_total,
+             answered_count = excluded.answered_count,
+             correct_count = excluded.correct_count,
+             streak_best = excluded.streak_best,
+             integrity_status = excluded.integrity_status,
+             finished_at = excluded.finished_at,
+             data_json = excluded.data_json`,
+          att.id,
+          att.user_id,
+          att.guest_token_hash,
+          att.mode,
+          att.set_id,
+          att.status,
+          att.score_overall,
+          att.points_total,
+          att.answered_count,
+          att.correct_count,
+          att.streak_best,
+          att.integrity_status,
+          att.started_at,
+          att.finished_at,
+          JSON.stringify(att)
+        );
+        return Response.json({ ok: true });
+      }
+
+      case 'getAttempt': {
+        const row = this.firstRow<{ data_json: string }>('SELECT data_json FROM attempts_do WHERE id = ?', String(data.id || ''));
+        return Response.json({ ok: true, attempt: row ? (JSON.parse(row.data_json) as StoredAttempt) : null });
+      }
+
+      case 'findActiveAttempt': {
+        const { userId, guestTokenHash, mode, setId } = data as {
+          userId: string | null;
+          guestTokenHash: string | null;
+          mode: string;
+          setId: string;
+        };
+        const row = userId
+          ? this.firstRow<{ id: string }>(
+              "SELECT id FROM attempts_do WHERE mode = ? AND set_id = ? AND status = 'active' AND user_id = ? LIMIT 1",
+              mode,
+              setId,
+              userId
+            )
+          : guestTokenHash
+          ? this.firstRow<{ id: string }>(
+              "SELECT id FROM attempts_do WHERE mode = ? AND set_id = ? AND status = 'active' AND guest_token_hash = ? LIMIT 1",
+              mode,
+              setId,
+              guestTokenHash
+            )
+          : null;
+        return Response.json({ ok: true, activeAttemptId: row?.id ?? null });
+      }
+
+      case 'listUserFlashSeen': {
+        const { userId, guestTokenHash } = data as { userId: string | null; guestTokenHash: string | null };
+        const rows = userId
+          ? this.allRows<{ data_json: string }>(
+              "SELECT data_json FROM attempts_do WHERE user_id = ? AND mode = 'flashcard'",
+              userId
+            )
+          : guestTokenHash
+          ? this.allRows<{ data_json: string }>(
+              "SELECT data_json FROM attempts_do WHERE guest_token_hash = ? AND mode = 'flashcard'",
+              guestTokenHash
+            )
+          : [];
+        const seen: string[] = [];
+        for (const r of rows) {
+          const att = JSON.parse(r.data_json) as StoredAttempt;
+          for (const it of att.items) {
+            if (it.served_at !== null) seen.push(it.question_id);
+          }
+        }
+        return Response.json({ ok: true, seenIds: seen });
+      }
+
+      case 'listUserAttempts': {
+        const userId = String(data.userId || '');
+        const rows = this.allRows<{ data_json: string }>(
+          'SELECT data_json FROM attempts_do WHERE user_id = ? ORDER BY started_at DESC LIMIT 80',
+          userId
+        );
+        return Response.json({ ok: true, attempts: rows.map((r) => JSON.parse(r.data_json) as StoredAttempt) });
+      }
+
+      case 'listCompletedAttempts': {
+        const rows = this.allRows<{ data_json: string }>(
+          "SELECT data_json FROM attempts_do WHERE user_id IS NOT NULL AND status = 'completed' ORDER BY finished_at DESC LIMIT 500"
+        );
+        return Response.json({ ok: true, attempts: rows.map((r) => JSON.parse(r.data_json) as StoredAttempt) });
+      }
+
+      case 'getUserProgress': {
+        const userId = String(data.userId || '');
+        const row = this.firstRow<{ progress_json: string }>('SELECT progress_json FROM uqp_do WHERE user_id = ?', userId);
+        return Response.json({ ok: true, progress: row ? (JSON.parse(row.progress_json) as UserProgressMap) : {} });
+      }
+
+      case 'recordQuestionProgress': {
+        const { userId, questionId, isCorrect, now } = data as {
+          userId: string;
+          questionId: string;
+          isCorrect: number;
+          now: number;
+        };
+        const row = this.firstRow<{ progress_json: string }>('SELECT progress_json FROM uqp_do WHERE user_id = ?', userId);
+        const map: UserProgressMap = row ? JSON.parse(row.progress_json) : {};
+        const prev = map[questionId] || { seen: 0, corr: 0, wrong: 0, lastOk: null, bm: 0, updatedAt: now };
+        map[questionId] = {
+          seen: prev.seen + 1,
+          corr: prev.corr + (isCorrect === 1 ? 1 : 0),
+          wrong: prev.wrong + (isCorrect === 0 ? 1 : 0),
+          lastOk: isCorrect,
+          bm: prev.bm,
+          updatedAt: now,
+        };
+        this.sql.exec(
+          `INSERT INTO uqp_do (user_id, progress_json, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET progress_json = excluded.progress_json, updated_at = excluded.updated_at`,
+          userId,
+          JSON.stringify(map),
+          now
+        );
+        return Response.json({ ok: true });
+      }
+
+      case 'toggleBookmark': {
+        const { userId, questionId, now } = data as { userId: string; questionId: string; now: number };
+        const row = this.firstRow<{ progress_json: string }>('SELECT progress_json FROM uqp_do WHERE user_id = ?', userId);
+        const map: UserProgressMap = row ? JSON.parse(row.progress_json) : {};
+        const prev = map[questionId] || { seen: 0, corr: 0, wrong: 0, lastOk: null, bm: 0, updatedAt: now };
+        const nextBm = prev.bm === 1 ? 0 : 1;
+        map[questionId] = { ...prev, bm: nextBm, updatedAt: now };
+        this.sql.exec(
+          `INSERT INTO uqp_do (user_id, progress_json, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET progress_json = excluded.progress_json, updated_at = excluded.updated_at`,
+          userId,
+          JSON.stringify(map),
+          now
+        );
+        return Response.json({ ok: true, isBookmarked: nextBm === 1 });
+      }
+
+      default:
+        return Response.json({ ok: false, error: `Unknown DO action: ${action}` }, { status: 400 });
+    }
+  }
+}
+
+export async function storeRpc<T = any>(env: Env, action: string, data?: unknown): Promise<T> {
+  const id = env.PROASN_STORE.idFromName('proasn-main-v1');
+  const stub = env.PROASN_STORE.get(id);
+  const res = await stub.fetch('https://proasn-store/rpc', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, data }),
+  });
+  return (await res.json()) as T;
+}
