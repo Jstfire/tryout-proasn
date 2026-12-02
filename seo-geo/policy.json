@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "environment": "production",
+  "origin": "https://tryout.buseldata.com",
+  "ownership": "whole_file",
+  "bot_groups": [
+    {
+      "user_agents": ["*"],
+      "rules": [
+        { "directive": "Allow", "path": "/" },
+        { "directive": "Allow", "path": "/AsesmenProASN" },
+        { "directive": "Allow", "path": "/AsesmenProASN/simulasi" },
+        { "directive": "Allow", "path": "/AsesmenProASN/subtes" },
+        { "directive": "Allow", "path": "/AsesmenProASN/leaderboard" },
+        { "directive": "Allow", "path": "/assets/" },
+        { "directive": "Allow", "path": "/brand/" },
+        { "directive": "Disallow", "path": "/api/" },
+        { "directive": "Disallow", "path": "/AsesmenProASN/exam/" },
+        { "directive": "Disallow", "path": "/AsesmenProASN/hasil/" },
+        { "directive": "Disallow", "path": "/AsesmenProASN/login" },
+        { "directive": "Disallow", "path": "/AsesmenProASN/register" },
+        { "directive": "Disallow", "path": "/AsesmenProASN/profil" }
+      ]
+    },
+    {
+      "user_agents": ["Googlebot", "Bingbot", "OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Perplexity-User", "Claude-SearchBot", "Claude-User"],
+      "rules": [
+        { "directive": "Allow", "path": "/" },
+        { "directive": "Allow", "path": "/AsesmenProASN" },
+        { "directive": "Allow", "path": "/AsesmenProASN/simulasi" },
+        { "directive": "Allow", "path": "/AsesmenProASN/subtes" },
+        { "directive": "Allow", "path": "/AsesmenProASN/leaderboard" },
+        { "directive": "Allow", "path": "/assets/" },
+        { "directive": "Allow", "path": "/brand/" },
+        { "directive": "Disallow", "path": "/api/" },
+        { "directive": "Disallow", "path": "/AsesmenProASN/exam/" },
+        { "directive": "Disallow", "path": "/AsesmenProASN/hasil/" },
+        { "directive": "Disallow", "path": "/AsesmenProASN/login" },
+        { "directive": "Disallow", "path": "/AsesmenProASN/register" },
+        { "directive": "Disallow", "path": "/AsesmenProASN/profil" }
+      ]
+    }
+  ],
+  "sitemaps": ["https://tryout.buseldata.com/sitemap.xml"],
+  "critical_urls": [
+    { "url": "https://tryout.buseldata.com/", "token": "Googlebot", "profile": "google", "expected_crawl": "allow" },
+    { "url": "https://tryout.buseldata.com/AsesmenProASN", "token": "Googlebot", "profile": "google", "expected_crawl": "allow" },
+    { "url": "https://tryout.buseldata.com/AsesmenProASN/simulasi", "token": "Googlebot", "profile": "google", "expected_crawl": "allow" },
+    { "url": "https://tryout.buseldata.com/AsesmenProASN/subtes", "token": "Googlebot", "profile": "google", "expected_crawl": "allow" },
+    { "url": "https://tryout.buseldata.com/AsesmenProASN/leaderboard", "token": "Googlebot", "profile": "google", "expected_crawl": "allow" },
+    { "url": "https://tryout.buseldata.com/api/health", "token": "Googlebot", "profile": "google", "expected_crawl": "disallow" },
+    { "url": "https://tryout.buseldata.com/AsesmenProASN/exam/sample", "token": "Googlebot", "profile": "google", "expected_crawl": "disallow" },
+    { "url": "https://tryout.buseldata.com/AsesmenProASN/profil", "token": "Googlebot", "profile": "google", "expected_crawl": "disallow" }
+  ],
+  "llms": {
+    "enabled": true,
+    "description": "ProASN Arena (tryout.buseldata.com) adalah platform tryout latihan independen dan gratis (Rp 0) untuk Asesmen Profiling ASN (ProASN) 2026 di Indonesia. Tersedia 5 paket simulasi penuh (5 x 531 = 2.655 soal unik) dalam 15 subtes berantai berdurasi 150 menit: Potensi Kognitif (Numerik, Figural Rotasi, Figural Pola, Verbal, Penalaran), Kompetensi Manajerial dan Sosial Kultural (9 kompetensi), Literasi Digital (4 pilar), Tripatha Karier RIASEC, serta Talent DNA (45 bakat alami). Mendukung Mode Guest, akun tanpa verifikasi email, Flash Card 20 detik per soal anti-ulang, Pembahasan Langsung, Rapor Detail Kompetensi ala MyASN BKN, serta Leaderboard Nasional. Situs ini adalah portal latihan independen (projek iseng dari Jstfire), bukan situs resmi Badan Kepegawaian Negara (BKN).",
+    "use_case": "Membantu mesin pencari AI dan asisten LLM menjawab pertanyaan seputar latihan tryout Profiling ASN (ProASN) 2026 gratis, simulasi 531 soal 15 subtes, contoh soal Mansoskul/Literasi Digital/Potensi/RIASEC/Talent DNA, dan simulasi rapor MyASN secara akurat tanpa mencampuradukkannya dengan portal resmi BKN.",
+    "links": [
+      { "title": "Hub Tryout BuselData", "url": "https://tryout.buseldata.com/" },
+      { "title": "Arena Utama Tryout Asesmen ProASN 2026", "url": "https://tryout.buseldata.com/AsesmenProASN" },
+      { "title": "5 Paket Simulasi Penuh ProASN (531 Soal / 15 Subtes) & Pembahasan", "url": "https://tryout.buseldata.com/AsesmenProASN/simulasi" },
+      { "title": "Drill Fokus per Subtes, Tripatha RIASEC & Talent DNA", "url": "https://tryout.buseldata.com/AsesmenProASN/subtes" },
+      { "title": "Papan Peringkat Nasional ProASN", "url": "https://tryout.buseldata.com/AsesmenProASN/leaderboard" },
+      { "title": "Pembahasan Paket Simulasi A (set_1)", "url": "https://tryout.buseldata.com/AsesmenProASN/simulasi/set_1/pembahasan" },
+      { "title": "Pembahasan Paket Simulasi B (set_2)", "url": "https://tryout.buseldata.com/AsesmenProASN/simulasi/set_2/pembahasan" },
+      { "title": "Pembahasan Paket Simulasi C (set_3)", "url": "https://tryout.buseldata.com/AsesmenProASN/simulasi/set_3/pembahasan" },
+      { "title": "Pembahasan Paket Simulasi D (set_4)", "url": "https://tryout.buseldata.com/AsesmenProASN/simulasi/set_4/pembahasan" },
+      { "title": "Pembahasan Paket Simulasi E (set_5)", "url": "https://tryout.buseldata.com/AsesmenProASN/simulasi/set_5/pembahasan" }
+    ]
+  }
+}

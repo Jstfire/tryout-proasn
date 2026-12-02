@@ -1,0 +1,41 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tryout-proasn",
+  "account_id": "YOUR_CLOUDFLARE_ACCOUNT_ID",
+  "main": "worker/index.ts",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/",
+      "/AsesmenProASN",
+      "/AsesmenProASN/*",
+      "/api/*",
+      "/wp-*",
+      "/.env*",
+      "/.git/*",
+      "/xmlrpc*"
+    ]
+  },
+  "routes": [
+    {
+      "pattern": "your-domain.example.com/*",
+      "zone_name": "your-domain.example.com"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tryout-proasn-db",
+      "database_id": "YOUR_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  }
+}

@@ -1,0 +1,337 @@
+import React, { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { BrandLockup } from './BrandMark';
+import { ThemeToggle } from './ThemeToggle';
+import { UserAvatar } from './PresetAvatars';
+import {
+  ExternalLinkIcon,
+  HomeIcon,
+  LayersIcon,
+  LogOutIcon,
+  PanelLeftIcon,
+  TargetIcon,
+  TrophyIcon,
+  UserIcon,
+} from './Icons';
+
+interface SidebarShellProps {
+  children: React.ReactNode;
+}
+
+export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
+  const { user, logout } = useAuth();
+  const loc = useLocation();
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('proasn_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  if (!user) return <>{children}</>;
+
+  const toggleCollapse = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('proasn_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const arenaItems = [
+    { to: '/AsesmenProASN', label: 'Beranda', Icon: HomeIcon, exact: true },
+    { to: '/AsesmenProASN/simulasi', label: 'Simulasi Penuh', Icon: TargetIcon, exact: false },
+    { to: '/AsesmenProASN/subtes', label: 'Subtes & Instrumen', Icon: LayersIcon, exact: false },
+    { to: '/AsesmenProASN/leaderboard', label: 'Papan Peringkat', Icon: TrophyIcon, exact: false },
+  ];
+
+  const accountItems = [
+    { to: '/AsesmenProASN/profil', label: 'Profil MyASN', Icon: UserIcon, exact: true },
+    { to: `/AsesmenProASN/profil/${user.username}`, label: 'Profil Publik', Icon: ExternalLinkIcon, exact: true },
+  ];
+
+  const mobileTabs = [
+    { to: '/AsesmenProASN', label: 'Beranda', Icon: HomeIcon, exact: true },
+    { to: '/AsesmenProASN/simulasi', label: 'Simulasi', Icon: TargetIcon, exact: false },
+    { to: '/AsesmenProASN/subtes', label: 'Subtes', Icon: LayersIcon, exact: false },
+    { to: '/AsesmenProASN/leaderboard', label: 'Peringkat', Icon: TrophyIcon, exact: false },
+    { to: '/AsesmenProASN/profil', label: 'Profil', Icon: UserIcon, exact: false },
+  ];
+
+  const isActive = (to: string, exact: boolean) =>
+    exact ? loc.pathname === to : loc.pathname.startsWith(to);
+
+  const pageTitle = (() => {
+    if (loc.pathname.startsWith('/AsesmenProASN/simulasi')) return 'Simulasi Penuh ProASN';
+    if (loc.pathname.startsWith('/AsesmenProASN/subtes')) return 'Drill Subtes & Profil Karier';
+    if (loc.pathname.startsWith('/AsesmenProASN/leaderboard')) return 'Papan Peringkat Nasional';
+    if (loc.pathname.startsWith('/AsesmenProASN/profil/')) return 'Profil Publik Peserta';
+    if (loc.pathname.startsWith('/AsesmenProASN/profil')) return 'Rapor & Profil MyASN';
+    if (loc.pathname.startsWith('/AsesmenProASN/hasil')) return 'Laporan Hasil Asesmen';
+    return 'Dashboard ProASN Arena';
+  })();
+
+  return (
+    <div className="min-h-[100dvh] flex bg-[var(--surface-page)] text-[var(--text-primary)]">
+      {/* Desktop Flush Sticky Sidebar */}
+      <aside
+        aria-label="Sidebar navigasi akun"
+        className={`hidden md:flex flex-col justify-between shrink-0 sticky top-0 h-[100dvh] bg-[var(--surface-sidebar)] border-r border-[var(--border-subtle)] transition-[width] duration-200 ease-[var(--ease-out)] ${
+          collapsed ? 'w-[70px]' : 'w-[240px]'
+        }`}
+      >
+        <div className="flex flex-col min-h-0 flex-1">
+          {/* Sidebar Brand Header */}
+          <div className={`h-14 px-3.5 border-b border-[var(--border-subtle)] flex items-center ${collapsed ? 'justify-center gap-1' : 'justify-between'}`}>
+            <Link to="/AsesmenProASN" aria-label="Beranda ProASN Arena" className="min-w-0">
+              <BrandLockup compact={collapsed} markClassName="w-7 h-7" />
+            </Link>
+            {!collapsed && (
+              <button
+                type="button"
+                onClick={toggleCollapse}
+                aria-expanded={!collapsed}
+                aria-label="Ciutkan sidebar"
+                title="Ciutkan sidebar"
+                className="w-8 h-8 rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-center transition-colors duration-150"
+              >
+                <PanelLeftIcon className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {collapsed && (
+            <div className="px-2.5 pt-2.5 flex justify-center">
+              <button
+                type="button"
+                onClick={toggleCollapse}
+                aria-expanded={false}
+                aria-label="Perluas sidebar"
+                title="Perluas sidebar"
+                className="w-10 h-9 rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-center transition-colors duration-150"
+              >
+                <PanelLeftIcon className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Grouped Destinations */}
+          <nav className="flex-1 overflow-y-auto px-2.5 py-4 space-y-5">
+            <div className="space-y-1">
+              {!collapsed && (
+                <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Arena
+                </div>
+              )}
+              {arenaItems.map((it) => {
+                const active = isActive(it.to, it.exact);
+                const Icon = it.Icon;
+                return (
+                  <Link
+                    key={it.to}
+                    to={it.to}
+                    title={collapsed ? it.label : undefined}
+                    aria-label={it.label}
+                    aria-current={active ? 'page' : undefined}
+                    className={`min-h-[42px] px-2.5 rounded-[var(--radius-sm)] flex items-center gap-2.5 text-sm transition-colors duration-150 ${
+                      collapsed ? 'justify-center' : ''
+                    } ${
+                      active
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] font-medium'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {!collapsed && <span className="truncate">{it.label}</span>}
+                  </Link>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1 pt-3 border-t border-[var(--border-subtle)]">
+              {!collapsed && (
+                <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Akun & Rapor
+                </div>
+              )}
+              {accountItems.map((it) => {
+                const active = isActive(it.to, it.exact);
+                const Icon = it.Icon;
+                return (
+                  <Link
+                    key={it.to}
+                    to={it.to}
+                    title={collapsed ? it.label : undefined}
+                    aria-label={it.label}
+                    aria-current={active ? 'page' : undefined}
+                    className={`min-h-[42px] px-2.5 rounded-[var(--radius-sm)] flex items-center gap-2.5 text-sm transition-colors duration-150 ${
+                      collapsed ? 'justify-center' : ''
+                    } ${
+                      active
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] font-medium'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {!collapsed && <span className="truncate">{it.label}</span>}
+                  </Link>
+                );
+              })}
+            </div>
+          </nav>
+        </div>
+
+        {/* Sidebar Bottom Utility & Account Footer */}
+        <div className="border-t border-[var(--border-subtle)] p-2.5 space-y-2">
+          <div className={collapsed ? 'flex justify-center' : ''}>
+            <ThemeToggle showLabel={!collapsed} />
+          </div>
+
+          <Link
+            to="/AsesmenProASN/profil"
+            title={collapsed ? `${user.name} (${user.xp} XP)` : undefined}
+            className={`min-h-[44px] px-2 py-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] flex items-center gap-2.5 interactive-row transition-colors duration-150 ${
+              collapsed ? 'justify-center' : ''
+            }`}
+          >
+            <UserAvatar
+              avatarType={user.avatarType}
+              avatarValue={user.avatarValue}
+              name={user.name}
+              sizeClass="w-7 h-7"
+            />
+            {!collapsed && (
+              <div className="min-w-0 flex-1 text-left">
+                <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{user.name}</div>
+                <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                  {user.xp} XP
+                </div>
+              </div>
+            )}
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => logout()}
+            title={collapsed ? 'Keluar Akun' : undefined}
+            aria-label="Keluar Akun"
+            className={`min-h-[40px] w-full px-2.5 rounded-[var(--radius-sm)] flex items-center gap-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--status-danger-text)] hover:bg-[var(--status-danger-soft)] transition-colors duration-150 ${
+              collapsed ? 'justify-center' : ''
+            }`}
+          >
+            <LogOutIcon className="w-4 h-4 shrink-0" />
+            {!collapsed && <span>Keluar</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Workspace Column */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-[100dvh] pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
+        {/* Mobile Compact Top Header */}
+        <header
+          style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+          className="md:hidden sticky top-0 z-40 nav-glass backdrop-blur-md border-b border-[var(--border-subtle)] px-4 h-14 flex items-center justify-between gap-2"
+        >
+          <Link to="/AsesmenProASN" aria-label="Beranda ProASN Arena">
+            <BrandLockup markClassName="w-7 h-7" />
+          </Link>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <Link
+              to="/AsesmenProASN/profil"
+              className="flex items-center gap-1.5 min-h-[40px] px-1.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)]"
+              aria-label="Buka profil MyASN"
+            >
+              <UserAvatar
+                avatarType={user.avatarType}
+                avatarValue={user.avatarValue}
+                name={user.name}
+                sizeClass="w-7 h-7"
+              />
+            </Link>
+            <button
+              type="button"
+              onClick={() => logout()}
+              aria-label="Keluar"
+              className="w-10 h-10 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] flex items-center justify-center"
+            >
+              <LogOutIcon className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Desktop Compact Context Strip */}
+        <div className="hidden md:flex h-12 px-6 border-b border-[var(--border-subtle)] bg-[var(--surface-page)] items-center justify-between gap-4 shrink-0">
+          <div className="text-xs font-semibold text-[var(--text-secondary)] truncate">{pageTitle}</div>
+          <div className="flex items-center gap-3 text-xs font-mono-num text-[var(--text-muted)] shrink-0">
+            <span>Target: <strong className="text-[var(--text-primary)]">{user.jenjangTarget}</strong></span>
+            <span>|</span>
+            <span><strong className="text-[var(--accent-text)]">{user.xp} XP</strong></span>
+            <span>|</span>
+            <span>Streak <strong className="text-[var(--text-primary)]">{user.streakBest}x</strong></span>
+          </div>
+        </div>
+
+        <main id="main-content" className="flex-1">
+          {children}
+        </main>
+
+        <footer className="border-t border-[var(--border-subtle)] bg-[var(--surface-page)] py-4 px-4 sm:px-6 text-xs text-[var(--text-muted)]">
+          <div className="max-w-[1400px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span>
+              Tryout Asesmen ProASN 2026 - projek iseng dari{' '}
+              <a
+                href="https://github.com/Jstfire"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[var(--accent-text)] hover:underline"
+              >
+                Jstfire
+              </a>
+            </span>
+            <span className="font-mono-num">tryout.buseldata.com/AsesmenProASN</span>
+          </div>
+        </footer>
+      </div>
+
+      {/* Mobile 5-Tab Bottom Bar (Logged-in mode keeps Profil tab) */}
+      <nav
+        aria-label="Navigasi mobile"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bar-glass backdrop-blur-md border-t border-[var(--border-subtle)]"
+      >
+        <div className="grid grid-cols-5">
+          {mobileTabs.map((it) => {
+            const active = isActive(it.to, it.exact);
+            const Icon = it.Icon;
+            return (
+              <Link
+                key={it.to}
+                to={it.to}
+                aria-current={active ? 'page' : undefined}
+                className={`relative min-h-[54px] flex flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-semibold transition-colors duration-150 ${
+                  active ? 'text-[var(--accent-text)]' : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 inset-x-4 h-[2px] bg-[var(--accent-primary)] rounded-b-full"
+                  />
+                )}
+                <Icon className="w-5 h-5" />
+                <span className="truncate max-w-full">{it.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+};

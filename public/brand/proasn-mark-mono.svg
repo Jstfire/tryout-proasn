@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="proasn-mark-mono-title">
+  <title id="proasn-mark-mono-title">ProASN Meridian P monochrome mark</title>
+  <g id="symbol">
+    <path
+      fill="#141923"
+      fill-rule="evenodd"
+      d="M48 40 A12 12 0 0 1 60 28 H144 A64 64 0 0 1 144 156 H96 V216 A12 12 0 0 1 84 228 H60 A12 12 0 0 1 48 216 Z M144 60 L176 92 L144 124 L112 92 Z"
+    />
+    <path
+      fill="#141923"
+      d="M168 176 L192 200 L168 224 L144 200 Z"
+    />
+  </g>
+</svg>

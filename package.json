@@ -1,0 +1,33 @@
+{
+  "name": "tryout-proasn",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "test": "vitest run",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "pnpm run build && pnpm dlx wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^4.7.10",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-router-dom": "^7.6.0",
+    "zod": "^3.25.30"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250518.0",
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.5",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^7.3.8",
+    "vitest": "^3.1.4",
+    "wrangler": "^4.16.1"
+  }
+}

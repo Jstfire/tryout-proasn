@@ -1,0 +1,211 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { apiFetch, saveAttemptNonce } from '../lib/api';
+import type { ExamSet, SubtestMeta } from '../lib/types';
+import { ChevronRightIcon, ShieldCheckIcon } from '../components/Icons';
+
+export const SimulasiHubPage: React.FC = () => {
+  const { user } = useAuth();
+  const nav = useNavigate();
+  const [sets, setSets] = useState<ExamSet[]>([]);
+  const [subtests, setSubtests] = useState<SubtestMeta[]>([]);
+  const [userStats, setUserStats] = useState<Record<string, { attempts: number; bestScore: number | null }>>({});
+  const [loading, setLoading] = useState(true);
+  const [startingSet, setStartingSet] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    apiFetch<{
+      sets: ExamSet[];
+      subtests: SubtestMeta[];
+      userSetStats: Record<string, { attempts: number; bestScore: number | null }>;
+    }>('/api/sets')
+      .then((res) => {
+        setSets(res.sets);
+        setSubtests(res.subtests);
+        setUserStats(res.userSetStats || {});
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const startSimulasi = async (setId: string) => {
+    setStartingSet(setId);
+    setError('');
+    try {
+      const res = await apiFetch<{ attemptId: string; sessionNonce: string }>('/api/attempts/start', {
+        method: 'POST',
+        body: JSON.stringify({ mode: 'simulasi_penuh', setId }),
+      });
+      saveAttemptNonce(res.attemptId, res.sessionNonce);
+      nav(`/AsesmenProASN/exam/${res.attemptId}`);
+    } catch (e: any) {
+      setError(e.message || 'Gagal memulai simulasi');
+    } finally {
+      setStartingSet(null);
+    }
+  };
+
+  const containerCls = user
+    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6'
+    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6';
+
+  return (
+    <div className={containerCls}>
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="space-y-1.5 max-w-3xl">
+          <h1 className="font-display text-[var(--text-h1)] font-extrabold tracking-[-0.025em] text-[var(--text-primary)]">
+            Simulasi Penuh ProASN (5 Paket x 531 Soal)
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            Setiap paket berisi 531 butir soal unik dalam 15 subtes berantai berdurasi 150 menit dengan urutan soal teracak per attempt. Pilih kerjakan soal atau buka pembahasan langsung.
+          </p>
+        </div>
+
+        <div className="surface-subtle px-4 py-2.5 flex items-center gap-2.5 text-xs text-[var(--text-secondary)] shrink-0">
+          <ShieldCheckIcon className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+          <span>3+ perpindahan tab menandai sesi Flagged (dikeluarkan dari Leaderboard)</span>
+        </div>
+      </header>
+
+      {error && (
+        <div role="alert" className="rounded-[var(--radius-md)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[var(--status-danger-text)] px-4 py-3 text-sm font-medium">
+          {error}
+        </div>
+      )}
+
+      <section aria-label="Daftar paket simulasi">
+        {loading ? (
+          <div className="surface-panel divide-y divide-[var(--border-subtle)]">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="p-5 animate-pulse flex justify-between items-center gap-4">
+                <div className="space-y-2 flex-1">
+                  <div className="h-5 w-48 bg-[var(--surface-subtle)] rounded" />
+                  <div className="h-4 w-80 max-w-full bg-[var(--surface-subtle)] rounded" />
+                </div>
+                <div className="h-10 w-36 bg-[var(--surface-subtle)] rounded" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="surface-panel divide-y divide-[var(--border-subtle)] overflow-hidden">
+            {sets.map((s) => {
+              const st = userStats[s.id];
+              return (
+                <div
+                  key={s.id}
+                  className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-[var(--radius-sm)] bg-[var(--surface-ink)] text-[var(--text-on-ink)] flex items-center justify-center font-display font-bold text-base shrink-0">
+                      {s.code}
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-display text-base sm:text-lg font-bold text-[var(--text-primary)]">{s.title}</h2>
+                        <span className="text-xs font-medium text-[var(--text-muted)]">
+                          {s.difficulty_label}
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed max-w-2xl">
+                        {s.description}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono-num text-[var(--text-muted)]">
+                        <span>{s.total_questions} soal</span>
+                        <span>150 menit / 15 subtes</span>
+                        {st && (
+                          <span className="text-[var(--accent-text)] font-semibold">
+                            Riwayat: {st.attempts}x attempt{st.bestScore !== null ? ` (Terbaik ${st.bestScore}%)` : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={startingSet === s.id}
+                      onClick={() => startSimulasi(s.id)}
+                      className="btn btn-primary btn-sm"
+                    >
+                      {startingSet === s.id ? 'Menyiapkan CAT...' : `Mulai Paket ${s.code}`}
+                      <ChevronRightIcon className="w-4 h-4" />
+                    </button>
+                    <Link
+                      to={`/AsesmenProASN/simulasi/${s.id}/pembahasan`}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      Langsung ke Pembahasan
+                    </Link>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+          <h2 className="font-display text-[var(--text-h2)] font-bold text-[var(--text-primary)]">
+            Struktur Resmi 15 Subtes Berantai
+          </h2>
+          <span className="text-xs text-[var(--text-muted)]">
+            Subtes 1-10 masuk skor Leaderboard; Subtes 11-15 memetakan Profil MyASN
+          </span>
+        </div>
+
+        <div className="surface-panel overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs sm:text-sm">
+              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                <tr>
+                  <th className="py-2.5 px-4 font-semibold">No</th>
+                  <th className="py-2.5 px-4 font-semibold">Bagian Utama</th>
+                  <th className="py-2.5 px-4 font-semibold">Subtes</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Soal</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Waktu</th>
+                  <th className="py-2.5 px-4 font-semibold">Sifat Penilaian</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {subtests.map((st, idx) => (
+                  <tr key={st.id} className="interactive-row transition-colors duration-100">
+                    <td className="py-2.5 px-4 font-mono-num text-[var(--text-muted)]">{idx + 1}</td>
+                    <td className="py-2.5 px-4 text-[var(--text-secondary)]">{st.section_title}</td>
+                    <td className="py-2.5 px-4 font-semibold text-[var(--text-primary)]">{st.title}</td>
+                    <td className="py-2.5 px-4 font-mono-num font-semibold text-right">{st.question_count}</td>
+                    <td className="py-2.5 px-4 font-mono-num text-right text-[var(--text-secondary)]">
+                      {Math.round(st.duration_sec / 60)} mnt
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-[var(--radius-xs)] text-xs font-medium ${
+                          st.is_scorable === 1
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                            : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {st.is_scorable === 1 ? 'Bernilai Skor' : 'Pemetaan Profil'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="bg-[var(--surface-subtle)] border-t border-[var(--border-strong)] font-semibold text-[var(--text-primary)]">
+                <tr>
+                  <td colSpan={3} className="py-2.5 px-4">Total Satu Paket Simulasi Penuh</td>
+                  <td className="py-2.5 px-4 font-mono-num text-right">531</td>
+                  <td className="py-2.5 px-4 font-mono-num text-right">150 mnt</td>
+                  <td className="py-2.5 px-4 text-xs text-[var(--text-secondary)]">Timer per subtes</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

@@ -1,0 +1,262 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { apiFetch, saveAttemptNonce } from '../lib/api';
+import type { ExamSet, FiguralSpec, SubtestMeta } from '../lib/types';
+import { FiguralSvg } from '../components/FiguralSvg';
+import { AlertTriangleIcon, CheckCircleIcon, ChevronRightIcon } from '../components/Icons';
+
+interface PembahasanQuestion {
+  id: string;
+  orderInSubtest: number;
+  subCategory: string;
+  competencyTag: string;
+  questionType: string;
+  stem: string;
+  svgSpec: FiguralSpec | null;
+  options: Array<{ key: string; text: string; svgSpec?: any }>;
+  correctOption: string | null;
+  optionWeights: Record<string, number | string> | null;
+  explanation: string;
+  sourceRef: string;
+}
+
+export const SimulasiPembahasanPage: React.FC = () => {
+  const { user } = useAuth();
+  const { setId = 'set_1' } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const nav = useNavigate();
+
+  const subtestId = searchParams.get('subtestId') || 'pot_numerik';
+  const [examSet, setExamSet] = useState<ExamSet | null>(null);
+  const [subtests, setSubtests] = useState<SubtestMeta[]>([]);
+  const [activeSub, setActiveSub] = useState<SubtestMeta | null>(null);
+  const [questions, setQuestions] = useState<PembahasanQuestion[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [activeExamAttemptId, setActiveExamAttemptId] = useState<string | null>(null);
+  const [startingExam, setStartingExam] = useState(false);
+
+  useEffect(() => {
+    setLoading(true);
+    setError('');
+    setActiveExamAttemptId(null);
+    apiFetch<{
+      set: ExamSet;
+      subtests: SubtestMeta[];
+      activeSubtest: SubtestMeta;
+      questions: PembahasanQuestion[];
+    }>(`/api/sets/${encodeURIComponent(setId)}/pembahasan?subtestId=${encodeURIComponent(subtestId)}`)
+      .then((res) => {
+        setExamSet(res.set);
+        setSubtests(res.subtests);
+        setActiveSub(res.activeSubtest);
+        setQuestions(res.questions);
+      })
+      .catch((e: any) => {
+        setError(e.message || 'Gagal memuat pembahasan paket ini');
+        if (e.code === 'ACTIVE_EXAM_BLOCK') {
+          setActiveExamAttemptId('active');
+        }
+      })
+      .finally(() => setLoading(false));
+  }, [setId, subtestId]);
+
+  const startRandomizedExam = async () => {
+    setStartingExam(true);
+    try {
+      const res = await apiFetch<{ attemptId: string; sessionNonce: string }>('/api/attempts/start', {
+        method: 'POST',
+        body: JSON.stringify({ mode: 'simulasi_penuh', setId }),
+      });
+      saveAttemptNonce(res.attemptId, res.sessionNonce);
+      nav(`/AsesmenProASN/exam/${res.attemptId}`);
+    } catch (e: any) {
+      setError(e.message || 'Gagal memulai simulasi');
+    } finally {
+      setStartingExam(false);
+    }
+  };
+
+  if (activeExamAttemptId) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-12">
+        <div className="surface-panel p-6 text-center space-y-4">
+          <AlertTriangleIcon className="w-10 h-10 text-[var(--status-warning-text)] mx-auto" />
+          <h1 className="font-display text-xl font-bold text-[var(--text-primary)]">
+            Mode Pembahasan Langsung Dikunci Sementara
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            Anda masih memiliki sesi Simulasi Penuh yang aktif untuk paket ini. Selesaikan simulasi terlebih dahulu untuk menjaga integritas asesmen.
+          </p>
+          <Link to="/AsesmenProASN/simulasi" className="btn btn-ink btn-sm">
+            Kembali ke Daftar Simulasi
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const containerCls = user
+    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5'
+    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5';
+
+  return (
+    <div className={containerCls}>
+      <header className="pb-5 border-b border-[var(--border-subtle)] flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="space-y-1.5 max-w-2xl">
+          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+            <Link to="/AsesmenProASN/simulasi" className="hover:text-[var(--text-primary)]">
+              Simulasi Penuh
+            </Link>
+            <span>/</span>
+            <span>Mode Belajar (Tanpa Skor Leaderboard)</span>
+          </div>
+          <h1 className="font-display text-[var(--text-h1)] font-extrabold tracking-[-0.025em] text-[var(--text-primary)]">
+            {examSet ? examSet.title : `Pembahasan ${setId.toUpperCase()}`}
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            Pelajari kunci jawaban, bobot SJT, dan pembahasan seluruh 531 soal. Saat memulai mode ujian, urutan soal dan opsi diacak ulang.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Link to="/AsesmenProASN/simulasi" className="btn btn-secondary btn-sm">
+            Ganti Paket
+          </Link>
+          <button
+            type="button"
+            disabled={startingExam}
+            onClick={startRandomizedExam}
+            className="btn btn-primary btn-sm"
+          >
+            {startingExam ? 'Menyiapkan...' : 'Mulai Kerjakan (Acak)'}
+            <ChevronRightIcon className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      <section className="space-y-2">
+        <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+          <span className="font-semibold text-[var(--text-secondary)]">Pilih Subtes (1 - 15)</span>
+          {activeSub && (
+            <span className="font-mono-num text-[var(--accent-text)] font-semibold">
+              {activeSub.question_count} Soal - Alokasi {Math.round(activeSub.duration_sec / 60)} Menit
+            </span>
+          )}
+        </div>
+        <div className="flex gap-1.5 overflow-x-auto pb-1.5 snap-x">
+          {subtests.map((st, idx) => {
+            const active = st.id === (activeSub?.id || subtestId);
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setSearchParams({ subtestId: st.id })}
+                className={`snap-start min-h-[38px] px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold border shrink-0 transition-colors duration-150 ${
+                  active
+                    ? 'bg-[var(--surface-ink)] text-[var(--text-on-ink)] border-[var(--surface-ink)]'
+                    : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {idx + 1}. {st.title.split(':')[0]} ({st.question_count})
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {error && (
+        <div role="alert" className="rounded-[var(--radius-md)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[var(--status-danger-text)] px-4 py-3 text-sm font-medium">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="surface-panel p-8 text-center text-sm font-medium text-[var(--text-muted)]">
+          Memuat kunci jawaban dan pembahasan subtes...
+        </div>
+      ) : (
+        <div className="space-y-4 max-w-4xl">
+          {questions.map((q, idx) => (
+            <article key={q.id} className="surface-panel p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2 text-xs text-[var(--text-muted)]">
+                <span className="font-mono-num font-bold text-[var(--text-primary)]">
+                  Soal #{idx + 1} - {q.subCategory.replace('_', ' ')}
+                </span>
+                <span>{q.sourceRef}</span>
+              </div>
+
+              {q.svgSpec && (
+                <FiguralSvg
+                  spec={q.svgSpec}
+                  className={q.svgSpec.kind === 'motif' ? 'w-32 h-32' : 'w-full max-w-lg'}
+                />
+              )}
+
+              <p className="text-sm sm:text-base font-semibold text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
+                {q.stem}
+              </p>
+
+              <div
+                className={
+                  q.options.some((o) => o.svgSpec)
+                    ? 'grid grid-cols-2 sm:grid-cols-4 gap-2.5'
+                    : 'grid grid-cols-1 sm:grid-cols-2 gap-2'
+                }
+              >
+                {q.options.map((o) => {
+                  const isKey = q.correctOption === o.key;
+                  const weight = q.optionWeights?.[o.key];
+                  return (
+                    <div
+                      key={o.key}
+                      className={`rounded-[var(--radius-sm)] border p-3 text-xs sm:text-sm flex items-start justify-between gap-2 ${
+                        isKey
+                          ? 'bg-[var(--status-success-soft)] border-[var(--status-success-border)] text-[var(--text-primary)] font-semibold'
+                          : 'bg-[var(--surface-page)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <div className="flex-1">
+                        {o.svgSpec ? (
+                          <div className="flex flex-col items-center gap-1">
+                            <FiguralSvg spec={o.svgSpec} className="w-20 h-20" />
+                            <span className="font-mono-num">{o.key}</span>
+                          </div>
+                        ) : (
+                          <span>
+                            <strong className="mr-1.5 font-mono-num">{o.key}.</strong>
+                            {o.text}
+                          </span>
+                        )}
+                      </div>
+                      <div className="shrink-0 flex items-center gap-1.5">
+                        {weight !== undefined && (
+                          <span className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                            {typeof weight === 'number' && q.questionType === 'sjt'
+                              ? `Bobot ${weight}`
+                              : typeof weight === 'number'
+                              ? `${weight}%`
+                              : String(weight)}
+                          </span>
+                        )}
+                        {isKey && <CheckCircleIcon className="w-4 h-4 text-[var(--status-success-text)]" />}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                <span className="font-bold text-[var(--text-primary)]">
+                  {q.correctOption ? `Kunci Jawaban ${q.correctOption}: ` : 'Panduan Penilaian: '}
+                </span>
+                {q.explanation}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

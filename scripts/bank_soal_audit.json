@@ -1,0 +1,106 @@
+{
+  "sets": {
+    "set_1": {
+      "total": 531,
+      "subtests": {
+        "pot_numerik": 80,
+        "pot_figural_rotasi": 60,
+        "pot_figural_pola": 40,
+        "pot_verbal": 50,
+        "pot_penalaran": 50,
+        "mansoskul_1": 25,
+        "mansoskul_2": 25,
+        "mansoskul_3": 10,
+        "litdig_1": 20,
+        "litdig_2": 25,
+        "tripatha_riasec": 36,
+        "tripatha_jalur": 20,
+        "talent_drive": 30,
+        "talent_network": 30,
+        "talent_action": 30
+      }
+    },
+    "set_2": {
+      "total": 531,
+      "subtests": {
+        "pot_numerik": 80,
+        "pot_figural_rotasi": 60,
+        "pot_figural_pola": 40,
+        "pot_verbal": 50,
+        "pot_penalaran": 50,
+        "mansoskul_1": 25,
+        "mansoskul_2": 25,
+        "mansoskul_3": 10,
+        "litdig_1": 20,
+        "litdig_2": 25,
+        "tripatha_riasec": 36,
+        "tripatha_jalur": 20,
+        "talent_drive": 30,
+        "talent_network": 30,
+        "talent_action": 30
+      }
+    },
+    "set_3": {
+      "total": 531,
+      "subtests": {
+        "pot_numerik": 80,
+        "pot_figural_rotasi": 60,
+        "pot_figural_pola": 40,
+        "pot_verbal": 50,
+        "pot_penalaran": 50,
+        "mansoskul_1": 25,
+        "mansoskul_2": 25,
+        "mansoskul_3": 10,
+        "litdig_1": 20,
+        "litdig_2": 25,
+        "tripatha_riasec": 36,
+        "tripatha_jalur": 20,
+        "talent_drive": 30,
+        "talent_network": 30,
+        "talent_action": 30
+      }
+    },
+    "set_4": {
+      "total": 531,
+      "subtests": {
+        "pot_numerik": 80,
+        "pot_figural_rotasi": 60,
+        "pot_figural_pola": 40,
+        "pot_verbal": 50,
+        "pot_penalaran": 50,
+        "mansoskul_1": 25,
+        "mansoskul_2": 25,
+        "mansoskul_3": 10,
+        "litdig_1": 20,
+        "litdig_2": 25,
+        "tripatha_riasec": 36,
+        "tripatha_jalur": 20,
+        "talent_drive": 30,
+        "talent_network": 30,
+        "talent_action": 30
+      }
+    },
+    "set_5": {
+      "total": 531,
+      "subtests": {
+        "pot_numerik": 80,
+        "pot_figural_rotasi": 60,
+        "pot_figural_pola": 40,
+        "pot_verbal": 50,
+        "pot_penalaran": 50,
+        "mansoskul_1": 25,
+        "mansoskul_2": 25,
+        "mansoskul_3": 10,
+        "litdig_1": 20,
+        "litdig_2": 25,
+        "tripatha_riasec": 36,
+        "tripatha_jalur": 20,
+        "talent_drive": 30,
+        "talent_network": 30,
+        "talent_action": 30
+      }
+    }
+  },
+  "total_questions": 2655,
+  "unique_stems": 2585
+}

@@ -1,0 +1,148 @@
+import React from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { BrandLockup } from '../components/BrandMark';
+import { ThemeToggle } from '../components/ThemeToggle';
+import { usePageSeo } from '../lib/seo';
+import { ChevronRightIcon } from '../components/Icons';
+
+const HUB_SECTIONS = [
+  { name: '1. Potensi Kognitif', count: '280 soal', detail: 'Numerik, Figural, Verbal, Penalaran' },
+  { name: '2. Mansoskul', count: '60 soal', detail: '9 Kompetensi Manajerial & Sosial Kultural' },
+  { name: '3. Literasi Digital', count: '45 soal', detail: 'Kecakapan, Budaya, Keamanan & Etika' },
+  { name: '4. Tripatha Karier', count: '56 butir', detail: 'Minat RIASEC & Preferensi Jalur' },
+  { name: '5. Talent DNA', count: '90 butir', detail: 'Klaster Drive, Network & Action' },
+];
+
+export const HubPage: React.FC = () => {
+  const loc = useLocation();
+  usePageSeo(loc.pathname);
+  return (
+    <div className="min-h-[100dvh] bg-[var(--surface-page)] text-[var(--text-primary)] flex flex-col">
+      <header
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+        className="border-b border-[var(--border-subtle)] nav-glass backdrop-blur-md sticky top-0 z-30"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4">
+          <BrandLockup subtitle="tryout.buseldata.com" markClassName="w-8 h-8" />
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle />
+            <Link to="/AsesmenProASN/login" className="hidden sm:inline-flex btn btn-ghost btn-sm">
+              Masuk
+            </Link>
+            <Link to="/AsesmenProASN" className="btn btn-primary btn-sm">
+              Buka Arena ProASN
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
+          <div className="lg:col-span-7 space-y-5">
+            <h1 className="font-display text-[var(--text-display)] font-extrabold tracking-[-0.03em] leading-[1.08] text-[var(--text-primary)]">
+              Latihan CAT Asesmen ASN, terukur dan gratis.
+            </h1>
+            <p className="text-[var(--text-secondary)] text-base sm:text-lg leading-relaxed max-w-[58ch]">
+              Portal tryout independen untuk menguji kecepatan adaptasi antar-subtes, memetakan profil kompetensi ala MyASN, dan melatih ketahanan konsentrasi sebelum asesmen resmi.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link to="/AsesmenProASN" className="btn btn-primary">
+                Masuk Asesmen ProASN
+                <ChevronRightIcon className="w-4 h-4" />
+              </Link>
+              <Link to="/AsesmenProASN/simulasi" className="btn btn-secondary">
+                Lihat 5 Paket Simulasi
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 pt-4 border-t border-[var(--border-subtle)] text-xs sm:text-sm">
+              <div>
+                <div className="text-[var(--text-muted)]">Total Bank Unik</div>
+                <div className="font-mono-num font-bold text-[var(--text-primary)] mt-0.5">2.655 Soal</div>
+              </div>
+              <div>
+                <div className="text-[var(--text-muted)]">Timer Per Subtes</div>
+                <div className="font-mono-num font-bold text-[var(--text-primary)] mt-0.5">15 Subtes / 150m</div>
+              </div>
+              <div>
+                <div className="text-[var(--text-muted)]">Biaya Akses</div>
+                <div className="font-mono-num font-bold text-[var(--accent-text)] mt-0.5">Gratis (Mode Guest / Akun)</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5">
+            <Link
+              to="/AsesmenProASN"
+              className="group block surface-panel p-5 sm:p-6 interactive-card transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)]"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold text-[var(--accent-text)]">
+                  Modul Aktif 2026
+                </span>
+                <span className="text-xs font-mono-num text-[var(--text-muted)]">
+                  /AsesmenProASN
+                </span>
+              </div>
+
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--text-primary)] mt-2 group-hover:text-[var(--accent-text)] transition-colors duration-150">
+                Asesmen Profiling ASN (ProASN)
+              </h2>
+              <p className="text-sm text-[var(--text-secondary)] mt-1.5 leading-relaxed">
+                Simulasi penuh 15 subtes berantai, Flash Card 20 detik per soal, laporan JPM & 9-Box Talenta, serta Tripatha Karier RIASEC.
+              </p>
+
+              <dl className="mt-4 border-t border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] text-xs sm:text-sm">
+                <div className="py-2 flex items-center justify-between">
+                  <dt className="text-[var(--text-muted)]">Bank Soal Unik</dt>
+                  <dd className="font-mono-num font-bold text-[var(--text-primary)]">5 Paket x 531 Soal</dd>
+                </div>
+                <div className="py-2 flex items-center justify-between">
+                  <dt className="text-[var(--text-muted)]">Mode Latihan</dt>
+                  <dd className="font-semibold text-[var(--text-primary)]">Simulasi, Flash Card, Blitz, Drill</dd>
+                </div>
+                <div className="py-2 flex items-center justify-between">
+                  <dt className="text-[var(--text-muted)]">Akses Pengguna</dt>
+                  <dd className="font-semibold text-[var(--text-primary)]">Guest & Akun Terdaftar</dd>
+                </div>
+              </dl>
+
+              <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-sm font-semibold text-[var(--accent-text)]">
+                <span>Buka Arena Latihan</span>
+                <ChevronRightIcon className="w-4 h-4 transition-transform duration-150 ease-[var(--ease-out)] group-hover:translate-x-0.5" />
+              </div>
+            </Link>
+          </div>
+        </section>
+
+        {/* Compact 5-Section Structure Strip */}
+        <section className="surface-panel grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)] overflow-hidden">
+          {HUB_SECTIONS.map((s) => (
+            <div key={s.name} className="p-4 space-y-1">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[var(--text-primary)]">{s.name}</span>
+                <span className="font-mono-num font-semibold text-[var(--accent-text)] shrink-0">{s.count}</span>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{s.detail}</p>
+            </div>
+          ))}
+        </section>
+
+        <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+          <span>
+            Pengembangan berikutnya: Modul SKD / SKB & Uji Kompetensi - projek iseng dari{' '}
+            <a
+              href="https://github.com/Jstfire"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[var(--accent-text)] hover:underline"
+            >
+              Jstfire
+            </a>
+          </span>
+          <span className="font-mono-num">tryout.buseldata.com</span>
+        </div>
+      </main>
+    </div>
+  );
+};

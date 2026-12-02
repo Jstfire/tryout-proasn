@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "facts": [
+    {
+      "fact_id": "platform.bank_soal_count",
+      "entity_id": "tryout.proasn",
+      "status": "verified",
+      "source": {
+        "artifact": "scripts/build_5_sets.py",
+        "locator": "SUBTESTS + EXAM_SETS"
+      },
+      "checks": {
+        "scope_regex": "2\\.655 soal unik",
+        "required_text": ["2.655 soal unik"],
+        "forbidden_text": ["situs resmi BKN", "garansi lulus 100%"],
+        "preserve_snippet_context": true
+      }
+    },
+    {
+      "fact_id": "platform.simulasi_structure",
+      "entity_id": "tryout.proasn",
+      "status": "verified",
+      "source": {
+        "artifact": "scripts/build_5_sets.py",
+        "locator": "EXAM_SETS"
+      },
+      "checks": {
+        "scope_regex": "5 paket[^.]{0,120}531 soal[^.]{0,120}15 subtes",
+        "required_text": ["5 paket", "531 soal", "15 subtes"],
+        "forbidden_text": ["berbayar"],
+        "preserve_snippet_context": true
+      }
+    },
+    {
+      "fact_id": "platform.free_and_independent",
+      "entity_id": "tryout.proasn",
+      "status": "verified",
+      "source": {
+        "artifact": "src/pages/HubPage.tsx",
+        "locator": "Portal notice"
+      },
+      "checks": {
+        "scope_regex": "gratis[^.]{0,160}independen",
+        "required_text": ["gratis", "independen"],
+        "forbidden_text": ["resmi BKN"],
+        "preserve_snippet_context": true
+      }
+    },
+    {
+      "fact_id": "platform.creator_credit",
+      "entity_id": "creator.jstfire",
+      "status": "verified",
+      "source": {
+        "artifact": "src/App.tsx",
+        "locator": "Footer credit"
+      },
+      "checks": {
+        "scope_regex": "projek iseng dari\\s+Jstfire",
+        "required_text": ["projek iseng dari", "Jstfire"],
+        "preserve_snippet_context": true
+      }
+    }
+  ]
+}

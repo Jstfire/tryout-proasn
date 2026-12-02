@@ -1,0 +1,169 @@
+export interface UserProfile {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  avatarType: string;
+  avatarValue: string;
+  instansi: string;
+  jabatan: string;
+  jenjangTarget: string;
+  bio: string;
+  xp: number;
+  streakBest: number;
+  createdAt: number;
+}
+
+export interface ExamSet {
+  id: string;
+  code: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  total_questions: number;
+  total_duration_sec: number;
+  difficulty_label: string;
+  sort_order: number;
+}
+
+export interface SubtestMeta {
+  id: string;
+  section_code: string;
+  section_title: string;
+  title: string;
+  description: string;
+  question_count: number;
+  duration_sec: number;
+  is_scorable: number;
+  sort_order: number;
+}
+
+export interface MotifSpec {
+  kind: 'motif';
+  shape: 'L' | 'flag' | 'hook' | 'step' | 'key' | 'prong' | 'wedge' | 'arrow';
+  rot: number;
+  flipX: boolean;
+  flipY: boolean;
+  accent: 'dot' | 'bar' | 'ring' | 'cross' | 'tri' | 'double_dot';
+  fill: 'solid' | 'outline' | 'striped';
+  color: string;
+  count?: number;
+}
+
+export type FiguralSpec =
+  | MotifSpec
+  | { kind: 'sequence'; frames: MotifSpec[] }
+  | { kind: 'matrix3'; cells: MotifSpec[] };
+
+export interface DisplayOption {
+  key: 'A' | 'B' | 'C' | 'D' | 'E';
+  text: string;
+  svgSpec?: MotifSpec;
+}
+
+export interface ActiveQuestion {
+  itemId: string;
+  questionId: string;
+  itemOrder: number;
+  sectionCode: string;
+  subCategory: string;
+  questionType: string;
+  stem: string;
+  svgSpec: FiguralSpec | null;
+  options: DisplayOption[];
+  selectedDisplayKey: string | null;
+  answered: boolean;
+  servedAt?: number;
+  expiresAt?: number;
+  isBookmarked?: boolean;
+}
+
+export interface RiasecDim {
+  code: string;
+  name: string;
+  title: string;
+  summary: string;
+  count: number;
+  shown: number;
+  pct: number;
+}
+
+export interface RiasecProfile {
+  hollandCode: string;
+  totalAnswered: number;
+  dimensions: RiasecDim[];
+  topDimensions: RiasecDim[];
+  careerTracks: Array<{
+    track: string;
+    label: string;
+    count: number;
+    pct: number;
+  }>;
+}
+
+export interface TalentItem {
+  code: string;
+  label: string;
+  cluster: string;
+  score: number;
+  count: number;
+}
+
+export interface TalentDnaProfile {
+  totalTalentsMeasured: number;
+  clusters: { drive: number; network: number; action: number };
+  top10: TalentItem[];
+  bottom5: TalentItem[];
+}
+
+export interface MansoskulDetailItem {
+  key: string;
+  label: string;
+  group: string;
+  pct: number | null;
+  scale4?: number | null;
+  achievedLevel: number | null;
+  targetLevel: number;
+  gap: number | null;
+  count: number;
+}
+
+export interface MansoskulSummary {
+  levelKompetensi: number | null;
+  nilaiKuantitatif: number | null;
+  maxKuantitatif: number;
+  answeredCompetencies: number;
+}
+
+export interface LiterasiDigitalItem {
+  key: string;
+  label: string;
+  pct: number | null;
+  scale5?: number | null;
+  level: string | null;
+  count: number;
+}
+
+export interface MyAsnDetailReport {
+  targetLevel: number;
+  jenjangTarget: string;
+  scorableCounts: { potensi: number; mansoskul: number; literasi_digital: number };
+  potensiPsychogram: Array<{ key: string; pct: number | null; scale5: number | null; count: number }>;
+  mansoskul: MansoskulDetailItem[];
+  mansoskulSummary?: MansoskulSummary;
+  literasiDigital: LiterasiDigitalItem[];
+  idpRecommendations: string[];
+}
+
+export interface AttemptReportBundle {
+  scoreOverall: number | null;
+  scorePotensi: number | null;
+  scoreMansoskul: number | null;
+  scoreLiterasi: number | null;
+  jpmPercent: number | null;
+  jpmCategory: string | null;
+  nineBoxPos: number | null;
+  riasec: RiasecProfile | null;
+  talentDna: TalentDnaProfile | null;
+  detail: MyAsnDetailReport | null;
+}

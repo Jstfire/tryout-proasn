@@ -1,0 +1,245 @@
+:root {
+  color-scheme: light;
+
+  /* Light Mode: Architectural Stone & Ink */
+  --surface-page: #F7F6F2;
+  --surface-card: #FFFFFF;
+  --surface-subtle: #EFECE6;
+  --surface-sidebar: #F2F0EA;
+  --surface-hover: #E7E3DA;
+  --surface-ink: #141923;
+  --surface-ink-hover: #1F2736;
+  --surface-backdrop: rgba(20, 25, 35, 0.52);
+  --surface-nav-blur: rgba(247, 246, 242, 0.92);
+  --surface-card-blur: rgba(255, 255, 255, 0.95);
+
+  /* Text Tokens */
+  --text-primary: #141923;
+  --text-secondary: #4B5563;
+  --text-muted: #647080;
+  --text-on-ink: #F8FAFC;
+  --text-on-accent: #FFFFFF;
+
+  /* Brand Accent & Logo */
+  --accent-primary: #0B7A6C;
+  --accent-primary-hover: #086357;
+  --accent-primary-active: #064E45;
+  --accent-text: #0B7A6C;
+  --accent-soft: #E7F4F1;
+  --accent-border: #99D5CB;
+  --brand-body: #141923;
+  --brand-accent: #0B7A6C;
+
+  /* Borders */
+  --border-subtle: #E5E2DA;
+  --border-strong: #C7C2B6;
+
+  /* Functional Status Colors */
+  --status-success: #157A4F;
+  --status-success-text: #157A4F;
+  --status-success-soft: #EAF7F0;
+  --status-success-border: #A7DFC3;
+
+  --status-warning: #9A5B06;
+  --status-warning-text: #9A5B06;
+  --status-warning-soft: #FDF5E6;
+  --status-warning-border: #EAC88B;
+
+  --status-danger: #B91C1C;
+  --status-danger-hover: #991B1B;
+  --status-danger-text: #B91C1C;
+  --status-danger-soft: #FEF2F2;
+  --status-danger-border: #F5B7B7;
+
+  --status-info: #1D5A96;
+  --status-info-text: #1D5A96;
+  --status-info-soft: #EFF6FC;
+  --status-info-border: #B8D4EE;
+
+  /* Chart & Blueprint Palette */
+  --chart-bar-1: #141923;
+  --chart-bar-2: #0B7A6C;
+  --chart-bar-3: #3D998E;
+  --chart-bar-4: #9E9789;
+  --chart-bar-5: #C9C3B7;
+  --chart-target: #9A5B06;
+  --chart-fill: rgba(11, 122, 108, 0.20);
+
+  /* Official MyASN Kompetensi Chrome & Charts */
+  --myasn-blue: #0A8ED8;
+  --myasn-blue-text: #0275B8;
+  --myasn-blue-soft: #EDF7FD;
+  --myasn-blue-track: #D7EEF9;
+  --myasn-blue-fill: rgba(10, 142, 216, 0.22);
+  --myasn-pink: #E62E68;
+  --myasn-pink-fill: rgba(230, 46, 104, 0.22);
+  --myasn-pink-soft: #FDF1F5;
+  --myasn-pink-track: #F9D8E3;
+
+  /* 7 Tinted Metric Card Palettes (MyASN Mansoskul Tiles) */
+  --myasn-t-blue-bg: #EEF4FD;
+  --myasn-t-blue-text: #1B4E9B;
+  --myasn-t-blue-border: #D4E2F9;
+
+  --myasn-t-green-bg: #ECF8F0;
+  --myasn-t-green-text: #146C3B;
+  --myasn-t-green-border: #CBEBD6;
+
+  --myasn-t-amber-bg: #FEF8E8;
+  --myasn-t-amber-text: #92540A;
+  --myasn-t-amber-border: #F8E5B8;
+
+  --myasn-t-rose-bg: #FDF0F4;
+  --myasn-t-rose-text: #BA1E51;
+  --myasn-t-rose-border: #F7D4E0;
+
+  --myasn-t-cyan-bg: #EAF7FA;
+  --myasn-t-cyan-text: #0D6E7E;
+  --myasn-t-cyan-border: #C8EAF1;
+
+  --myasn-t-indigo-bg: #F1F2FC;
+  --myasn-t-indigo-text: #39429B;
+  --myasn-t-indigo-border: #DADCF6;
+
+  --myasn-t-magenta-bg: #FCF0F6;
+  --myasn-t-magenta-text: #AE1B60;
+  --myasn-t-magenta-border: #F5D2E3;
+
+  /* Typography */
+  --font-display: "Bricolage Grotesque", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --text-display: clamp(1.95rem, 3.6vw, 2.85rem);
+  --text-h1: clamp(1.5rem, 2.4vw, 2.05rem);
+  --text-h2: clamp(1.2rem, 1.7vw, 1.5rem);
+  --text-h3: 1.0625rem;
+
+  /* Radii Hierarchy */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+
+  /* Layered Shadows */
+  --shadow-sm: 0 1px 2px rgba(20, 25, 35, 0.04), 0 1px 3px rgba(20, 25, 35, 0.05);
+  --shadow-md: 0 8px 24px -6px rgba(20, 25, 35, 0.08), 0 2px 6px rgba(20, 25, 35, 0.04);
+  --shadow-modal: 0 20px 44px -10px rgba(20, 25, 35, 0.22), 0 4px 12px rgba(20, 25, 35, 0.08);
+  --shadow-focus: 0 0 0 2px var(--surface-page), 0 0 0 4px var(--accent-primary);
+
+  /* Motion Curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --dur-press: 120ms;
+  --dur-ui: 180ms;
+  --dur-enter: 240ms;
+  --dur-exit: 170ms;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --surface-page: #0E1117;
+  --surface-card: #151B24;
+  --surface-subtle: #1C2330;
+  --surface-sidebar: #11161F;
+  --surface-hover: #252F40;
+  --surface-ink: #F1F5F9;
+  --surface-ink-hover: #E2E8F0;
+  --surface-backdrop: rgba(4, 7, 12, 0.72);
+  --surface-nav-blur: rgba(14, 17, 23, 0.90);
+  --surface-card-blur: rgba(21, 27, 36, 0.94);
+
+  --text-primary: #F1F5F9;
+  --text-secondary: #A9B4C4;
+  --text-muted: #8290A5;
+  --text-on-ink: #0E1117;
+  --text-on-accent: #05221E;
+
+  --accent-primary: #14B8A6;
+  --accent-primary-hover: #2DD4BF;
+  --accent-primary-active: #0D9488;
+  --accent-text: #2DD4BF;
+  --accent-soft: rgba(20, 184, 166, 0.14);
+  --accent-border: rgba(45, 212, 191, 0.35);
+  --brand-body: #F1F5F9;
+  --brand-accent: #2DD4BF;
+
+  --border-subtle: #242D3D;
+  --border-strong: #374357;
+
+  --status-success: #10B981;
+  --status-success-text: #34D399;
+  --status-success-soft: rgba(16, 185, 129, 0.14);
+  --status-success-border: rgba(52, 211, 153, 0.35);
+
+  --status-warning: #D97706;
+  --status-warning-text: #FBBF24;
+  --status-warning-soft: rgba(245, 158, 11, 0.14);
+  --status-warning-border: rgba(251, 191, 36, 0.35);
+
+  --status-danger: #DC2626;
+  --status-danger-hover: #EF4444;
+  --status-danger-text: #F87171;
+  --status-danger-soft: rgba(239, 68, 68, 0.14);
+  --status-danger-border: rgba(248, 113, 113, 0.35);
+
+  --status-info: #3B82F6;
+  --status-info-text: #60A5FA;
+  --status-info-soft: rgba(59, 130, 246, 0.14);
+  --status-info-border: rgba(96, 165, 250, 0.35);
+
+  --chart-bar-1: #E2E8F0;
+  --chart-bar-2: #14B8A6;
+  --chart-bar-3: #0D9488;
+  --chart-bar-4: #64748B;
+  --chart-bar-5: #475569;
+  --chart-target: #FBBF24;
+  --chart-fill: rgba(45, 212, 191, 0.22);
+
+  /* Official MyASN Kompetensi Chrome & Charts (Dark) */
+  --myasn-blue: #0284C7;
+  --myasn-blue-text: #38BDF8;
+  --myasn-blue-soft: rgba(56, 189, 248, 0.12);
+  --myasn-blue-track: rgba(56, 189, 248, 0.22);
+  --myasn-blue-fill: rgba(56, 189, 248, 0.24);
+  --myasn-pink: #F43F5E;
+  --myasn-pink-fill: rgba(244, 63, 94, 0.24);
+  --myasn-pink-soft: rgba(244, 63, 94, 0.12);
+  --myasn-pink-track: rgba(244, 63, 94, 0.24);
+
+  /* 7 Tinted Metric Card Palettes (Dark) */
+  --myasn-t-blue-bg: rgba(59, 130, 246, 0.12);
+  --myasn-t-blue-text: #93C5FD;
+  --myasn-t-blue-border: rgba(96, 165, 250, 0.28);
+
+  --myasn-t-green-bg: rgba(16, 185, 129, 0.12);
+  --myasn-t-green-text: #6EE7B7;
+  --myasn-t-green-border: rgba(52, 211, 153, 0.28);
+
+  --myasn-t-amber-bg: rgba(245, 158, 11, 0.12);
+  --myasn-t-amber-text: #FCD34D;
+  --myasn-t-amber-border: rgba(251, 191, 36, 0.28);
+
+  --myasn-t-rose-bg: rgba(244, 63, 94, 0.12);
+  --myasn-t-rose-text: #FDA4AF;
+  --myasn-t-rose-border: rgba(251, 113, 133, 0.28);
+
+  --myasn-t-cyan-bg: rgba(6, 182, 212, 0.12);
+  --myasn-t-cyan-text: #67E8F9;
+  --myasn-t-cyan-border: rgba(34, 211, 238, 0.28);
+
+  --myasn-t-indigo-bg: rgba(99, 102, 241, 0.12);
+  --myasn-t-indigo-text: #A5B4FC;
+  --myasn-t-indigo-border: rgba(129, 140, 248, 0.28);
+
+  --myasn-t-magenta-bg: rgba(236, 72, 153, 0.12);
+  --myasn-t-magenta-text: #F9A8D4;
+  --myasn-t-magenta-border: rgba(244, 114, 182, 0.28);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 8px 24px -6px rgba(0, 0, 0, 0.50);
+  --shadow-modal: 0 24px 48px -12px rgba(0, 0, 0, 0.65);
+}

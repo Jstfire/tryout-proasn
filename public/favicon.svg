@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="proasn-favicon-title">
+  <title id="proasn-favicon-title">ProASN Arena icon</title>
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="#141923" />
+  <g id="symbol" transform="translate(36 36) scale(0.72)">
+    <path
+      fill="#FFFFFF"
+      fill-rule="evenodd"
+      d="M48 40 A12 12 0 0 1 60 28 H144 A64 64 0 0 1 144 156 H96 V216 A12 12 0 0 1 84 228 H60 A12 12 0 0 1 48 216 Z M144 60 L176 92 L144 124 L112 92 Z"
+    />
+    <path
+      fill="#2DD4BF"
+      d="M168 176 L192 200 L168 224 L144 200 Z"
+    />
+  </g>
+</svg>
