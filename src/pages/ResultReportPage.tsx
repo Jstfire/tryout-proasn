@@ -14,18 +14,6 @@ import { FiguralSvg } from '../components/FiguralSvg';
 import { AnimatedNumber, BurstConfetti } from '../components/MotionEffects';
 import { CheckCircleIcon, ShieldCheckIcon, XCircleIcon } from '../components/Icons';
 
-const NINE_BOX_TITLES: Record<number, { title: string; rec: string }> = {
-  1: { title: 'Kotak 1 - Pembenahan Dasar', rec: 'Perlu bimbingan kinerja intensif dan pendampingan teknis dasar.' },
-  2: { title: 'Kotak 2 - Pelaksana Rutin', rec: 'Pertahankan konsistensi kinerja harian dan perkuat SOP.' },
-  3: { title: 'Kotak 3 - Potensi Berkembang', rec: 'Konseling kinerja untuk menyelaraskan potensi dengan target output.' },
-  4: { title: 'Kotak 4 - Kontributor Stabil', rec: 'Kinerja sangat baik; pertimbangkan rotasi pengayaan tugas.' },
-  5: { title: 'Kotak 5 - Pilar Operasional (Core)', rec: 'Penempatan tepat dengan pengembangan kompetensi berkala.' },
-  6: { title: 'Kotak 6 - Bakat Perlu Akselerasi', rec: 'Potensi tinggi; optimalkan dengan coaching dan proyek menantang.' },
-  7: { title: 'Kotak 7 - Senior / Spesialis Andal', rec: 'Siapkan menjadi mentor dan perluas peran kepemimpinan teknis.' },
-  8: { title: 'Kotak 8 - Kandidat Pemimpin Kunci', rec: 'Kandidat kuat untuk akselerasi kaderisasi kepemimpinan.' },
-  9: { title: 'Kotak 9 - Rising Star (Suksesi Utama)', rec: 'Masuk Kelompok Rencana Suksesi Utama: prioritas promosi dan penugasan strategis.' },
-};
-
 export const ResultReportPage: React.FC = () => {
   const { user } = useAuth();
   const { attemptId = '' } = useParams();
@@ -69,7 +57,6 @@ export const ResultReportPage: React.FC = () => {
   const riasec = att.riasec as RiasecProfile | null;
   const talentDna = att.talentDna as TalentDnaProfile | null;
   const reviewItems: any[] = data.reviewItems || [];
-  const boxInfo = att.nineBoxPos ? NINE_BOX_TITLES[att.nineBoxPos] : null;
 
   const containerCls = user
     ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter'
@@ -219,14 +206,14 @@ export const ResultReportPage: React.FC = () => {
                   <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
                     Pemetaan 9 Kotak Manajemen Talenta
                   </h2>
-                  {boxInfo && (
-                    <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold">
-                      {boxInfo.title}
-                    </span>
-                  )}
+                  <span className="text-xs font-medium text-[var(--text-muted)]">Skema Manajemen Talenta BKN</span>
                 </div>
-                <NineBoxTalentMatrix activeBox={att.nineBoxPos} />
-                {boxInfo && <p className="text-xs text-[var(--text-secondary)]">{boxInfo.rec}</p>}
+                <NineBoxTalentMatrix
+                  activeBox={att.nineBoxPos}
+                  scorePotensi={att.scorePotensi}
+                  scoreMansoskul={att.scoreMansoskul}
+                  scoreOverall={att.scoreOverall}
+                />
               </div>
             </div>
           )}

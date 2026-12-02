@@ -144,6 +144,20 @@ export interface LiterasiDigitalItem {
   count: number;
 }
 
+export interface TalentAxisXBreakdown {
+  kompetensiWeight: number;
+  potensiWeight: number;
+  kualifikasiWeight: number;
+  integritasWeight: number;
+  proasnShareWeight: number;
+  kompetensiPct: number | null;
+  potensiPct: number | null;
+  kompetensiContrib: number | null;
+  potensiContrib: number | null;
+  proasnContribTotal: number | null;
+  proasnPotensialPct: number | null;
+}
+
 export interface MyAsnDetailReport {
   targetLevel: number;
   jenjangTarget: string;
@@ -152,6 +166,7 @@ export interface MyAsnDetailReport {
   mansoskul: MansoskulDetailItem[];
   mansoskulSummary?: MansoskulSummary;
   literasiDigital: LiterasiDigitalItem[];
+  talentAxisX?: TalentAxisXBreakdown;
   idpRecommendations: string[];
 }
 

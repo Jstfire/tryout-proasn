@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { LiterasiDigitalItem, MansoskulDetailItem, RiasecProfile, TalentDnaProfile } from '../lib/types';
 import { AnimatedNumber } from './MotionEffects';
 
@@ -63,22 +63,162 @@ const BOX_LABELS: Record<number, string> = {
   9: 'Rising Star',
 };
 
-export const NineBoxTalentMatrix: React.FC<{ activeBox: number | null }> = ({ activeBox }) => {
+const BOX_DETAILS: Record<number, { title: string; rec: string }> = {
+  1: {
+    title: 'Kotak 1 - Pembenahan Dasar',
+    rec: 'Evaluasi penempatan tugas, pembinaan intensif disiplin kerja, dan penguatan dasar.',
+  },
+  2: {
+    title: 'Kotak 2 - Pelaksana Rutin',
+    rec: 'Pertahankan kontribusi kinerja rutin dengan bimbingan teknis dan penguatan SOP.',
+  },
+  3: {
+    title: 'Kotak 3 - Potensi Berkembang',
+    rec: 'Konseling kinerja untuk mengatasi hambatan kerja sekaligus pelatihan kompetensi terarah.',
+  },
+  4: {
+    title: 'Kotak 4 - Kontributor Stabil',
+    rec: 'Berikan apresiasi kinerja tinggi dan pertimbangkan rotasi horizontal untuk penyegaran peran.',
+  },
+  5: {
+    title: 'Kotak 5 - Pilar Operasional (Core)',
+    rec: 'Penempatan selaras dengan standar saat ini disertai program pengembangan terstruktur.',
+  },
+  6: {
+    title: 'Kotak 6 - Bakat Perlu Akselerasi',
+    rec: 'Coaching intensif agar potensial ProASN yang tinggi terkonversi menjadi capaian kinerja SKP.',
+  },
+  7: {
+    title: 'Kotak 7 - Spesialis Andal',
+    rec: 'Libatkan sebagai mentor rekan sejawat serta siapkan rencana pengayaan peran (job enrichment).',
+  },
+  8: {
+    title: 'Kotak 8 - Kandidat Pemimpin Kunci',
+    rec: 'Kandidat pengembangan kepemimpinan strategis dan penugasan proyek lintas instansi.',
+  },
+  9: {
+    title: 'Kotak 9 - Rising Star (Suksesi Utama)',
+    rec: 'Kandidat utama Kelompok Rencana Suksesi: prioritas promosi, penghargaan, dan peran strategis.',
+  },
+};
+
+export interface NineBoxTalentMatrixProps {
+  activeBox: number | null;
+  scorePotensi?: number | null;
+  scoreMansoskul?: number | null;
+  scoreOverall?: number | null;
+}
+
+export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
+  activeBox,
+  scorePotensi = null,
+  scoreMansoskul = null,
+  scoreOverall = null,
+}) => {
+  const [perfTier, setPerfTier] = useState<0 | 1 | 2>(1);
+
   const rows = [
     [4, 7, 9],
     [2, 5, 8],
     [1, 3, 6],
   ];
+  const matrix: number[][] = [
+    [1, 3, 6],
+    [2, 5, 8],
+    [4, 7, 9],
+  ];
+
+  // Sumbu X Potensial resmi BKN: Kompetensi (Mansoskul) 40% + Potensi 25% (= 65% porsi ProASN)
+  let xWeighted = 0;
+  let xWeightAvail = 0;
+  if (scoreMansoskul !== null && scoreMansoskul !== undefined) {
+    xWeighted += scoreMansoskul * 40;
+    xWeightAvail += 40;
+  }
+  if (scorePotensi !== null && scorePotensi !== undefined) {
+    xWeighted += scorePotensi * 25;
+    xWeightAvail += 25;
+  }
+  const proasnPotensialPct =
+    xWeightAvail > 0
+      ? Math.round((xWeighted / xWeightAvail) * 10) / 10
+      : scoreOverall !== null && scoreOverall !== undefined
+      ? scoreOverall
+      : null;
+
+  const boxToPotTier = (b: number | null): 0 | 1 | 2 => {
+    if (b === 1 || b === 2 || b === 4) return 0;
+    if (b === 6 || b === 8 || b === 9) return 2;
+    return 1;
+  };
+
+  const potTier: 0 | 1 | 2 =
+    proasnPotensialPct !== null
+      ? proasnPotensialPct >= 75
+        ? 2
+        : proasnPotensialPct >= 55
+        ? 1
+        : 0
+      : boxToPotTier(activeBox);
+
+  const projectedBox =
+    activeBox !== null || proasnPotensialPct !== null ? matrix[perfTier][potTier] : null;
+  const activeDetail = projectedBox ? BOX_DETAILS[projectedBox] : null;
+
+  const compContrib =
+    scoreMansoskul !== null && scoreMansoskul !== undefined
+      ? Math.round((scoreMansoskul / 100) * 40 * 10) / 10
+      : null;
+  const potContrib =
+    scorePotensi !== null && scorePotensi !== undefined
+      ? Math.round((scorePotensi / 100) * 25 * 10) / 10
+      : null;
+  const proasnShareTotal =
+    compContrib !== null || potContrib !== null
+      ? Math.round(((compContrib ?? 0) + (potContrib ?? 0)) * 10) / 10
+      : null;
+
+  const perfOptions: Array<{ tier: 0 | 1 | 2; label: string }> = [
+    { tier: 0, label: 'Di Bawah Ekspektasi' },
+    { tier: 1, label: 'Sesuai Ekspektasi' },
+    { tier: 2, label: 'Di Atas Ekspektasi' },
+  ];
 
   return (
-    <div>
-      <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)] mb-2">
-        <span>Sumbu Y: Kinerja / Kompetensi</span>
-        <span>Sumbu X: Potensi Kognitif</span>
+    <div className="space-y-3.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] font-medium text-[var(--text-muted)]">
+        <span>Sumbu Y: Kinerja (Utama 60% + Penguat 40%)</span>
+        <span>Sumbu X: Potensial Profil Talenta</span>
       </div>
+
+      {/* Simulasi Sumbu Y Penilaian ASN (karena Kinerja/SKP berada di luar tes ProASN) */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="font-semibold text-[var(--text-secondary)]">
+            Simulasi Sumbu Y (Predikat Kinerja Penilaian ASN)
+          </span>
+          <span className="text-[var(--text-muted)]">Non-tes ProASN</span>
+        </div>
+        <div role="radiogroup" aria-label="Simulasi predikat kinerja Sumbu Y" className="segmented-track w-full grid grid-cols-3">
+          {perfOptions.map((opt) => (
+            <button
+              key={opt.tier}
+              type="button"
+              role="radio"
+              aria-checked={perfTier === opt.tier}
+              aria-selected={perfTier === opt.tier}
+              onClick={() => setPerfTier(opt.tier)}
+              className="segmented-tab text-[11px] sm:text-xs px-2 text-center truncate"
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="grid grid-cols-3 gap-1.5">
         {rows.flat().map((boxNum) => {
-          const isActive = activeBox === boxNum;
+          const isActive = projectedBox === boxNum;
           const isTopTier = boxNum === 9 || boxNum === 8 || boxNum === 6;
 
           return (
@@ -99,6 +239,63 @@ export const NineBoxTalentMatrix: React.FC<{ activeBox: number | null }> = ({ ac
             </div>
           );
         })}
+      </div>
+
+      {activeDetail && (
+        <div className="rounded-[var(--radius-sm)] border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 px-3 py-2.5 space-y-0.5">
+          <div className="text-xs font-bold text-[var(--text-primary)]">{activeDetail.title}</div>
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{activeDetail.rec}</p>
+        </div>
+      )}
+
+      {/* Breakdown Resmi Komponen Sumbu X Profil Talenta BKN */}
+      <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="font-bold text-[var(--text-primary)]">
+            Komposisi Sumbu X (Profil Talenta BKN)
+          </span>
+          <span className="font-mono-num font-bold text-[var(--accent-text)]">
+            Porsi ProASN: {proasnShareTotal !== null ? `${proasnShareTotal} / 65` : '- / 65'} (65%)
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 text-[11px]">
+          <div className="rounded-[var(--radius-xs)] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-2 space-y-0.5">
+            <div className="flex items-center justify-between gap-1">
+              <span className="font-semibold text-[var(--text-primary)]">Kompetensi (40%)</span>
+              <span className="font-mono-num font-bold text-[var(--accent-text)]">
+                {compContrib !== null ? `${compContrib}/40` : '-/40'}
+              </span>
+            </div>
+            <div className="text-[10px] text-[var(--text-muted)]">Input ProASN: Mansoskul</div>
+          </div>
+
+          <div className="rounded-[var(--radius-xs)] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-2 space-y-0.5">
+            <div className="flex items-center justify-between gap-1">
+              <span className="font-semibold text-[var(--text-primary)]">Potensi (25%)</span>
+              <span className="font-mono-num font-bold text-[var(--accent-text)]">
+                {potContrib !== null ? `${potContrib}/25` : '-/25'}
+              </span>
+            </div>
+            <div className="text-[10px] text-[var(--text-muted)]">Input ProASN: Potensi ASN</div>
+          </div>
+
+          <div className="rounded-[var(--radius-xs)] border border-[var(--border-subtle)] bg-[var(--surface-page)] px-2.5 py-2 space-y-0.5">
+            <div className="flex items-center justify-between gap-1">
+              <span className="font-semibold text-[var(--text-secondary)]">Kualifikasi (20%)</span>
+              <span className="font-mono-num text-[var(--text-muted)]">MyASN</span>
+            </div>
+            <div className="text-[10px] text-[var(--text-muted)]">Data Profil Talenta (non-tes)</div>
+          </div>
+
+          <div className="rounded-[var(--radius-xs)] border border-[var(--border-subtle)] bg-[var(--surface-page)] px-2.5 py-2 space-y-0.5">
+            <div className="flex items-center justify-between gap-1">
+              <span className="font-semibold text-[var(--text-secondary)]">Integritas &amp; Moralitas (15%)</span>
+              <span className="font-mono-num text-[var(--text-muted)]">MyASN</span>
+            </div>
+            <div className="text-[10px] text-[var(--text-muted)]">Data Profil Talenta (non-tes)</div>
+          </div>
+        </div>
       </div>
     </div>
   );

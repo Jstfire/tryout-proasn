@@ -419,16 +419,17 @@ export const MyProfilePage: React.FC = () => {
                   <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
                     Kotak Manajemen Talenta (9-Box)
                   </h2>
-                  <span className="text-xs font-medium text-[var(--text-muted)]">MyASN Simata View</span>
+                  <span className="text-xs font-medium text-[var(--text-muted)]">Skema Manajemen Talenta BKN</span>
                 </div>
-                <NineBoxTalentMatrix activeBox={report.nineBoxPos} />
-                {report.nineBoxPos && (
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Posisi saat ini berada pada{' '}
-                    <span className="font-bold text-[var(--text-primary)]">Kotak {report.nineBoxPos}</span>{' '}
-                    Manajemen Talenta ASN berdasarkan kombinasi skor Potensi dan Mansoskul.
-                  </p>
-                )}
+                <NineBoxTalentMatrix
+                  activeBox={report.nineBoxPos}
+                  scorePotensi={report.scorePotensi}
+                  scoreMansoskul={report.scoreMansoskul}
+                  scoreOverall={report.scoreOverall}
+                />
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  Pemetaan mengacu pada skema Manajemen Talenta BKN: Sumbu X Potensial (Kompetensi Mansoskul 40% + Potensi 25% dari ProASN, ditambah Kualifikasi 20% + Integritas &amp; Moralitas 15% pada Profil Talenta) dan Sumbu Y Kinerja (Utama 60% + Penguat 40%).
+                </p>
               </div>
             </div>
           )}

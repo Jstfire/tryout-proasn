@@ -232,13 +232,53 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
   const jpmPercent = scoreOverall !== null ? Math.min(100, Math.round((scoreOverall * 0.92 + 12) * 10) / 10) : null;
   const jpmCat = jpmPercent !== null ? jpmCategory(jpmPercent) : null;
 
-  // 9-Box Talent Matrix calculation (Potensi axis vs Kompetensi/Kinerja proxy)
+  // Sumbu X Potensial Profil Talenta BKN:
+  // Kompetensi (Mansoskul) 40% + Potensi 25% (= 65% porsi ProASN),
+  // ditambah Kualifikasi 20% + Integritas & Moralitas 15% dari Profil Talenta MyASN.
+  let xSum = 0;
+  let xWeight = 0;
+  if (scoreMansoskul !== null) {
+    xSum += scoreMansoskul * 40;
+    xWeight += 40;
+  }
+  if (scorePotensi !== null) {
+    xSum += scorePotensi * 25;
+    xWeight += 25;
+  }
+  const proasnPotensialPct =
+    xWeight > 0 ? Math.round((xSum / xWeight) * 10) / 10 : scoreOverall;
+
+  const kompetensiContrib =
+    scoreMansoskul !== null ? Math.round((scoreMansoskul / 100) * 40 * 10) / 10 : null;
+  const potensiContrib =
+    scorePotensi !== null ? Math.round((scorePotensi / 100) * 25 * 10) / 10 : null;
+  const proasnContribTotal =
+    kompetensiContrib !== null || potensiContrib !== null
+      ? Math.round(((kompetensiContrib ?? 0) + (potensiContrib ?? 0)) * 10) / 10
+      : null;
+
+  const talentAxisX = {
+    kompetensiWeight: 40,
+    potensiWeight: 25,
+    kualifikasiWeight: 20,
+    integritasWeight: 15,
+    proasnShareWeight: 65,
+    kompetensiPct: scoreMansoskul,
+    potensiPct: scorePotensi,
+    kompetensiContrib,
+    potensiContrib,
+    proasnContribTotal,
+    proasnPotensialPct,
+  };
+
+  // 9-Box Talent Matrix calculation:
+  // Sumbu X (Potensial) = proasnPotensialPct (Kompetensi 40% + Potensi 25% terukur dari ProASN).
+  // Sumbu Y (Kinerja = Utama 60% + Penguat 40%) berasal dari Penilaian ASN di luar ProASN,
+  // sehingga baseline server menggunakan predikat netral "Sesuai Ekspektasi" (perfTier = 1).
   let nineBoxPos: number | null = null;
-  if (scoreOverall !== null) {
-    const potVal = scorePotensi ?? scoreOverall;
-    const compVal = scoreMansoskul ?? scoreOverall;
-    const potTier = potVal >= 75 ? 2 : potVal >= 55 ? 1 : 0; // 0=Rendah,1=Menengah,2=Tinggi
-    const perfTier = compVal >= 78 ? 2 : compVal >= 58 ? 1 : 0; // 0=Bawah,1=Sesuai,2=Diatas
+  if (proasnPotensialPct !== null) {
+    const potTier = proasnPotensialPct >= 75 ? 2 : proasnPotensialPct >= 55 ? 1 : 0; // 0=Rendah,1=Menengah,2=Tinggi
+    const perfTier = 1; // Sesuai Ekspektasi (Penilaian Kinerja ASN di luar tes ProASN)
     const matrix: number[][] = [
       [1, 3, 6],
       [2, 5, 8],
@@ -402,6 +442,7 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
       mansoskul: mansoskulDetails,
       mansoskulSummary,
       literasiDigital: literasiDetails,
+      talentAxisX,
       idpRecommendations,
     },
   };
