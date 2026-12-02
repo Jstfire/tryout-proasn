@@ -7,6 +7,7 @@ import type { ActiveQuestion } from '../lib/types';
 import { FiguralSvg } from '../components/FiguralSvg';
 import { BrandMark } from '../components/BrandMark';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { AnimatedNumber, BurstConfetti, FloatingScorePop, TimerRing } from '../components/MotionEffects';
 import {
   AlertTriangleIcon,
   BookmarkIcon,
@@ -78,6 +79,14 @@ export const ExamArenaPage: React.FC = () => {
   const [showNavGrid, setShowNavGrid] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const [transitionMsg, setTransitionMsg] = useState('');
+  const [navDirection, setNavDirection] = useState<'next' | 'prev' | 'deal'>('deal');
+  const [burstKey, setBurstKey] = useState(0);
+  const [scorePop, setScorePop] = useState<{ key: number; points: number; streak: number; isProfile: boolean }>({
+    key: 0,
+    points: 0,
+    streak: 0,
+    isProfile: false,
+  });
 
   const lastSubIdxRef = useRef<number | null>(null);
   const cardStartMsRef = useRef<number>(Date.now());
@@ -125,10 +134,12 @@ export const ExamArenaPage: React.FC = () => {
       }
 
       if (res.mode === 'flashcard') {
+        setNavDirection('deal');
         setCurrentCard(res.currentCard || null);
         setFlashFeedback(null);
         cardStartMsRef.current = Date.now();
       } else {
+        setNavDirection('next');
         setQuestions(res.questions || []);
         setCurrentIdx((prev) => Math.min(prev, Math.max(0, (res.questions || []).length - 1)));
       }
@@ -241,8 +252,18 @@ export const ExamArenaPage: React.FC = () => {
           setStreak(res.streakCurrent || 0);
           setPoints((p) => p + (res.earnedPoints || 0));
           setAnsweredCount((c) => c + 1);
-          if (res.isProfileItem || res.isCorrect) soundEngine.playCorrect(res.streakCurrent || 1);
-          else soundEngine.playWrong();
+          if (res.isProfileItem || res.isCorrect) {
+            soundEngine.playCorrect(res.streakCurrent || 1);
+            setBurstKey((k) => k + 1);
+            setScorePop((prev) => ({
+              key: prev.key + 1,
+              points: res.earnedPoints || 0,
+              streak: res.streakCurrent || 0,
+              isProfile: Boolean(res.isProfileItem),
+            }));
+          } else {
+            soundEngine.playWrong();
+          }
         } else if (mode === 'simulasi_penuh') {
           setQuestions((prev) =>
             prev.map((q) =>
@@ -255,7 +276,8 @@ export const ExamArenaPage: React.FC = () => {
             setAnsweredCount((c) => c + 1);
           }
           if (currentIdx < questions.length - 1) {
-            setTimeout(() => setCurrentIdx((i) => Math.min(i + 1, questions.length - 1)), 160);
+            setNavDirection('next');
+            setTimeout(() => setCurrentIdx((i) => Math.min(i + 1, questions.length - 1)), 220);
           }
         } else {
           setQuestions((prev) =>
@@ -282,8 +304,18 @@ export const ExamArenaPage: React.FC = () => {
           setStreak(res.streakCurrent || 0);
           setPoints((p) => p + (res.earnedPoints || 0));
           if (!activeQuestion.answered) setAnsweredCount((c) => c + 1);
-          if (res.isProfileItem || res.isCorrect) soundEngine.playCorrect(res.streakCurrent || 1);
-          else soundEngine.playWrong();
+          if (res.isProfileItem || res.isCorrect) {
+            soundEngine.playCorrect(res.streakCurrent || 1);
+            setBurstKey((k) => k + 1);
+            setScorePop((prev) => ({
+              key: prev.key + 1,
+              points: res.earnedPoints || 0,
+              streak: res.streakCurrent || 0,
+              isProfile: Boolean(res.isProfileItem),
+            }));
+          } else {
+            soundEngine.playWrong();
+          }
         }
       } catch (e: any) {
         if (e.code === 'SUBTEST_EXPIRED' || e.code === 'QUESTION_EXPIRED') {
@@ -371,6 +403,7 @@ export const ExamArenaPage: React.FC = () => {
         if (mode === 'flashcard' && flashFeedback) {
           handleNextCard();
         } else if (mode !== 'flashcard' && currentIdx < questions.length - 1) {
+          setNavDirection('next');
           setFlashFeedback(null);
           setCurrentIdx((i) => i + 1);
         }
@@ -424,13 +457,13 @@ export const ExamArenaPage: React.FC = () => {
       : Math.round(((currentIdx + 1) / Math.max(1, questions.length)) * 100);
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--surface-page)] pb-28">
-      {/* Dedicated Top Focus HUD */}
+    <div className="min-h-[100dvh] bg-arena-canvas pb-28 overflow-x-clip">
+      {/* Dedicated Elevated Focus HUD */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-        className="sticky top-0 z-30 bar-glass backdrop-blur-md border-b border-[var(--border-subtle)]"
+        className="sticky top-0 z-30 nav-elevated backdrop-blur-md border-b border-[var(--border-subtle)]"
       >
-        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 md:h-15 flex items-center justify-between gap-2">
           <div className="min-w-0 flex items-center gap-2.5">
             <BrandMark className="w-6 h-6" variant="color" />
             <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-ink)] text-[var(--text-on-ink)] text-xs font-mono-num font-bold shrink-0">
@@ -445,7 +478,7 @@ export const ExamArenaPage: React.FC = () => {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {mode !== 'simulasi_penuh' && streak >= 2 && (
-              <div className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-xs)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] text-xs font-mono-num font-bold">
+              <div className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full bg-[var(--game-gold-soft)] border border-[var(--game-gold)] text-[var(--status-warning-text)] text-xs font-mono-num font-extrabold streak-flame-dance">
                 <FlameIcon className="w-3.5 h-3.5" /> {streak}x
               </div>
             )}
@@ -453,11 +486,15 @@ export const ExamArenaPage: React.FC = () => {
             <div
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] font-mono-num font-bold text-sm border ${
                 isUrgent
-                  ? 'bg-[var(--status-danger-soft)] border-[var(--status-danger-border)] text-[var(--status-danger-text)]'
+                  ? 'bg-[var(--status-danger-soft)] border-[var(--status-danger-border)] text-[var(--status-danger-text)] timer-urgent-pulse'
                   : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-primary)]'
               }`}
             >
-              <ClockIcon className="w-4 h-4" />
+              <TimerRing
+                seconds={remainingSec}
+                maxSeconds={mode === 'flashcard' ? 20 : activeSubtest?.duration_sec || 600}
+                urgent={isUrgent}
+              />
               <span>{mode === 'flashcard' ? `${remainingSec}s` : formatDurationClock(remainingSec)}</span>
             </div>
 
@@ -489,9 +526,9 @@ export const ExamArenaPage: React.FC = () => {
               <span
                 key={st.subtest_idx}
                 title={`${st.title} (${Math.round(st.duration_sec / 60)} menit)`}
-                className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[11px] font-mono-num font-semibold shrink-0 ${
+                className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[11px] font-mono-num font-semibold shrink-0 transition-colors duration-150 ${
                   st.status === 'active'
-                    ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]'
+                    ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)] shadow-[var(--shadow-sm)]'
                     : st.status === 'completed' || st.status === 'expired'
                     ? 'bg-[var(--surface-subtle)] text-[var(--text-muted)]'
                     : 'bg-transparent text-[var(--text-muted)] border border-[var(--border-subtle)]'
@@ -503,9 +540,9 @@ export const ExamArenaPage: React.FC = () => {
           </div>
         )}
 
-        <div className="h-[2px] bg-[var(--surface-subtle)] w-full">
+        <div className="h-[3px] bg-[var(--surface-subtle)] w-full overflow-hidden">
           <div
-            className="h-full bg-[var(--accent-primary)] transition-[width] duration-200 ease-[var(--ease-out)]"
+            className="h-full progress-shimmer transition-[width] duration-300 ease-[var(--ease-out)]"
             style={{ width: `${subtestProgressPct}%` }}
           />
         </div>
@@ -513,7 +550,7 @@ export const ExamArenaPage: React.FC = () => {
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-3 space-y-2">
         {transitionMsg && (
-          <div className="rounded-[var(--radius-sm)] bg-[var(--surface-ink)] text-[var(--text-on-ink)] px-4 py-2.5 text-xs sm:text-sm font-semibold flex items-center gap-2 enter-panel">
+          <div className="rounded-[var(--radius-sm)] bg-[var(--surface-ink)] text-[var(--text-on-ink)] px-4 py-2.5 text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-[var(--shadow-md)] subtest-warp-in">
             <ClockIcon className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
             <span>{transitionMsg}</span>
           </div>
@@ -558,7 +595,9 @@ export const ExamArenaPage: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="font-mono-num font-semibold text-[var(--text-secondary)]">{points} pts</span>
+              <span className="px-2.5 py-1 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] font-mono-num font-bold text-[var(--text-primary)] shadow-[var(--shadow-sm)]">
+                <AnimatedNumber value={points} suffix=" pts" />
+              </span>
               <button
                 type="button"
                 onClick={toggleBookmark}
@@ -584,7 +623,7 @@ export const ExamArenaPage: React.FC = () => {
           </div>
 
           {showNavGrid && mode !== 'flashcard' && (
-            <div className="surface-panel p-4 enter-panel">
+            <div className="surface-panel p-4 feedback-unfold">
               <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2.5">
                 Navigasi Subtes Aktif ({questions.filter((q) => q.answered).length}/{questions.length} terjawab)
               </div>
@@ -594,6 +633,7 @@ export const ExamArenaPage: React.FC = () => {
                     key={q.itemId}
                     type="button"
                     onClick={() => {
+                      setNavDirection(idx >= currentIdx ? 'next' : 'prev');
                       setCurrentIdx(idx);
                       setFlashFeedback(null);
                       setShowNavGrid(false);
@@ -613,96 +653,153 @@ export const ExamArenaPage: React.FC = () => {
             </div>
           )}
 
-          <section className="surface-panel p-4 sm:p-6 space-y-5 select-none">
-            {activeQuestion.svgSpec && (
-              <div className="flex justify-center py-1">
-                <FiguralSvg
-                  spec={activeQuestion.svgSpec}
-                  className={activeQuestion.svgSpec.kind === 'motif' ? 'w-36 h-36 sm:w-44 sm:h-44' : 'w-full'}
-                />
-              </div>
-            )}
+          <div className="relative">
+            <BurstConfetti triggerKey={burstKey} />
+            <FloatingScorePop
+              triggerKey={scorePop.key}
+              points={scorePop.points}
+              streak={scorePop.streak}
+              isProfile={scorePop.isProfile}
+            />
 
-            <p className="text-base sm:text-[18px] font-semibold text-[var(--text-primary)] leading-[1.6] whitespace-pre-line">
-              {activeQuestion.stem}
-            </p>
-
-            <div
-              className={
-                activeQuestion.options.some((o) => o.svgSpec)
-                  ? 'grid grid-cols-2 sm:grid-cols-4 gap-3'
-                  : 'grid grid-cols-1 gap-2.5'
-              }
+            <section
+              key={activeQuestion.itemId}
+              className={`surface-panel shadow-[var(--shadow-md)] p-4 sm:p-6 space-y-5 select-none ${
+                mode === 'flashcard'
+                  ? 'flashcard-deal-in'
+                  : navDirection === 'prev'
+                  ? 'question-slide-prev'
+                  : 'question-slide-next'
+              }`}
             >
-              {activeQuestion.options.map((opt) => {
-                const isSelected = activeQuestion.selectedDisplayKey === opt.key;
-                const isRevealedCorrect =
-                  flashFeedback && !flashFeedback.isProfileItem && flashFeedback.correctDisplayKey === opt.key;
-                const isRevealedWrong =
-                  flashFeedback && !flashFeedback.isProfileItem && isSelected && !flashFeedback.isCorrect;
+              {activeQuestion.svgSpec && (
+                <div className="flex justify-center py-1">
+                  <FiguralSvg
+                    spec={activeQuestion.svgSpec}
+                    className={activeQuestion.svgSpec.kind === 'motif' ? 'w-36 h-36 sm:w-44 sm:h-44' : 'w-full'}
+                  />
+                </div>
+              )}
 
-                let cardStyle =
-                  'bg-[var(--surface-card)] border-[var(--border-strong)] hover:bg-[var(--surface-subtle)]';
-                let badgeStyle = 'bg-[var(--surface-subtle)] text-[var(--text-primary)]';
+              <p className="text-base sm:text-[18px] font-semibold text-[var(--text-primary)] leading-[1.6] whitespace-pre-line">
+                {activeQuestion.stem}
+              </p>
 
-                if (isRevealedCorrect) {
-                  cardStyle =
-                    'bg-[var(--status-success-soft)] border-[var(--status-success)] ring-1 ring-[var(--status-success)]';
-                  badgeStyle = 'bg-[var(--status-success)] text-white';
-                } else if (isRevealedWrong) {
-                  cardStyle =
-                    'bg-[var(--status-danger-soft)] border-[var(--status-danger)] ring-1 ring-[var(--status-danger)]';
-                  badgeStyle = 'bg-[var(--status-danger)] text-white';
-                } else if (isSelected) {
-                  cardStyle =
-                    'bg-[var(--accent-soft)] border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]';
-                  badgeStyle = 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]';
-                }
-
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback))}
-                    onClick={() => submitAnswer(opt.key)}
-                    className={`min-h-[52px] rounded-[var(--radius-md)] border p-3.5 sm:px-4 text-left flex items-center gap-3.5 active:scale-[0.985] transition-[transform,background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] disabled:cursor-default ${cardStyle}`}
-                  >
-                    <span
-                      className={`w-9 h-9 rounded-[var(--radius-sm)] flex items-center justify-center shrink-0 transition-colors duration-150 ${badgeStyle}`}
-                    >
-                      <OptionShapeBadge letter={opt.key} className="w-4 h-4" />
-                    </span>
-
-                    {opt.svgSpec ? (
-                      <div className="flex-1 flex flex-col items-center gap-1">
-                        <FiguralSvg spec={opt.svgSpec} className="w-24 h-24 sm:w-28 sm:h-28" />
-                        <span className="text-xs font-mono-num font-bold text-[var(--text-secondary)]">
-                          {opt.key}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="flex-1 text-sm sm:text-[15px] font-medium text-[var(--text-primary)] leading-snug">
-                        <span className="font-mono-num font-bold mr-2 text-[var(--text-secondary)]">
-                          {opt.key}.
-                        </span>
-                        {opt.text}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {flashFeedback && (
               <div
-                className={`rounded-[var(--radius-md)] border p-4 sm:p-5 space-y-3 select-text enter-panel ${
-                  flashFeedback.isProfileItem
-                    ? 'bg-[var(--status-info-soft)] border-[var(--status-info-border)]'
-                    : flashFeedback.isCorrect
-                    ? 'bg-[var(--status-success-soft)] border-[var(--status-success-border)]'
-                    : 'bg-[var(--status-danger-soft)] border-[var(--status-danger-border)]'
-                }`}
+                className={
+                  activeQuestion.options.some((o) => o.svgSpec)
+                    ? 'grid grid-cols-2 sm:grid-cols-4 gap-3'
+                    : 'grid grid-cols-1 gap-2.5'
+                }
               >
+                {activeQuestion.options.map((opt, optIdx) => {
+                  const isSelected = activeQuestion.selectedDisplayKey === opt.key;
+                  const isRevealedCorrect =
+                    flashFeedback && !flashFeedback.isProfileItem && flashFeedback.correctDisplayKey === opt.key;
+                  const isRevealedWrong =
+                    flashFeedback && !flashFeedback.isProfileItem && isSelected && !flashFeedback.isCorrect;
+
+                  const optTintVar =
+                    opt.key === 'A'
+                      ? 'var(--game-opt-a)'
+                      : opt.key === 'B'
+                      ? 'var(--game-opt-b)'
+                      : opt.key === 'C'
+                      ? 'var(--game-opt-c)'
+                      : opt.key === 'D'
+                      ? 'var(--game-opt-d)'
+                      : 'var(--game-opt-e)';
+
+                  let cardStyle =
+                    'bg-[var(--surface-card)] border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] card-lift';
+                  let badgeStyle = 'bg-[var(--surface-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)]';
+                  let motionCls = 'option-cascade-in';
+
+                  if (isRevealedCorrect) {
+                    cardStyle =
+                      'bg-[var(--status-success-soft)] border-[var(--status-success)] ring-1 ring-[var(--status-success)]';
+                    badgeStyle = 'bg-[var(--status-success)] text-white';
+                    motionCls = 'option-correct-pop';
+                  } else if (isRevealedWrong) {
+                    cardStyle =
+                      'bg-[var(--status-danger-soft)] border-[var(--status-danger)] ring-1 ring-[var(--status-danger)]';
+                    badgeStyle = 'bg-[var(--status-danger)] text-white';
+                    motionCls = 'option-wrong-shake';
+                  } else if (isSelected) {
+                    cardStyle =
+                      'bg-[var(--accent-soft)] border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]';
+                    badgeStyle = 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]';
+                    motionCls = 'option-select-snap';
+                  }
+
+                  const hasSvgOpt = Boolean(opt.svgSpec);
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback))}
+                      onClick={() => submitAnswer(opt.key)}
+                      style={{ '--stagger-i': optIdx } as React.CSSProperties}
+                      className={`${
+                        hasSvgOpt
+                          ? 'min-h-[120px] rounded-[var(--radius-md)] border p-3 sm:p-4 flex flex-col-reverse sm:flex-row items-center justify-center gap-2.5 sm:gap-3.5'
+                          : 'min-h-[54px] rounded-[var(--radius-md)] border p-3.5 sm:px-4 text-left flex items-center gap-3.5'
+                      } active:scale-[0.985] transition-[transform,background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] disabled:cursor-default ${cardStyle} ${motionCls}`}
+                    >
+                      {hasSvgOpt ? (
+                        <>
+                          <div className="flex items-center gap-2">
+                            <span
+                              style={{
+                                color: isRevealedCorrect || isRevealedWrong || isSelected ? '#FFFFFF' : optTintVar,
+                                borderColor: isRevealedCorrect || isRevealedWrong || isSelected ? 'transparent' : optTintVar,
+                              }}
+                              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-[var(--radius-xs)] flex items-center justify-center shrink-0 ${badgeStyle}`}
+                            >
+                              <OptionShapeBadge letter={opt.key} className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="text-xs sm:text-sm font-mono-num font-bold text-[var(--text-primary)]">
+                              {opt.key}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-center w-full">
+                            <FiguralSvg spec={opt.svgSpec!} className="w-20 h-20 sm:w-24 sm:h-24" />
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <span
+                            style={{
+                              color: isRevealedCorrect || isRevealedWrong || isSelected ? '#FFFFFF' : optTintVar,
+                              borderColor: isRevealedCorrect || isRevealedWrong || isSelected ? 'transparent' : optTintVar,
+                            }}
+                            className={`w-9 h-9 rounded-[var(--radius-sm)] flex items-center justify-center shrink-0 ${badgeStyle}`}
+                          >
+                            <OptionShapeBadge letter={opt.key} className="w-4 h-4" />
+                          </span>
+                          <div className="flex-1 text-sm sm:text-[15px] font-medium text-[var(--text-primary)] leading-snug">
+                            <span className="font-mono-num font-bold mr-2 text-[var(--text-secondary)]">
+                              {opt.key}.
+                            </span>
+                            {opt.text}
+                          </div>
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {flashFeedback && (
+                <div
+                  className={`rounded-[var(--radius-md)] border p-4 sm:p-5 space-y-3 select-text feedback-unfold ${
+                    flashFeedback.isProfileItem
+                      ? 'bg-[var(--status-info-soft)] border-[var(--status-info-border)]'
+                      : flashFeedback.isCorrect
+                      ? 'bg-[var(--status-success-soft)] border-[var(--status-success-border)]'
+                      : 'bg-[var(--status-danger-soft)] border-[var(--status-danger-border)]'
+                  }`}
+                >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 font-bold text-sm">
                     {flashFeedback.isProfileItem ? (
@@ -770,7 +867,8 @@ export const ExamArenaPage: React.FC = () => {
                 </div>
               </div>
             )}
-          </section>
+            </section>
+          </div>
         </main>
       )}
 
@@ -842,6 +940,7 @@ export const ExamArenaPage: React.FC = () => {
                 type="button"
                 disabled={currentIdx === 0}
                 onClick={() => {
+                  setNavDirection('prev');
                   setFlashFeedback(null);
                   setCurrentIdx((i) => Math.max(0, i - 1));
                 }}
@@ -854,6 +953,7 @@ export const ExamArenaPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
+                    setNavDirection('next');
                     setFlashFeedback(null);
                     setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
                   }}

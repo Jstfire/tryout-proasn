@@ -26,8 +26,8 @@ export const LeaderboardPage: React.FC = () => {
   }, [tab, setId, view]);
 
   const containerCls = user
-    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5'
-    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6';
+    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter'
+    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6 page-stage-enter';
 
   return (
     <div className={containerCls}>
@@ -129,11 +129,12 @@ export const LeaderboardPage: React.FC = () => {
               <Link
                 key={`${e.userId}-${e.attemptId || e.rank}`}
                 to={`/AsesmenProASN/profil/${e.username}`}
+                style={{ '--stagger-i': idx } as React.CSSProperties}
                 className={`${
                   idx === 0
-                    ? 'md:col-span-6 bg-[var(--surface-card)] border-[var(--accent-border)]'
-                    : 'md:col-span-3 surface-subtle'
-                } rounded-[var(--radius-lg)] border p-4 sm:p-5 flex items-center gap-4 interactive-card transition-[border-color,box-shadow] duration-150`}
+                    ? 'md:col-span-6 bg-[var(--surface-card)] border-[var(--game-gold)] border-t-2'
+                    : 'md:col-span-3 bg-[var(--surface-card)] border-[var(--border-subtle)]'
+                } rounded-[var(--radius-lg)] border p-4 sm:p-5 flex items-center gap-4 card-lift stagger-item`}
               >
                 <div className="relative shrink-0">
                   <UserAvatar
@@ -145,7 +146,9 @@ export const LeaderboardPage: React.FC = () => {
                   <span
                     className={`absolute -bottom-1 -right-1 w-6 h-6 rounded-full text-xs font-extrabold font-mono-num flex items-center justify-center border-2 border-[var(--surface-card)] ${
                       idx === 0
-                        ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]'
+                        ? 'bg-[var(--game-gold)] text-white'
+                        : idx === 1
+                        ? 'bg-[var(--border-strong)] text-[var(--text-primary)]'
                         : 'bg-[var(--surface-ink)] text-[var(--text-on-ink)]'
                     }`}
                   >

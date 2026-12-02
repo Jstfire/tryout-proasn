@@ -17,10 +17,10 @@ export const HubPage: React.FC = () => {
   const loc = useLocation();
   usePageSeo(loc.pathname);
   return (
-    <div className="min-h-[100dvh] bg-[var(--surface-page)] text-[var(--text-primary)] flex flex-col">
+    <div className="min-h-[100dvh] bg-arena-canvas text-[var(--text-primary)] flex flex-col overflow-x-clip">
       <header
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-        className="border-b border-[var(--border-subtle)] nav-glass backdrop-blur-md sticky top-0 z-30"
+        className="border-b border-[var(--border-subtle)] nav-elevated backdrop-blur-md sticky top-0 z-30"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4">
           <BrandLockup subtitle="tryout.buseldata.com" markClassName="w-8 h-8" />
@@ -36,7 +36,7 @@ export const HubPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8 page-stage-enter">
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
           <div className="lg:col-span-7 space-y-5">
             <h1 className="font-display text-[var(--text-display)] font-extrabold tracking-[-0.03em] leading-[1.08] text-[var(--text-primary)]">
@@ -74,7 +74,7 @@ export const HubPage: React.FC = () => {
           <div className="lg:col-span-5">
             <Link
               to="/AsesmenProASN"
-              className="group block surface-panel p-5 sm:p-6 interactive-card transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)]"
+              className="group block surface-panel border-t-2 border-t-[var(--accent-primary)] p-5 sm:p-6 card-lift"
             >
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs font-semibold text-[var(--accent-text)]">
@@ -117,8 +117,8 @@ export const HubPage: React.FC = () => {
 
         {/* Compact 5-Section Structure Strip */}
         <section className="surface-panel grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-subtle)] overflow-hidden">
-          {HUB_SECTIONS.map((s) => (
-            <div key={s.name} className="p-4 space-y-1">
+          {HUB_SECTIONS.map((s, idx) => (
+            <div key={s.name} style={{ '--stagger-i': idx } as React.CSSProperties} className="p-4 space-y-1 interactive-row stagger-item">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-[var(--text-primary)]">{s.name}</span>
                 <span className="font-mono-num font-semibold text-[var(--accent-text)] shrink-0">{s.count}</span>

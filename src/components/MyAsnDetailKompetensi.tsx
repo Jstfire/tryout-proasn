@@ -310,7 +310,7 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
               {/* Right 50%: 9 Pastel Metric Cards + Blue Summary Footer */}
               <div className="lg:col-span-6 surface-panel p-4 flex flex-col justify-between gap-3.5">
                 <div className="grid grid-cols-2 gap-2.5">
-                  {normalizedMansoskul.map(({ cfg, scale4 }) => {
+                  {normalizedMansoskul.map(({ cfg, scale4 }, tileIdx) => {
                     const bgVar = `var(--myasn-t-${cfg.palette}-bg)`;
                     const textVar = `var(--myasn-t-${cfg.palette}-text)`;
                     const borderVar = `var(--myasn-t-${cfg.palette}-border)`;
@@ -320,8 +320,9 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                         style={{
                           backgroundColor: bgVar,
                           borderColor: borderVar,
-                        }}
-                        className={`rounded-[var(--radius-sm)] border px-3 py-3 text-center flex flex-col justify-center ${
+                          '--stagger-i': tileIdx,
+                        } as React.CSSProperties}
+                        className={`rounded-[var(--radius-sm)] border px-3 py-3 text-center flex flex-col justify-center card-lift stagger-item ${
                           cfg.fullSpan ? 'col-span-2' : ''
                         }`}
                       >
@@ -455,7 +456,7 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                           className="w-full h-2 rounded-full overflow-hidden"
                         >
                           <div
-                            className="h-full rounded-full"
+                            className="h-full rounded-full bar-grow-x"
                             style={{ width: `${pil.item.count > 0 ? widthPct : 0}%`, backgroundColor: 'var(--myasn-pink)' }}
                           />
                         </div>

@@ -82,7 +82,7 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
       {/* Desktop Flush Sticky Sidebar */}
       <aside
         aria-label="Sidebar navigasi akun"
-        className={`hidden md:flex flex-col justify-between shrink-0 sticky top-0 h-[100dvh] bg-[var(--surface-sidebar)] border-r border-[var(--border-subtle)] transition-[width] duration-200 ease-[var(--ease-out)] ${
+        className={`hidden md:flex flex-col justify-between shrink-0 sticky top-0 h-[100dvh] bg-[var(--surface-sidebar)] border-r border-[var(--border-subtle)] shadow-[2px_0_18px_-6px_rgba(15,23,42,0.08)] transition-[width] duration-200 ease-[var(--ease-out)] ${
           collapsed ? 'w-[70px]' : 'w-[240px]'
         }`}
       >
@@ -232,11 +232,11 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
       </aside>
 
       {/* Main Workspace Column */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-[100dvh] pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
+      <div className="flex-1 min-w-0 flex flex-col min-h-[100dvh] bg-arena-canvas pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
         {/* Mobile Compact Top Header */}
         <header
           style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-          className="md:hidden sticky top-0 z-40 nav-glass backdrop-blur-md border-b border-[var(--border-subtle)] px-4 h-14 flex items-center justify-between gap-2"
+          className="md:hidden sticky top-0 z-40 nav-elevated backdrop-blur-md border-b border-[var(--border-subtle)] px-4 h-14 flex items-center justify-between gap-2"
         >
           <Link to="/AsesmenProASN" aria-label="Beranda ProASN Arena">
             <BrandLockup markClassName="w-7 h-7" />
@@ -267,7 +267,7 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
         </header>
 
         {/* Desktop Compact Context Strip */}
-        <div className="hidden md:flex h-12 px-6 border-b border-[var(--border-subtle)] bg-[var(--surface-page)] items-center justify-between gap-4 shrink-0">
+        <div className="hidden md:flex h-12 px-6 border-b border-[var(--border-subtle)] bg-[var(--surface-card)]/90 backdrop-blur-xs items-center justify-between gap-4 shrink-0">
           <div className="text-xs font-semibold text-[var(--text-secondary)] truncate">{pageTitle}</div>
           <div className="flex items-center gap-3 text-xs font-mono-num text-[var(--text-muted)] shrink-0">
             <span>Target: <strong className="text-[var(--text-primary)]">{user.jenjangTarget}</strong></span>

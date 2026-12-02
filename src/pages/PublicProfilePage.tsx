@@ -46,8 +46,8 @@ export const PublicProfilePage: React.FC = () => {
   const p = data.profile;
   const tripatha = data.tripatha;
   const containerCls = user
-    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5'
-    : 'max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5';
+    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter'
+    : 'max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5 page-stage-enter';
 
   return (
     <div className={containerCls}>

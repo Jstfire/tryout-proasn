@@ -41,7 +41,7 @@ const ProAsnLayout: React.FC = () => {
   }
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[var(--surface-page)] pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
+    <div className="min-h-[100dvh] flex flex-col bg-arena-canvas pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0 overflow-x-clip">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-[var(--radius-sm)] focus:bg-[var(--surface-ink)] focus:text-[var(--text-on-ink)] focus:text-sm focus:font-semibold"

@@ -22,7 +22,7 @@ export const Navbar: React.FC = () => {
     <>
       <header
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-        className="sticky top-0 z-40 nav-glass backdrop-blur-md border-b border-[var(--border-subtle)]"
+        className="sticky top-0 z-40 nav-elevated backdrop-blur-md border-b border-[var(--border-subtle)]"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-3">
           {/* Left: Brand Lockup */}

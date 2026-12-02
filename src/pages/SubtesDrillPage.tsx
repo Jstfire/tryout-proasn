@@ -50,8 +50,8 @@ export const SubtesDrillPage: React.FC = () => {
   }, [subtests]);
 
   const containerCls = user
-    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6'
-    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6';
+    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6 page-stage-enter'
+    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6 page-stage-enter';
 
   return (
     <div className={containerCls}>
@@ -70,8 +70,8 @@ export const SubtesDrillPage: React.FC = () => {
         </div>
       )}
 
-      <section className="surface-panel grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)] overflow-hidden">
-        <div className="p-5 flex flex-col justify-between gap-4">
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div style={{ '--stagger-i': 0 } as React.CSSProperties} className="surface-panel border-t-2 border-t-[var(--accent-primary)] p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
           <div className="space-y-1.5">
             <span className="text-xs font-mono-num font-semibold text-[var(--accent-text)]">
               56 Butir - Pemetaan Minat
@@ -93,9 +93,9 @@ export const SubtesDrillPage: React.FC = () => {
           </button>
         </div>
 
-        <div className="p-5 flex flex-col justify-between gap-4">
+        <div style={{ '--stagger-i': 1 } as React.CSSProperties} className="surface-panel border-t-2 border-t-[var(--myasn-blue)] p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
           <div className="space-y-1.5">
-            <span className="text-xs font-mono-num font-semibold text-[var(--text-muted)]">
+            <span className="text-xs font-mono-num font-semibold text-[var(--myasn-blue-text)]">
               90 Butir - 45 Bakat Alami
             </span>
             <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -115,9 +115,9 @@ export const SubtesDrillPage: React.FC = () => {
           </button>
         </div>
 
-        <div className="p-5 flex flex-col justify-between gap-4">
+        <div style={{ '--stagger-i': 2 } as React.CSSProperties} className="surface-panel border-t-2 border-t-[var(--game-gold)] p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
           <div className="space-y-1.5">
-            <span className="text-xs font-mono-num font-semibold text-[var(--text-muted)]">
+            <span className="text-xs font-mono-num font-semibold text-[var(--status-warning-text)]">
               25 Soal - 5 x 5 Cepat
             </span>
             <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -153,7 +153,7 @@ export const SubtesDrillPage: React.FC = () => {
                 {list.map((st) => (
                   <div
                     key={st.id}
-                    className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 interactive-row transition-colors duration-100"
                   >
                     <div className="space-y-0.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">

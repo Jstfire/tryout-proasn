@@ -72,12 +72,40 @@
 }
 
 /* Tier 3 Component Primitives */
+.bg-arena-canvas {
+  background-color: var(--surface-page);
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
 .nav-glass {
   background-color: var(--surface-nav-blur);
 }
 
+.nav-elevated {
+  background-color: var(--surface-nav-blur);
+  box-shadow: var(--shadow-nav);
+  position: sticky;
+}
+
+.nav-elevated::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: var(--nav-accent-gradient);
+  pointer-events: none;
+}
+
 .bar-glass {
   background-color: var(--surface-card-blur);
+  box-shadow: 0 -4px 18px -4px rgba(15, 23, 42, 0.09);
+}
+
+[data-theme="dark"] .bar-glass {
+  box-shadow: 0 -6px 24px -4px rgba(0, 0, 0, 0.50);
 }
 
 .surface-panel {
@@ -144,7 +172,8 @@
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.975);
+  transform: translateY(1.5px) scale(0.98);
+  box-shadow: none;
 }
 
 .btn:disabled {
@@ -156,19 +185,21 @@
   background-color: var(--accent-primary);
   color: var(--text-on-accent);
   border: 1px solid var(--accent-primary);
-  box-shadow: 0 1px 2px rgba(11, 122, 108, 0.20);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18), 0 2px 6px rgba(11, 122, 108, 0.24);
 }
 
 .btn-ink {
   background-color: var(--surface-ink);
   color: var(--text-on-ink);
   border: 1px solid var(--surface-ink);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.22), 0 2px 6px rgba(15, 23, 42, 0.16);
 }
 
 .btn-secondary {
   background-color: var(--surface-card);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
+  box-shadow: inset 0 -1.5px 0 rgba(15, 23, 42, 0.07), var(--shadow-sm);
 }
 
 .btn-ghost {
@@ -279,17 +310,428 @@
   animation: modalEnter var(--dur-enter) var(--ease-out) both;
 }
 
+/* Interactive Card Lift (capability gated hover + tactile mobile press) */
+.card-lift {
+  transition:
+    transform var(--dur-ui) var(--ease-out),
+    box-shadow var(--dur-ui) var(--ease-out),
+    border-color var(--dur-ui) var(--ease-out);
+}
+
+.card-lift:active {
+  transform: scale(0.988);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-lift:hover {
+    transform: translateY(-2.5px);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-card-hover);
+  }
+}
+
+/* Complex Site-Wide & Exam Arena GPU Choreography */
+@keyframes pageStageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes staggerReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes questionSlideNext {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) translate3d(38px, 0, 0) rotateY(-5deg) scale(0.975);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(-4px, 0, 0) rotateY(0.8deg) scale(1.003);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 0, 0) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes questionSlidePrev {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) translate3d(-38px, 0, 0) rotateY(5deg) scale(0.975);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(4px, 0, 0) rotateY(-0.8deg) scale(1.003);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 0, 0) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes flashcardDealIn {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) translate3d(0, 22px, 0) rotateX(9deg) scale(0.94);
+  }
+  60% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, -3px, 0) rotateX(-1.2deg) scale(1.008);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, 0, 0) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes optionCascadeIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(18px, 6px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes optionCorrectPop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.028);
+    box-shadow: 0 0 0 4px var(--status-success-soft), var(--shadow-md);
+  }
+  70% {
+    transform: scale(0.992);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes optionWrongShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-7px, 0, 0);
+  }
+  40% {
+    transform: translate3d(6px, 0, 0);
+  }
+  60% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  80% {
+    transform: translate3d(3px, 0, 0);
+  }
+}
+
+@keyframes optionSelectSnap {
+  0% {
+    transform: scale(0.975);
+  }
+  50% {
+    transform: scale(1.018);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes feedbackUnfold {
+  0% {
+    opacity: 0;
+    transform: perspective(700px) translate3d(0, -8px, 0) rotateX(-7deg) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(700px) translate3d(0, 0, 0) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes floatScoreUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.84);
+  }
+  22% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.08);
+  }
+  75% {
+    opacity: 1;
+    transform: translate3d(0, -26px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -38px, 0) scale(0.94);
+  }
+}
+
+@keyframes confettiParticleBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.5);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(calc(var(--dx, 0px) * 0.72), calc(var(--dy, 0px) * 0.72), 0) rotate(calc(var(--rot, 120deg) * 0.6)) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dx, 0px), calc(var(--dy, 0px) + 18px), 0) rotate(var(--rot, 180deg)) scale(0.45);
+  }
+}
+
+@keyframes timerUrgentPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(220, 38, 38, 0);
+    transform: scale(1.03);
+  }
+}
+
+@keyframes streakFlameDance {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  33% {
+    transform: translateY(-1.5px) rotate(-5deg) scale(1.08);
+  }
+  66% {
+    transform: translateY(-0.5px) rotate(4deg) scale(1.03);
+  }
+}
+
+@keyframes subtestWarpIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(0.95);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes progressShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes radarBloom {
+  0% {
+    opacity: 0.15;
+    transform: scale(0.42);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes barGrowX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes gaugeArcDraw {
+  from {
+    opacity: 0.25;
+    transform: rotate(-110deg) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-90deg) scale(1);
+  }
+}
+
+@keyframes nineBoxPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px var(--accent-primary);
+  }
+  50% {
+    box-shadow: 0 0 0 5px var(--accent-soft), 0 0 0 2px var(--accent-primary);
+  }
+}
+
+@keyframes themeIconSpin {
+  from {
+    transform: rotate(-90deg) scale(0.75);
+  }
+  to {
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+.page-stage-enter {
+  animation: pageStageEnter 320ms var(--ease-out) both;
+}
+
+.stagger-item {
+  animation: staggerReveal 340ms var(--ease-out) both;
+  animation-delay: calc(var(--stagger-i, 0) * 45ms);
+}
+
+.question-slide-next {
+  animation: questionSlideNext 380ms var(--ease-spring) both;
+}
+
+.question-slide-prev {
+  animation: questionSlidePrev 380ms var(--ease-spring) both;
+}
+
+.flashcard-deal-in {
+  animation: flashcardDealIn 400ms var(--ease-spring) both;
+}
+
+.option-cascade-in {
+  animation: optionCascadeIn 300ms var(--ease-out) both;
+  animation-delay: calc(var(--stagger-i, 0) * 42ms);
+}
+
+.option-correct-pop {
+  animation: optionCorrectPop 420ms var(--ease-spring) both;
+}
+
+.option-wrong-shake {
+  animation: optionWrongShake 380ms var(--ease-out) both;
+}
+
+.option-select-snap {
+  animation: optionSelectSnap 240ms var(--ease-spring) both;
+}
+
+.feedback-unfold {
+  transform-origin: top center;
+  animation: feedbackUnfold 320ms var(--ease-out) both;
+}
+
+.float-score-up {
+  animation: floatScoreUp 920ms var(--ease-out) both;
+}
+
+.confetti-particle {
+  animation: confettiParticleBurst 820ms var(--ease-out) both;
+}
+
+.timer-urgent-pulse {
+  animation: timerUrgentPulse 900ms ease-in-out infinite;
+}
+
+.streak-flame-dance {
+  animation: streakFlameDance 1100ms ease-in-out infinite;
+}
+
+.subtest-warp-in {
+  animation: subtestWarpIn 420ms var(--ease-spring) both;
+}
+
+.progress-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--accent-primary) 0%,
+    #2DD4BF 50%,
+    var(--accent-primary) 100%
+  );
+  background-size: 200% 100%;
+  animation: progressShimmer 2.4s linear infinite;
+}
+
+.radar-bloom {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: radarBloom 520ms var(--ease-spring) both;
+}
+
+.bar-grow-x {
+  transform-origin: left center;
+  animation: barGrowX 560ms var(--ease-out) both;
+}
+
+.gauge-arc-draw {
+  transform-origin: center;
+  animation: gaugeArcDraw 620ms var(--ease-out) both;
+}
+
+.nine-box-pulse {
+  animation: nineBoxPulse 2.2s ease-in-out infinite;
+}
+
+.theme-icon-spin {
+  animation: themeIconSpin 260ms var(--ease-spring) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
   .btn:active:not(:disabled),
-  .segmented-tab:active {
+  .segmented-tab:active,
+  .card-lift:active {
     transform: none;
   }
   .enter-panel,
-  .modal-dialog {
-    animation-duration: 150ms;
-    transform: none;
+  .modal-dialog,
+  .page-stage-enter,
+  .stagger-item,
+  .question-slide-next,
+  .question-slide-prev,
+  .flashcard-deal-in,
+  .option-cascade-in,
+  .option-correct-pop,
+  .option-wrong-shake,
+  .option-select-snap,
+  .feedback-unfold,
+  .float-score-up,
+  .confetti-particle,
+  .timer-urgent-pulse,
+  .streak-flame-dance,
+  .subtest-warp-in,
+  .progress-shimmer,
+  .radar-bloom,
+  .bar-grow-x,
+  .gauge-arc-draw,
+  .nine-box-pulse,
+  .theme-icon-spin {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
   }
 }

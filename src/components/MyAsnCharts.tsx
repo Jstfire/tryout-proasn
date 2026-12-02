@@ -1,5 +1,6 @@
 import React from 'react';
 import type { LiterasiDigitalItem, MansoskulDetailItem, RiasecProfile, TalentDnaProfile } from '../lib/types';
+import { AnimatedNumber } from './MotionEffects';
 
 export const JpmGauge: React.FC<{ percent: number | null; category: string | null }> = ({ percent, category }) => {
   const val = Math.min(100, Math.max(0, percent ?? 0));
@@ -11,7 +12,7 @@ export const JpmGauge: React.FC<{ percent: number | null; category: string | nul
   return (
     <div className="flex items-center gap-5">
       <div className="relative w-28 h-28 shrink-0">
-        <svg viewBox="0 0 112 112" className="w-full h-full -rotate-90">
+        <svg viewBox="0 0 112 112" className="w-full h-full gauge-arc-draw">
           <circle cx="56" cy="56" r={r} fill="none" stroke="var(--surface-subtle)" strokeWidth="10" />
           <circle
             cx="56"
@@ -23,11 +24,12 @@ export const JpmGauge: React.FC<{ percent: number | null; category: string | nul
             strokeLinecap="round"
             strokeDasharray={circ}
             strokeDashoffset={offset}
+            style={{ transition: 'stroke-dashoffset 600ms var(--ease-out)' }}
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-xl font-extrabold font-mono-num text-[var(--text-primary)]">
-            {percent !== null ? `${val}%` : '-'}
+            {percent !== null ? <AnimatedNumber value={Math.round(val)} suffix="%" durationMs={650} /> : '-'}
           </span>
           <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">JPM</span>
         </div>
@@ -84,7 +86,7 @@ export const NineBoxTalentMatrix: React.FC<{ activeBox: number | null }> = ({ ac
               key={boxNum}
               className={`rounded-[var(--radius-sm)] border p-2.5 text-center transition-colors duration-150 ${
                 isActive
-                  ? 'bg-[var(--surface-ink)] border-[var(--surface-ink)] text-[var(--text-on-ink)] ring-2 ring-[var(--accent-primary)]'
+                  ? 'bg-[var(--surface-ink)] border-[var(--surface-ink)] text-[var(--text-on-ink)] nine-box-pulse'
                   : isTopTier
                   ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--text-primary)]'
                   : 'bg-[var(--surface-page)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
@@ -141,7 +143,7 @@ export const RiasecHexagonChart: React.FC<{ riasec: RiasecProfile }> = ({ riasec
           const p = pointAt(i, 1);
           return <line key={i} x1={cx} y1={cy} x2={p.x} y2={p.y} stroke="var(--border-subtle)" strokeWidth="1" />;
         })}
-        <polygon points={polygonPts} fill="var(--chart-fill)" stroke="var(--accent-primary)" strokeWidth="2.5" />
+        <polygon points={polygonPts} fill="var(--chart-fill)" stroke="var(--accent-primary)" strokeWidth="2.5" className="radar-bloom" />
         {order.map((code, i) => {
           const dim = byCode.get(code);
           const pt = pointAt(i, Math.max(12, dim?.pct ?? 0) / 100);
@@ -239,7 +241,7 @@ export const MansoskulRadarChart: React.FC<{ items: MansoskulDetailItem[] }> = (
         })}
 
         {hasAnyValue && (
-          <>
+          <g className="radar-bloom">
             <polygon points={polygonPts} fill="var(--myasn-pink-fill)" stroke="var(--myasn-pink)" strokeWidth="2" />
             {pointsWithVal.map((p) => (
               <circle
@@ -256,7 +258,7 @@ export const MansoskulRadarChart: React.FC<{ items: MansoskulDetailItem[] }> = (
                 </title>
               </circle>
             ))}
-          </>
+          </g>
         )}
 
         {MANSOSKUL_RADAR_ORDER.map((cfg, i) => {
@@ -349,13 +351,13 @@ export const TeknologiInfrastrukturRadarChart: React.FC<{ values?: [number, numb
       })}
 
       {hasNonZero ? (
-        <>
+        <g className="radar-bloom">
           <polygon points={polygonPts} fill="var(--myasn-blue-fill)" stroke="var(--myasn-blue)" strokeWidth="2" />
           {axes.map((ax, i) => {
             const p = pt(i, Math.min(5, Math.max(0, ax.val)) / 5);
             return <circle key={ax.key} cx={p.x} cy={p.y} r="3.8" fill="var(--myasn-blue)" stroke="var(--surface-card)" strokeWidth="1.2" />;
           })}
-        </>
+        </g>
       ) : (
         <circle cx={cx} cy={cy} r="4.5" fill="var(--myasn-blue)">
           <title>Teknologi & Infrastruktur: 0 / 5</title>
@@ -446,7 +448,7 @@ export const KompetensiDigitalRadarChart: React.FC<{ items: LiterasiDigitalItem[
       })}
 
       {hasNonZero && (
-        <>
+        <g className="radar-bloom">
           <polygon points={polygonPts} fill="var(--myasn-pink-fill)" stroke="var(--myasn-pink)" strokeWidth="2" />
           {axes.map((ax, i) => {
             const p = pt(i, Math.min(5, Math.max(0.2, ax.val)) / 5);
@@ -458,7 +460,7 @@ export const KompetensiDigitalRadarChart: React.FC<{ items: LiterasiDigitalItem[
               </circle>
             );
           })}
-        </>
+        </g>
       )}
 
       <text x={cx} y={cy - maxR - 14} textAnchor="middle" fill="var(--text-secondary)" className="text-[10.5px] font-medium">
@@ -499,7 +501,7 @@ export const TalentDnaClusterBars: React.FC<{ talentDna: TalentDnaProfile }> = (
             <span className="font-mono-num">{c.val}%</span>
           </div>
           <div className="w-full h-2.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-            <div className="h-full rounded-full" style={{ width: `${Math.min(100, c.val)}%`, backgroundColor: c.color }} />
+            <div className="h-full rounded-full bar-grow-x" style={{ width: `${Math.min(100, c.val)}%`, backgroundColor: c.color }} />
           </div>
         </div>
       ))}

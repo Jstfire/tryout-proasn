@@ -11,6 +11,7 @@ import {
 } from '../components/MyAsnCharts';
 import { MyAsnDetailKompetensi } from '../components/MyAsnDetailKompetensi';
 import { FiguralSvg } from '../components/FiguralSvg';
+import { AnimatedNumber, BurstConfetti } from '../components/MotionEffects';
 import { CheckCircleIcon, ShieldCheckIcon, XCircleIcon } from '../components/Icons';
 
 const NINE_BOX_TITLES: Record<number, { title: string; rec: string }> = {
@@ -71,12 +72,13 @@ export const ResultReportPage: React.FC = () => {
   const boxInfo = att.nineBoxPos ? NINE_BOX_TITLES[att.nineBoxPos] : null;
 
   const containerCls = user
-    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5'
-    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6';
+    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter'
+    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6 page-stage-enter';
 
   return (
     <div className={containerCls}>
-      <header className="surface-panel p-5 sm:p-6 space-y-4">
+      <header className="relative surface-panel border-t-2 border-t-[var(--accent-primary)] p-5 sm:p-6 space-y-4">
+        <BurstConfetti triggerKey={att.scoreOverall !== null && att.scoreOverall >= 70 ? 1 : 0} variant="victory" />
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
@@ -111,7 +113,7 @@ export const ResultReportPage: React.FC = () => {
                 Skor ProASN
               </div>
               <div className="text-3xl font-extrabold font-mono-num text-[var(--accent-text)] mt-0.5">
-                {att.scoreOverall !== null ? `${att.scoreOverall}%` : 'Profil'}
+                {att.scoreOverall !== null ? <AnimatedNumber value={Math.round(att.scoreOverall)} suffix="%" durationMs={650} /> : 'Profil'}
               </div>
             </div>
           </div>

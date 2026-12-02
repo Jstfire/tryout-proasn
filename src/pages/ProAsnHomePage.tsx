@@ -63,8 +63,8 @@ export const ProAsnHomePage: React.FC = () => {
   };
 
   const containerCls = user
-    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6'
-    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-7';
+    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6 page-stage-enter'
+    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-7 page-stage-enter';
 
   return (
     <div className={containerCls}>
@@ -158,11 +158,15 @@ export const ProAsnHomePage: React.FC = () => {
             </div>
 
             <div className="h-3 w-full rounded-[var(--radius-xs)] overflow-hidden flex gap-0.5 bg-[var(--surface-subtle)]" aria-hidden="true">
-              {BLUEPRINT_SEGMENTS.map((seg) => (
+              {BLUEPRINT_SEGMENTS.map((seg, segIdx) => (
                 <div
                   key={seg.label}
-                  style={{ width: `${seg.pct}%`, backgroundColor: seg.varColor }}
-                  className="h-full"
+                  style={{
+                    width: `${seg.pct}%`,
+                    backgroundColor: seg.varColor,
+                    animationDelay: `${segIdx * 70}ms`,
+                  }}
+                  className="h-full bar-grow-x"
                   title={`${seg.label}: ${seg.count} soal`}
                 />
               ))}
@@ -212,7 +216,7 @@ export const ProAsnHomePage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 surface-panel p-5 flex flex-col justify-between gap-4">
+          <div className="lg:col-span-7 surface-panel border-t-2 border-t-[var(--accent-primary)] p-5 flex flex-col justify-between gap-4 card-lift">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs font-semibold text-[var(--accent-text)]">Simulasi Utama</span>
@@ -236,10 +240,10 @@ export const ProAsnHomePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="lg:col-span-5 surface-subtle p-5 flex flex-col justify-between gap-4">
+          <div className="lg:col-span-5 surface-panel border-t-2 border-t-[var(--game-gold)] p-5 flex flex-col justify-between gap-4 card-lift">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">Tempo 20 Detik</span>
+                <span className="text-xs font-semibold text-[var(--status-warning-text)]">Tempo 20 Detik</span>
                 <span className="text-xs font-mono-num text-[var(--text-muted)]">3 jam / 531 soal</span>
               </div>
               <h3 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
@@ -432,8 +436,8 @@ export const ProAsnHomePage: React.FC = () => {
               q: 'Bagaimana format rapor profil ala MyASN yang ditampilkan setelah selesai?',
               a: 'Rapor mencakup Detail Kompetensi (Mansoskul skala 1-4 beserta Nilai Kuantitatif dan Riwayat SIMTA 4 desimal, Literasi Digital skala 1-5), JPM, 9-Box Talenta, Psikogram Potensi, Tripatha RIASEC, serta Talent DNA.',
             },
-          ].map((faq) => (
-            <div key={faq.q} className="surface-panel p-4 space-y-1.5">
+          ].map((faq, faqIdx) => (
+            <div key={faq.q} style={{ '--stagger-i': faqIdx } as React.CSSProperties} className="surface-panel p-4 space-y-1.5 card-lift stagger-item">
               <h3 className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">{faq.q}</h3>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{faq.a}</p>
             </div>

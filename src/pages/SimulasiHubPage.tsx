@@ -48,8 +48,8 @@ export const SimulasiHubPage: React.FC = () => {
   };
 
   const containerCls = user
-    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6'
-    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6';
+    ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6 page-stage-enter'
+    : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6 page-stage-enter';
 
   return (
     <div className={containerCls}>
@@ -90,15 +90,16 @@ export const SimulasiHubPage: React.FC = () => {
           </div>
         ) : (
           <div className="surface-panel divide-y divide-[var(--border-subtle)] overflow-hidden">
-            {sets.map((s) => {
+            {sets.map((s, idx) => {
               const st = userStats[s.id];
               return (
                 <div
                   key={s.id}
-                  className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  style={{ '--stagger-i': idx } as React.CSSProperties}
+                  className="group p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 interactive-row stagger-item transition-colors duration-150"
                 >
                   <div className="flex items-start gap-3.5 min-w-0">
-                    <div className="w-11 h-11 rounded-[var(--radius-sm)] bg-[var(--surface-ink)] text-[var(--text-on-ink)] flex items-center justify-center font-display font-bold text-base shrink-0">
+                    <div className="w-11 h-11 rounded-[var(--radius-sm)] bg-[var(--surface-ink)] text-[var(--text-on-ink)] flex items-center justify-center font-display font-bold text-base shrink-0 shadow-[var(--shadow-sm)] transition-transform duration-150 group-hover:scale-105">
                       {s.code}
                     </div>
                     <div className="min-w-0 space-y-1">
