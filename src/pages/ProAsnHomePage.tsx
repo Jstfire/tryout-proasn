@@ -349,7 +349,7 @@ export const ProAsnHomePage: React.FC = () => {
               <div className="p-6 text-center space-y-1.5">
                 <div className="text-sm font-semibold text-[var(--text-primary)]">Belum ada skor peringkat tercatat</div>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Selesaikan Simulasi Penuh atau Flash Card dengan akun login untuk masuk peringkat pertama.
+                  Selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah dengan akun login untuk masuk peringkat pertama.
                 </p>
               </div>
             ) : (

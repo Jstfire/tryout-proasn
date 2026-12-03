@@ -13,6 +13,25 @@ import {
 import { MyAsnDetailKompetensi } from '../components/MyAsnDetailKompetensi';
 import { UploadIcon, UserIcon } from '../components/Icons';
 
+type ProfileTab = 'akumulasi' | 'simulasi' | 'flashcard' | 'blitz' | 'drill' | 'review';
+
+const PROFILE_TABS: Array<{ id: ProfileTab; label: string }> = [
+  { id: 'akumulasi', label: 'Akumulasi Total' },
+  { id: 'simulasi', label: 'Simulasi Penuh' },
+  { id: 'flashcard', label: 'Flash Card' },
+  { id: 'blitz', label: 'Blitz Sprint' },
+  { id: 'drill', label: 'Drill Subtes' },
+  { id: 'review', label: 'Review Salah' },
+];
+
+const MODE_LABELS: Record<string, string> = {
+  simulasi_penuh: 'Simulasi Penuh',
+  flashcard: 'Flash Card',
+  blitz_sprint: 'Blitz Sprint',
+  subtes_drill: 'Drill Subtes',
+  review_salah: 'Review Salah',
+};
+
 const POTENSI_LABELS: Record<string, string> = {
   figural_matriks: 'Matriks Figural 3x3',
   numerik: 'Numerik & Pola Angka',
@@ -33,7 +52,7 @@ const JENJANG_OPTIONS = [
 
 export const MyProfilePage: React.FC = () => {
   const { user, setUserDirect, loading: authLoading } = useAuth();
-  const [tab, setTab] = useState<'akumulasi' | 'simulasi' | 'flashcard'>('akumulasi');
+  const [tab, setTab] = useState<ProfileTab>('akumulasi');
   const [attemptId, setAttemptId] = useState<string>('');
   const [profileData, setProfileData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -48,6 +67,11 @@ export const MyProfilePage: React.FC = () => {
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState('');
 
+  const handleTabChange = (nextTab: ProfileTab) => {
+    setTab(nextTab);
+    setAttemptId('');
+  };
+
   const loadProfile = useCallback(async () => {
     if (!user) {
       setLoading(false);
@@ -56,7 +80,7 @@ export const MyProfilePage: React.FC = () => {
     setLoading(true);
     try {
       const qs = new URLSearchParams({ tab });
-      if (tab === 'simulasi' && attemptId) qs.set('attemptId', attemptId);
+      if (tab !== 'akumulasi' && attemptId) qs.set('attemptId', attemptId);
       const res = await apiFetch<any>(`/api/profile/me?${qs.toString()}`);
       setProfileData(res);
       if (tab === 'simulasi' && !attemptId && res.selectedAttemptId) {
@@ -194,24 +218,122 @@ export const MyProfilePage: React.FC = () => {
 
   const report = profileData?.report;
   const summary = profileData?.summary;
+  const byMode = summary?.byMode;
+  const subtestTitles: Record<string, string> = profileData?.subtestTitles || {};
   const simAttempts: any[] = profileData?.simulasiAttempts || [];
-  const activeSimId = attemptId || simAttempts[0]?.id || '';
-  const selectedSimAttempt = simAttempts.find((a) => a.id === activeSimId) || null;
+  const modeAttempts: any[] = profileData?.modeAttempts || [];
+  const recentAttempts: any[] = profileData?.recentAttempts || [];
+
+  const activeSimId = tab === 'simulasi' ? attemptId || simAttempts[0]?.id || '' : attemptId;
+  const selectedAttempt =
+    tab === 'simulasi'
+      ? simAttempts.find((a) => a.id === activeSimId) || null
+      : tab !== 'akumulasi' && attemptId
+      ? modeAttempts.find((a) => a.id === attemptId) || null
+      : null;
+
+  const formatAttemptLabel = (a: any, idx: number): string => {
+    if (a.mode === 'simulasi_penuh') {
+      return `Attempt #${idx + 1} - ${(a.set_id || '').toUpperCase()}`;
+    }
+    if (a.mode === 'subtes_drill' && a.subtest_filter) {
+      return `Sesi #${idx + 1} - ${subtestTitles[a.subtest_filter] || a.subtest_filter}`;
+    }
+    return `Sesi #${idx + 1} - ${MODE_LABELS[a.mode] || a.mode}`;
+  };
+
+  const formatAttemptScope = (a: any): string => {
+    if (a.set_id) return String(a.set_id).toUpperCase();
+    if (a.subtest_filter) return subtestTitles[a.subtest_filter] || a.subtest_filter;
+    return '-';
+  };
+
   const activityTitle =
-    tab === 'simulasi' && selectedSimAttempt
-      ? `Profiling Talenta ProASN ${(selectedSimAttempt.set_id || '').toUpperCase()}`
+    tab === 'simulasi' && selectedAttempt
+      ? `Profiling Talenta ProASN ${(selectedAttempt.set_id || '').toUpperCase()}`
       : tab === 'flashcard'
       ? 'Akumulasi Flash Card ProASN 2026'
+      : tab === 'blitz'
+      ? 'Akumulasi Blitz Sprint ProASN 2026'
+      : tab === 'drill'
+      ? 'Akumulasi Drill Subtes ProASN 2026'
+      : tab === 'review'
+      ? 'Akumulasi Review Soal Salah ProASN 2026'
       : 'Akumulasi Profiling Talenta ProASN 2026';
-  const activityYear =
-    tab === 'simulasi' && selectedSimAttempt?.finished_at
-      ? String(new Date(selectedSimAttempt.finished_at).getFullYear())
-      : '2026';
-  const attemptOptions = simAttempts.map((a, idx) => ({
-    value: a.id,
-    label: `Attempt #${idx + 1} - ${(a.set_id || '').toUpperCase()}`,
-    meta: `${a.score_overall ?? '-'}% (${new Date(a.finished_at).toLocaleDateString('id-ID')})`,
-  }));
+
+  const activityYear = selectedAttempt?.finished_at
+    ? String(new Date(selectedAttempt.finished_at).getFullYear())
+    : '2026';
+
+  const attemptOptions =
+    tab === 'simulasi'
+      ? simAttempts.map((a, idx) => ({
+          value: a.id,
+          label: formatAttemptLabel(a, idx),
+          meta: `${a.score_overall ?? '-'}% (${a.finished_at ? new Date(a.finished_at).toLocaleDateString('id-ID') : '-'})`,
+        }))
+      : [
+          { value: '', label: 'Semua Sesi (Akumulasi Mode)', meta: `${modeAttempts.length} sesi` },
+          ...modeAttempts.map((a, idx) => ({
+            value: a.id,
+            label: formatAttemptLabel(a, idx),
+            meta: `${a.score_overall !== null && a.score_overall !== undefined ? `${a.score_overall}%` : `${a.answered_count} butir`} (${
+              a.finished_at ? new Date(a.finished_at).toLocaleDateString('id-ID') : '-'
+            })`,
+          })),
+        ];
+
+  const simStat = byMode?.simulasi_penuh;
+  const fcStat = byMode?.flashcard;
+  const blitzStat = byMode?.blitz_sprint;
+  const drillStat = byMode?.subtes_drill;
+  const reviewStat = byMode?.review_salah;
+
+  const summaryCards: Array<{
+    tabId: ProfileTab;
+    title: string;
+    value: string;
+    subtext: string;
+    accent?: boolean;
+  }> = [
+    {
+      tabId: 'akumulasi',
+      title: 'Total Sesi',
+      value: String(summary?.totalSessions ?? 0),
+      subtext: `${summary?.totalAnswered ?? 0} soal dijawab`,
+    },
+    {
+      tabId: 'simulasi',
+      title: 'Simulasi Penuh',
+      value: `${simStat?.sessions ?? summary?.simulasiCount ?? 0}x`,
+      subtext: simStat?.bestScore !== null && simStat?.bestScore !== undefined ? `Terbaik ${simStat.bestScore}%` : 'Paket 16 subtes',
+      accent: true,
+    },
+    {
+      tabId: 'flashcard',
+      title: 'Flash Card',
+      value: `${fcStat?.sessions ?? summary?.flashcard?.sessions ?? 0}x`,
+      subtext: `${fcStat?.totalAnswered ?? summary?.flashcard?.totalCards ?? 0} kartu`,
+    },
+    {
+      tabId: 'blitz',
+      title: 'Blitz Sprint',
+      value: `${blitzStat?.sessions ?? 0}x`,
+      subtext: blitzStat?.bestScore !== null && blitzStat?.bestScore !== undefined ? `Terbaik ${blitzStat.bestScore}%` : `${blitzStat?.totalAnswered ?? 0} soal`,
+    },
+    {
+      tabId: 'drill',
+      title: 'Drill Subtes',
+      value: `${drillStat?.sessions ?? 0}x`,
+      subtext: `${drillStat?.totalAnswered ?? 0} butir latihan`,
+    },
+    {
+      tabId: 'review',
+      title: 'Review Salah',
+      value: `${reviewStat?.sessions ?? 0}x`,
+      subtext: `${reviewStat?.totalAnswered ?? 0} soal diulang`,
+    },
+  ];
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter">
@@ -258,67 +380,69 @@ export const MyProfilePage: React.FC = () => {
         )}
       </section>
 
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div role="tablist" aria-label="Kategori rapor MyASN" className="segmented-track w-fit">
-          {[
-            { id: 'akumulasi', label: 'Akumulasi Total' },
-            { id: 'simulasi', label: 'Hasil Simulasi Penuh' },
-            { id: 'flashcard', label: 'Akumulasi Flash Card' },
-          ].map((t) => (
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Kategori rapor MyASN"
+          className="segmented-track w-fit max-w-full flex-nowrap overflow-x-auto"
+        >
+          {PROFILE_TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               role="tab"
               aria-selected={tab === t.id}
-              onClick={() => setTab(t.id as any)}
-              className="segmented-tab"
+              onClick={() => handleTabChange(t.id)}
+              className="segmented-tab whitespace-nowrap shrink-0"
             >
               {t.label}
             </button>
           ))}
         </div>
 
-        {tab === 'simulasi' && simAttempts.length > 0 && (
-          <div className="w-full sm:w-80">
+        {((tab === 'simulasi' && simAttempts.length > 0) ||
+          (tab !== 'akumulasi' && tab !== 'simulasi' && modeAttempts.length > 0)) && (
+          <div className="w-full sm:w-80 shrink-0">
             <Listbox
-              id="simulasi-attempt-picker"
-              value={attemptId || simAttempts[0]?.id || ''}
+              id="profile-attempt-picker"
+              value={tab === 'simulasi' ? attemptId || simAttempts[0]?.id || '' : attemptId}
               options={attemptOptions}
               onChange={(val) => setAttemptId(val)}
-              placeholder="Pilih sesi simulasi"
+              placeholder="Pilih sesi latihan"
             />
           </div>
         )}
       </div>
 
       {summary && (
-        <section className="grid grid-cols-2 md:grid-cols-4 gap-px bg-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-[var(--radius-lg)] shadow-[var(--shadow-sm)] overflow-hidden">
-          <div className="bg-[var(--surface-card)] p-4">
-            <div className="text-xs text-[var(--text-muted)]">Total Sesi Selesai</div>
-            <div className="text-xl sm:text-2xl font-extrabold font-mono-num text-[var(--text-primary)] mt-0.5">
-              {summary.totalSessions}
-            </div>
-          </div>
-          <div className="bg-[var(--surface-card)] p-4">
-            <div className="text-xs text-[var(--text-muted)]">Simulasi Penuh</div>
-            <div className="text-xl sm:text-2xl font-extrabold font-mono-num text-[var(--accent-text)] mt-0.5">
-              {summary.simulasiCount}x
-            </div>
-          </div>
-          <div className="bg-[var(--surface-card)] p-4">
-            <div className="text-xs text-[var(--text-muted)]">Kartu Flash Card</div>
-            <div className="text-xl sm:text-2xl font-extrabold font-mono-num text-[var(--text-primary)] mt-0.5">
-              {summary.flashcard?.totalCards ?? 0}
-            </div>
-          </div>
-          <div className="bg-[var(--surface-card)] p-4">
-            <div className="text-xs text-[var(--text-muted)]">Akurasi Flash Card</div>
-            <div className="text-xl sm:text-2xl font-extrabold font-mono-num text-[var(--text-primary)] mt-0.5">
-              {summary.flashcard?.totalCards > 0
-                ? `${Math.round((summary.flashcard.totalCorrect / summary.flashcard.totalCards) * 100)}%`
-                : '-'}
-            </div>
-          </div>
+        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-[var(--radius-lg)] shadow-[var(--shadow-sm)] overflow-hidden">
+          {summaryCards.map((card) => {
+            const isActive = tab === card.tabId;
+            return (
+              <button
+                key={card.tabId}
+                type="button"
+                onClick={() => handleTabChange(card.tabId)}
+                className={`p-3.5 sm:p-4 text-left transition-colors duration-150 ${
+                  isActive
+                    ? 'bg-[var(--accent-soft)]'
+                    : 'bg-[var(--surface-card)] hover:bg-[var(--surface-subtle)]'
+                }`}
+              >
+                <div className="text-[11px] font-semibold text-[var(--text-muted)]">{card.title}</div>
+                <div
+                  className={`text-lg sm:text-xl font-extrabold font-mono-num mt-0.5 ${
+                    isActive || card.accent ? 'text-[var(--accent-text)]' : 'text-[var(--text-primary)]'
+                  }`}
+                >
+                  {card.value}
+                </div>
+                <div className="text-[11px] font-mono-num text-[var(--text-secondary)] mt-0.5 truncate">
+                  {card.subtext}
+                </div>
+              </button>
+            );
+          })}
         </section>
       )}
 
@@ -332,34 +456,37 @@ export const MyProfilePage: React.FC = () => {
             Belum Ada Data Asesmen untuk Kategori Ini
           </div>
           <p className="text-sm text-[var(--text-secondary)]">
-            Selesaikan Simulasi Penuh, Flash Card, atau Drill Subtes untuk mengisi laporan MyASN Anda.
+            Selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah untuk mengisi laporan MyASN Anda.
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-1">
             <Link to="/AsesmenProASN/simulasi" className="btn btn-primary btn-sm">
               Mulai Simulasi Penuh
             </Link>
             <Link to="/AsesmenProASN/subtes" className="btn btn-secondary btn-sm">
-              Isi RIASEC / Talent DNA
+              Buka Drill & Blitz
             </Link>
           </div>
         </div>
       ) : (
         <div className="space-y-5 enter-panel">
-          {tab === 'simulasi' && selectedSimAttempt && (
-            <div className="surface-panel border-l-4 border-l-[var(--myasn-blue)] px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+          {selectedAttempt && (
+            <div className="surface-panel px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                  Layanan ASN - Kompetensi ASN
+                  Layanan ASN - {MODE_LABELS[selectedAttempt.mode] || selectedAttempt.mode}
                 </div>
                 <div className="text-sm font-bold text-[var(--text-primary)] mt-0.5">
-                  {activityTitle}
+                  {tab === 'simulasi' ? activityTitle : `${MODE_LABELS[selectedAttempt.mode] || selectedAttempt.mode} - ${formatAttemptScope(selectedAttempt)}`}
                 </div>
                 <div className="text-xs font-mono-num text-[var(--text-muted)]">
-                  {activityYear} - Selesai {new Date(selectedSimAttempt.finished_at).toLocaleString('id-ID')}
+                  {activityYear} - Selesai{' '}
+                  {selectedAttempt.finished_at
+                    ? new Date(selectedAttempt.finished_at).toLocaleString('id-ID')
+                    : '-'}
                 </div>
               </div>
               <Link
-                to={`/AsesmenProASN/hasil/${selectedSimAttempt.id}`}
+                to={`/AsesmenProASN/hasil/${selectedAttempt.id}`}
                 className="btn btn-secondary btn-sm shrink-0"
               >
                 Buka Pembahasan & Rapor Sesi
@@ -518,7 +645,71 @@ export const MyProfilePage: React.FC = () => {
               )}
             </div>
           </div>
+
+          {recentAttempts.length > 0 && (
+            <div />
+          )}
         </div>
+      )}
+
+      {!loading && recentAttempts.length > 0 && (
+        <section className="surface-panel overflow-hidden enter-panel">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+            <h2 className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)]">
+              Riwayat Sesi Latihan
+            </h2>
+            <span className="text-xs font-mono-num text-[var(--text-muted)]">
+              {recentAttempts.length} sesi terbaru
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs sm:text-sm">
+              <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                <tr>
+                  <th className="py-2.5 px-4 font-semibold">Metode</th>
+                  <th className="py-2.5 px-4 font-semibold">Paket / Subtes</th>
+                  <th className="py-2.5 px-4 font-semibold">Tanggal</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Terjawab</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Skor</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Poin</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Rapor</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {recentAttempts.map((a) => (
+                  <tr key={a.id} className="interactive-row transition-colors duration-100">
+                    <td className="py-2.5 px-4 font-semibold text-[var(--text-primary)] whitespace-nowrap">
+                      {MODE_LABELS[a.mode] || a.mode}
+                    </td>
+                    <td className="py-2.5 px-4 text-xs text-[var(--text-secondary)]">
+                      {formatAttemptScope(a)}
+                    </td>
+                    <td className="py-2.5 px-4 text-xs font-mono-num text-[var(--text-muted)] whitespace-nowrap">
+                      {a.finished_at ? new Date(a.finished_at).toLocaleDateString('id-ID') : '-'}
+                    </td>
+                    <td className="py-2.5 px-4 text-xs font-mono-num text-[var(--text-secondary)] text-right">
+                      {a.answered_count}/{a.total_questions}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono-num font-bold text-[var(--accent-text)] text-right">
+                      {a.score_overall !== null && a.score_overall !== undefined ? `${a.score_overall}%` : 'Profil'}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono-num text-[var(--text-primary)] text-right">
+                      {a.points_total}
+                    </td>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      <Link
+                        to={`/AsesmenProASN/hasil/${a.id}`}
+                        className="text-xs font-semibold text-[var(--accent-text)] hover:underline"
+                      >
+                        Buka Rapor
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       {showEdit && (

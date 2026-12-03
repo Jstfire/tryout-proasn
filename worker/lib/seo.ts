@@ -67,7 +67,7 @@ const SOFTWARE_APP_LD = {
     '5 Paket Simulasi Penuh (5 x 621 = 3.105 soal unik) dengan 16 subtes berantai resmi BKN 152 menit',
     'Flash Card Kilat 20 detik per soal anti-ulang dengan pembahasan instan',
     'Rapor Detail Kompetensi ala MyASN BKN (Mansoskul /4, SIMTA 4 desimal, Literasi Digital /5, JPM, 9-Box, RIASEC, Talent DNA)',
-    'Mode Guest tanpa wajib daftar dan Leaderboard 3 kategori untuk akun login',
+    'Mode Guest tanpa wajib daftar dan Leaderboard 6 kategori (Akumulasi Total, Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, Review Salah)',
   ],
 };
 
@@ -279,7 +279,7 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
   if (cleanPath === '/AsesmenProASN/leaderboard') {
     const title = 'Papan Peringkat Nasional Tryout ProASN 2026 | ProASN Arena';
     const description =
-      'Pantau peringkat akumulasi, simulasi penuh per paket A-E, dan Flash Card berdasarkan subtes bernilai (Potensi, Mansoskul, Literasi Digital) dengan perlindungan privasi peserta.';
+      'Pantau peringkat Akumulasi Total, Simulasi Penuh per paket A-E, Flash Card, Blitz Sprint, Drill Subtes, dan Review Soal Salah berdasarkan subtes bernilai (Potensi, Mansoskul, Literasi Digital) dengan perlindungan privasi peserta.';
     const canonical = `${ORIGIN}/AsesmenProASN/leaderboard`;
     return {
       status: 200,

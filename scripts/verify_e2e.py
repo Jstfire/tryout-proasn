@@ -313,10 +313,57 @@ def main() -> None:
     st_br, _, bz_res = cA.json("GET", f"/api/attempts/{bz_id}/result?review=1")
     assert st_br == 200 and bz_res["attempt"]["answeredCount"] == 1
 
+    # Scorable Subtes Drill check + Bookmark for Review Salah
+    _, _, dr_s = cA.json("POST", "/api/attempts/start", {"mode": "subtes_drill", "sectionOrSubtest": "pot_tes2_numerik", "questionCount": 5})
+    dr_id, dr_n = dr_s["attemptId"], dr_s["sessionNonce"]
+    _, _, dr_st = cA.json("GET", f"/api/attempts/{dr_id}/state", headers={"X-Attempt-Nonce": dr_n})
+    for q in dr_st["questions"][:2]:
+        cA.json("POST", f"/api/attempts/{dr_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": dr_n})
+    st_bm, _, bm_res = cA.json("POST", f"/api/attempts/{dr_id}/bookmark", {"questionId": dr_st["questions"][0]["questionId"]})
+    assert st_bm == 200 and bm_res["isBookmarked"] is True, f"Bookmark failed: {bm_res}"
+    st_df, _, _ = cA.json("POST", f"/api/attempts/{dr_id}/finish", {}, headers={"X-Attempt-Nonce": dr_n})
+    assert st_df == 200
+
+    # Review Salah check (using bookmarked/wrong items)
+    st_rv_s, _, rv_s = cA.json("POST", "/api/attempts/start", {"mode": "review_salah"})
+    assert st_rv_s == 200 and rv_s["totalQuestions"] >= 1, f"Review salah start failed: {rv_s}"
+    rv_id, rv_n = rv_s["attemptId"], rv_s["sessionNonce"]
+    _, _, rv_st = cA.json("GET", f"/api/attempts/{rv_id}/state", headers={"X-Attempt-Nonce": rv_n})
+    cA.json("POST", f"/api/attempts/{rv_id}/answer", {"itemId": rv_st["questions"][0]["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": rv_n})
+    st_rv_f, _, _ = cA.json("POST", f"/api/attempts/{rv_id}/finish", {}, headers={"X-Attempt-Nonce": rv_n})
+    assert st_rv_f == 200
+
+    # Verify ALL Leaderboard tabs (akumulasi, flashcard, blitz, drill, review)
     _, _, lb_akum = cB.json("GET", "/api/leaderboard?tab=akumulasi")
     _, _, lb_fc = cB.json("GET", "/api/leaderboard?tab=flashcard")
-    assert any(e["username"] == uA for e in lb_akum["entries"]), "User A missing from akumulasi leaderboard"
+    _, _, lb_bz_best = cB.json("GET", "/api/leaderboard?tab=blitz&view=best")
+    _, _, lb_bz_att = cB.json("GET", "/api/leaderboard?tab=blitz&view=attempts")
+    _, _, lb_dr_all = cB.json("GET", "/api/leaderboard?tab=drill")
+    _, _, lb_dr_sub = cB.json("GET", "/api/leaderboard?tab=drill&subtest=pot_tes2_numerik")
+    _, _, lb_rv = cB.json("GET", "/api/leaderboard?tab=review")
+
+    ak_uA = next((e for e in lb_akum["entries"] if e["username"] == uA), None)
+    assert ak_uA is not None, "User A missing from akumulasi leaderboard"
+    mc = ak_uA.get("modeCounts", {})
+    assert mc.get("flashcard", 0) >= 1 and mc.get("blitz_sprint", 0) >= 1 and mc.get("subtes_drill", 0) >= 1 and mc.get("review_salah", 0) >= 1, (
+        f"Expected all played modes in akumulasi modeCounts, got {mc}"
+    )
     assert any(e["username"] == uA for e in lb_fc["entries"]), "User A missing from flashcard leaderboard"
+    assert any(e["username"] == uA for e in lb_bz_best["entries"]), "User A missing from blitz best leaderboard"
+    assert any(e["username"] == uA for e in lb_bz_att["entries"]), "User A missing from blitz attempts leaderboard"
+    assert any(e["username"] == uA for e in lb_dr_all["entries"]), "User A missing from drill leaderboard"
+    assert any(e["username"] == uA for e in lb_dr_sub["entries"]), "User A missing from drill pot_tes2_numerik leaderboard"
+    assert any(e["username"] == uA for e in lb_rv["entries"]), "User A missing from review leaderboard"
+
+    # Verify ALL Profile /api/profile/me tabs (akumulasi, blitz, drill, review)
+    st_pa, _, prof_ak = cA.json("GET", "/api/profile/me?tab=akumulasi")
+    assert st_pa == 200 and prof_ak["summary"]["byMode"]["blitz_sprint"]["sessions"] >= 1
+    assert prof_ak["summary"]["byMode"]["subtes_drill"]["sessions"] >= 3
+    assert prof_ak["summary"]["byMode"]["review_salah"]["sessions"] >= 1
+    assert len(prof_ak.get("recentAttempts", [])) >= 5
+    for ptab in ("blitz", "drill", "review"):
+        st_pt, _, prof_t = cA.json("GET", f"/api/profile/me?tab={ptab}")
+        assert st_pt == 200 and prof_t["report"] is not None, f"Profile tab {ptab} missing report: {prof_t}"
 
     st_pub, _, pubA = cB.json("GET", f"/api/profiles/{uA}")
     assert st_pub == 200 and pubA["isOwnProfile"] is False
@@ -324,7 +371,7 @@ def main() -> None:
     pub_dump = json.dumps(pubA)
     for forbidden in ["scoreOverall", "scorePotensi", "scoreMansoskul", "scoreLiterasi", "jpmPercent", "nineBoxPos", "talentDna"]:
         assert forbidden not in pub_dump, f"PRIVACY LEAK: {forbidden} found in public profile!"
-    print("[PASS] 7. Blitz answer-lock & finish + Leaderboard + Talent DNA (83%) + Public Profile privacy")
+    print("[PASS] 7. Blitz/Drill/Review + All-Mode Leaderboard & Profile + Talent DNA (83%) + Public Profile privacy")
 
     # Clean up synthetic QA test accounts
     for cli in (cA, cB):

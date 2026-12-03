@@ -3,12 +3,67 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 import { UserAvatar } from '../components/PresetAvatars';
+import { Listbox } from '../components/Listbox';
+
+type LeaderboardTab = 'akumulasi' | 'simulasi' | 'flashcard' | 'blitz' | 'drill' | 'review';
+
+interface SubtestOption {
+  id: string;
+  title: string;
+  sectionCode: string;
+}
+
+const LEADERBOARD_TABS: Array<{ id: LeaderboardTab; label: string }> = [
+  { id: 'akumulasi', label: 'Akumulasi Total' },
+  { id: 'simulasi', label: 'Simulasi Penuh' },
+  { id: 'flashcard', label: 'Flash Card' },
+  { id: 'blitz', label: 'Blitz Sprint' },
+  { id: 'drill', label: 'Drill Subtes' },
+  { id: 'review', label: 'Review Salah' },
+];
+
+function formatModeSummary(mc?: Record<string, number>): string {
+  if (!mc) return '';
+  const parts: string[] = [];
+  if (mc.simulasi_penuh > 0) parts.push(`Sim ${mc.simulasi_penuh}`);
+  if (mc.flashcard > 0) parts.push(`FC ${mc.flashcard}`);
+  if (mc.blitz_sprint > 0) parts.push(`Blitz ${mc.blitz_sprint}`);
+  if (mc.subtes_drill > 0) parts.push(`Drill ${mc.subtes_drill}`);
+  if (mc.review_salah > 0) parts.push(`Rev ${mc.review_salah}`);
+  return parts.join(', ');
+}
+
+function renderEntryDetail(e: any, tab: LeaderboardTab, view: 'best' | 'attempts'): string {
+  if (tab === 'flashcard') {
+    return `${e.totalCards ?? 0} kartu (Streak ${e.bestStreak ?? 0}x)`;
+  }
+  if (tab === 'simulasi') {
+    return e.setId ? `${String(e.setId).toUpperCase()} (${e.jpmCategory || '-'})` : `${e.attemptCount || 1}x simulasi`;
+  }
+  if (tab === 'blitz') {
+    if (view === 'attempts') {
+      return `${e.answeredCount ?? 0} soal (Streak ${e.bestStreak ?? 0}x)`;
+    }
+    return `${e.attemptCount || 1}x blitz (Streak ${e.bestStreak ?? 0}x)`;
+  }
+  if (tab === 'drill') {
+    return `${e.totalAnswered ?? 0} soal, ${e.subtestCount ?? 1} subtes (${e.attemptCount || 1}x sesi)`;
+  }
+  if (tab === 'review') {
+    return `${e.totalAnswered ?? 0} soal direview (${e.attemptCount || 1}x sesi)`;
+  }
+  const modeSummary = formatModeSummary(e.modeCounts);
+  const base = `${e.attemptCount || 1}x sesi (${e.totalAnswered ?? 0} soal)`;
+  return modeSummary ? `${base} - ${modeSummary}` : base;
+}
 
 export const LeaderboardPage: React.FC = () => {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'akumulasi' | 'simulasi' | 'flashcard'>('akumulasi');
+  const [tab, setTab] = useState<LeaderboardTab>('akumulasi');
   const [setId, setSetId] = useState<string>('all');
   const [view, setView] = useState<'best' | 'attempts'>('best');
+  const [subtest, setSubtest] = useState<string>('all');
+  const [subtestOptions, setSubtestOptions] = useState<SubtestOption[]>([]);
   const [entries, setEntries] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -18,41 +73,62 @@ export const LeaderboardPage: React.FC = () => {
     if (tab === 'simulasi') {
       qs.set('setId', setId);
       qs.set('view', view);
+    } else if (tab === 'blitz') {
+      qs.set('view', view);
+    } else if (tab === 'drill') {
+      qs.set('subtest', subtest);
     }
-    apiFetch<{ entries: any[] }>(`/api/leaderboard?${qs.toString()}`)
-      .then((res) => setEntries(res.entries || []))
+    apiFetch<{ entries: any[]; subtestOptions?: SubtestOption[] }>(`/api/leaderboard?${qs.toString()}`)
+      .then((res) => {
+        setEntries(res.entries || []);
+        if (res.subtestOptions && res.subtestOptions.length > 0) {
+          setSubtestOptions(res.subtestOptions);
+        }
+      })
       .catch(() => setEntries([]))
       .finally(() => setLoading(false));
-  }, [tab, setId, view]);
+  }, [tab, setId, view, subtest]);
 
   const containerCls = user
     ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter'
     : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6 page-stage-enter';
 
+  const drillListboxOptions = [
+    { value: 'all', label: 'Semua Subtes Bernilai', meta: 'Potensi, Mansoskul, LitDig' },
+    ...subtestOptions.map((s) => ({
+      value: s.id,
+      label: s.title,
+      meta: s.sectionCode.replace('_', ' ').toUpperCase(),
+    })),
+  ];
+
+  const ctaTarget = tab === 'drill' || tab === 'blitz' ? '/AsesmenProASN/subtes' : '/AsesmenProASN/simulasi';
+  const ctaLabel = tab === 'drill' || tab === 'blitz' ? 'Mulai Drill atau Blitz' : 'Mulai Simulasi Sekarang';
+
   return (
     <div className={containerCls}>
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <header className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
         <div className="space-y-1.5 max-w-xl">
           <h1 className="font-display text-[var(--text-h1)] font-extrabold tracking-[-0.025em] text-[var(--text-primary)]">
             Papan Peringkat ProASN
           </h1>
           <p className="text-sm text-[var(--text-secondary)]">
-            Dihitung hanya dari subtes bernilai (Potensi, Mansoskul, dan Literasi Digital) pada sesi bersih terverifikasi.
+            Merekap seluruh metode latihan bernilai (Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, dan Review Salah) pada sesi bersih terverifikasi.
           </p>
         </div>
 
-        <div role="tablist" aria-label="Kategori papan peringkat" className="segmented-track w-fit max-w-full flex-nowrap overflow-x-auto shrink-0">
-          {[
-            { id: 'akumulasi', label: 'Akumulasi Total' },
-            { id: 'simulasi', label: 'Simulasi Penuh' },
-            { id: 'flashcard', label: 'Flash Card' },
-          ].map((t) => (
+        <div
+          role="tablist"
+          aria-label="Kategori papan peringkat"
+          className="segmented-track w-fit max-w-full flex-nowrap overflow-x-auto shrink-0"
+        >
+          {LEADERBOARD_TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               role="tab"
               aria-selected={tab === t.id}
-              onClick={() => setTab(t.id as any)}
+              onClick={() => setTab(t.id)}
               className="segmented-tab whitespace-nowrap shrink-0"
             >
               {t.label}
@@ -104,6 +180,51 @@ export const LeaderboardPage: React.FC = () => {
         </div>
       )}
 
+      {tab === 'blitz' && (
+        <div className="surface-panel p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs font-medium text-[var(--text-secondary)]">
+            Blitz Sprint menguji 25 soal cepat lintas 5 subtes utama dalam batas waktu ketat.
+          </div>
+          <div className="segmented-track w-fit shrink-0">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'best'}
+              onClick={() => setView('best')}
+              className="segmented-tab text-xs"
+            >
+              Skor Terbaik
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'attempts'}
+              onClick={() => setView('attempts')}
+              className="segmented-tab text-xs"
+            >
+              Per Attempt
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'drill' && (
+        <div className="surface-panel p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs font-medium text-[var(--text-secondary)]">
+            Filter peringkat Drill Subtes berdasarkan bagian utama atau subtes bernilai tertentu.
+          </div>
+          <div className="w-full sm:w-80 shrink-0">
+            <Listbox
+              id="drill-subtest-filter"
+              value={subtest}
+              options={drillListboxOptions}
+              onChange={(val) => setSubtest(val)}
+              placeholder="Pilih filter subtes"
+            />
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <div className="surface-panel p-8 text-center text-sm font-medium text-[var(--text-muted)]">
           Memuat peringkat...
@@ -115,11 +236,11 @@ export const LeaderboardPage: React.FC = () => {
               Belum Ada Data Peringkat di Kategori Ini
             </div>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-              Masuk akun dan selesaikan Simulasi Penuh atau Flash Card untuk mencatat skor resmi di Leaderboard.
+              Masuk akun dan selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah untuk mencatat skor di Leaderboard.
             </p>
           </div>
-          <Link to="/AsesmenProASN/simulasi" className="btn btn-primary btn-sm shrink-0">
-            Mulai Simulasi Sekarang
+          <Link to={ctaTarget} className="btn btn-primary btn-sm shrink-0">
+            {ctaLabel}
           </Link>
         </div>
       ) : (
@@ -203,11 +324,7 @@ export const LeaderboardPage: React.FC = () => {
                         {e.points}
                       </td>
                       <td className="py-2.5 px-4 text-xs text-[var(--text-muted)]">
-                        {tab === 'flashcard'
-                          ? `${e.totalCards} kartu (Streak ${e.bestStreak}x)`
-                          : tab === 'simulasi' && e.setId
-                          ? `${e.setId.toUpperCase()} (${e.jpmCategory || '-'})`
-                          : `${e.attemptCount || 1}x sesi`}
+                        {renderEntryDetail(e, tab, view)}
                       </td>
                     </tr>
                   ))}

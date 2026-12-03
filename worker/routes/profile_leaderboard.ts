@@ -9,6 +9,30 @@ export const profileMeRoutes = new Hono<{ Bindings: Env; Variables: AppVariables
 export const publicProfileRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 export const leaderboardRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
+export type TrainingMode =
+  | 'simulasi_penuh'
+  | 'flashcard'
+  | 'blitz_sprint'
+  | 'subtes_drill'
+  | 'review_salah';
+
+export type ProfileTab = 'akumulasi' | 'simulasi' | 'flashcard' | 'blitz' | 'drill' | 'review';
+export type LeaderboardTab = ProfileTab;
+
+const TAB_TO_MODE: Record<Exclude<ProfileTab, 'akumulasi'>, TrainingMode> = {
+  simulasi: 'simulasi_penuh',
+  flashcard: 'flashcard',
+  blitz: 'blitz_sprint',
+  drill: 'subtes_drill',
+  review: 'review_salah',
+};
+
+const VALID_TABS = new Set<ProfileTab>(['akumulasi', 'simulasi', 'flashcard', 'blitz', 'drill', 'review']);
+
+function parseTab(raw: string | undefined): ProfileTab {
+  return raw && VALID_TABS.has(raw as ProfileTab) ? (raw as ProfileTab) : 'akumulasi';
+}
+
 function rankTierForScore(score: number | null, xp: number): string {
   if (score !== null && score >= 88) return 'Talenta Utama (Kotak 9)';
   if (score !== null && score >= 75) return 'Kandidat Unggul';
@@ -22,6 +46,7 @@ function toLegacyAttemptSummary(a: StoredAttempt) {
     user_id: a.user_id,
     mode: a.mode,
     set_id: a.set_id,
+    subtest_filter: a.subtest_filter,
     score_overall: a.score_overall,
     score_potensi: a.score_potensi,
     score_mansoskul: a.score_mansoskul,
@@ -44,10 +69,70 @@ function toLegacyAttemptSummary(a: StoredAttempt) {
   };
 }
 
+type AttemptSummary = ReturnType<typeof toLegacyAttemptSummary>;
+
+function toSlimAttempt(a: AttemptSummary) {
+  return {
+    id: a.id,
+    mode: a.mode,
+    set_id: a.set_id,
+    subtest_filter: a.subtest_filter,
+    score_overall: a.score_overall,
+    jpm_category: a.jpm_category,
+    answered_count: a.answered_count,
+    correct_count: a.correct_count,
+    total_questions: a.total_questions,
+    points_total: a.points_total,
+    streak_best: a.streak_best,
+    integrity_status: a.integrity_status,
+    finished_at: a.finished_at,
+  };
+}
+
+function toReportPayload(a: AttemptSummary) {
+  return {
+    scoreOverall: a.score_overall,
+    scorePotensi: a.score_potensi,
+    scoreMansoskul: a.score_mansoskul,
+    scoreLiterasi: a.score_literasi,
+    jpmPercent: a.jpm_percent,
+    jpmCategory: a.jpm_category,
+    nineBoxPos: a.nine_box_pos,
+    riasec: a.riasec,
+    talentDna: a.talentDna,
+    detail: a.detail,
+  };
+}
+
+function calcModeStats(list: AttemptSummary[]) {
+  let bestScore: number | null = null;
+  let totalAnswered = 0;
+  let totalCorrect = 0;
+  let totalPoints = 0;
+  let bestStreak = 0;
+  for (const a of list) {
+    totalAnswered += a.answered_count || 0;
+    totalCorrect += a.correct_count || 0;
+    totalPoints += a.points_total || 0;
+    if ((a.streak_best || 0) > bestStreak) bestStreak = a.streak_best || 0;
+    if (a.score_overall !== null && a.score_overall !== undefined) {
+      bestScore = bestScore === null ? a.score_overall : Math.max(bestScore, a.score_overall);
+    }
+  }
+  return {
+    sessions: list.length,
+    totalAnswered,
+    totalCorrect,
+    totalPoints,
+    bestScore: bestScore !== null ? Math.round(bestScore * 10) / 10 : null,
+    bestStreak,
+  };
+}
+
 async function aggregateUserItems(
   env: Env,
   userId: string,
-  modeFilter: 'all' | 'simulasi_penuh' | 'flashcard',
+  modeFilter: 'all' | TrainingMode,
   attemptId?: string
 ): Promise<ScoredAnswerRow[]> {
   const bank = await getQuestionBank(env.DB);
@@ -96,10 +181,9 @@ async function aggregateUserItems(
     if (attemptId) {
       sql += ' AND a.id = ?';
       binds.push(attemptId);
-    } else if (modeFilter === 'simulasi_penuh') {
-      sql += " AND a.mode = 'simulasi_penuh'";
-    } else if (modeFilter === 'flashcard') {
-      sql += " AND a.mode = 'flashcard'";
+    } else if (modeFilter !== 'all') {
+      sql += ' AND a.mode = ?';
+      binds.push(modeFilter);
     }
     const d1Res = await env.DB.prepare(sql).bind(...binds).all<ScoredAnswerRow & { att_id: string }>();
     for (const r of d1Res.results) {
@@ -118,11 +202,29 @@ profileMeRoutes.get('/me', async (c) => {
   const auth = c.get('auth');
   if (!auth.user) return c.json({ ok: false, error: 'Silakan login untuk melihat profil MyASN pribadi' }, 401);
 
-  const tab = (c.req.query('tab') || 'akumulasi') as 'akumulasi' | 'simulasi' | 'flashcard';
+  const tab = parseTab(c.req.query('tab'));
   const attemptId = c.req.query('attemptId') || undefined;
   const user = auth.user;
 
-  const doRes = await storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listUserAttempts', { userId: user.id });
+  const [bank, doRes] = await Promise.all([
+    getQuestionBank(c.env.DB),
+    storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listUserAttempts', { userId: user.id }),
+  ]);
+
+  const subtestTitles: Record<string, string> = {
+    potensi: 'Potensi Kognitif',
+    mansoskul: 'Kompetensi Manajerial & Sosial Kultural',
+    literasi_digital: 'Literasi Digital ASN',
+    tripatha: 'Tripatha Karier (RIASEC)',
+    talent_dna: 'Talent DNA (45 Bakat Alami)',
+    scorable: 'Semua Subtes Bernilai',
+    all: 'Semua Subtes',
+    mixed: 'Review Soal Salah & Bookmark',
+  };
+  for (const s of bank.subtests) {
+    subtestTitles[s.id] = s.title;
+  }
+
   const completedDo = doRes.attempts.filter((a) => a.status === 'completed');
   const seenAttIds = new Set(completedDo.map((a) => a.id));
 
@@ -138,13 +240,14 @@ profileMeRoutes.get('/me', async (c) => {
     d1Attempts = [];
   }
 
-  const allCompleted = [
+  const allCompleted: AttemptSummary[] = [
     ...completedDo.map(toLegacyAttemptSummary),
     ...d1Attempts.map((a) => ({
       id: a.id,
       user_id: a.user_id,
       mode: a.mode,
       set_id: a.set_id,
+      subtest_filter: a.subtest_filter,
       score_overall: a.score_overall,
       score_potensi: a.score_potensi,
       score_mansoskul: a.score_mansoskul,
@@ -167,61 +270,58 @@ profileMeRoutes.get('/me', async (c) => {
     })),
   ].sort((a, b) => (b.finished_at || 0) - (a.finished_at || 0));
 
-  const simAttempts = allCompleted.filter((a) => a.mode === 'simulasi_penuh').slice(0, 30);
+  const simList = allCompleted.filter((a) => a.mode === 'simulasi_penuh');
   const flashList = allCompleted.filter((a) => a.mode === 'flashcard');
+  const blitzList = allCompleted.filter((a) => a.mode === 'blitz_sprint');
+  const drillList = allCompleted.filter((a) => a.mode === 'subtes_drill');
+  const reviewList = allCompleted.filter((a) => a.mode === 'review_salah');
+
+  const simStats = calcModeStats(simList);
+  const fcStats = calcModeStats(flashList);
+  const blitzStats = calcModeStats(blitzList);
+  const drillStats = calcModeStats(drillList);
+  const reviewStats = calcModeStats(reviewList);
+
   const flashStats = {
-    sessions: flashList.length,
-    totalCards: flashList.reduce((acc, a) => acc + (a.answered_count || 0), 0),
-    totalCorrect: flashList.reduce((acc, a) => acc + (a.correct_count || 0), 0),
-    totalPoints: flashList.reduce((acc, a) => acc + (a.points_total || 0), 0),
-    bestStreak: flashList.reduce((mx, a) => Math.max(mx, a.streak_best || 0), 0),
+    sessions: fcStats.sessions,
+    totalCards: fcStats.totalAnswered,
+    totalCorrect: fcStats.totalCorrect,
+    totalPoints: fcStats.totalPoints,
+    bestStreak: fcStats.bestStreak,
   };
 
+  const simAttempts = simList.slice(0, 30);
+  const activeMode = tab === 'akumulasi' ? null : TAB_TO_MODE[tab];
+  const modeAttemptsFull = (activeMode ? allCompleted.filter((a) => a.mode === activeMode) : allCompleted).slice(0, 30);
+
   let report = null;
-  let selectedAttemptMeta: (typeof simAttempts)[number] | null = null;
+  let selectedAttemptMeta: AttemptSummary | null = null;
 
   if (tab === 'simulasi') {
     const targetAttId = attemptId || simAttempts[0]?.id;
     if (targetAttId) {
       selectedAttemptMeta = simAttempts.find((a) => a.id === targetAttId) || null;
       if (selectedAttemptMeta) {
-        report = {
-          scoreOverall: selectedAttemptMeta.score_overall,
-          scorePotensi: selectedAttemptMeta.score_potensi,
-          scoreMansoskul: selectedAttemptMeta.score_mansoskul,
-          scoreLiterasi: selectedAttemptMeta.score_literasi,
-          jpmPercent: selectedAttemptMeta.jpm_percent,
-          jpmCategory: selectedAttemptMeta.jpm_category,
-          nineBoxPos: selectedAttemptMeta.nine_box_pos,
-          riasec: selectedAttemptMeta.riasec,
-          talentDna: selectedAttemptMeta.talentDna,
-          detail: selectedAttemptMeta.detail,
-        };
+        report = toReportPayload(selectedAttemptMeta);
       }
     }
-  } else if (tab === 'flashcard') {
-    const rows = await aggregateUserItems(c.env, user.id, 'flashcard');
-    if (rows.length > 0) report = computeMyAsnReport(rows, user.jenjang_target);
-  } else {
-    const rows = await aggregateUserItems(c.env, user.id, 'all');
-    if (rows.length > 0) {
-      report = computeMyAsnReport(rows, user.jenjang_target);
-    } else if (simAttempts[0]) {
-      const latestSim = simAttempts[0];
-      report = {
-        scoreOverall: latestSim.score_overall,
-        scorePotensi: latestSim.score_potensi,
-        scoreMansoskul: latestSim.score_mansoskul,
-        scoreLiterasi: latestSim.score_literasi,
-        jpmPercent: latestSim.jpm_percent,
-        jpmCategory: latestSim.jpm_category,
-        nineBoxPos: latestSim.nine_box_pos,
-        riasec: latestSim.riasec,
-        talentDna: latestSim.talentDna,
-        detail: latestSim.detail,
-      };
+  } else if (tab !== 'akumulasi' && attemptId) {
+    selectedAttemptMeta = modeAttemptsFull.find((a) => a.id === attemptId) || null;
+    if (selectedAttemptMeta) {
+      report = toReportPayload(selectedAttemptMeta);
     }
   }
+
+  if (!report && tab !== 'simulasi') {
+    const rows = await aggregateUserItems(c.env, user.id, activeMode ?? 'all');
+    if (rows.length > 0) {
+      report = computeMyAsnReport(rows, user.jenjang_target);
+    } else if (modeAttemptsFull[0]) {
+      report = toReportPayload(modeAttemptsFull[0]);
+    }
+  }
+
+  const slimModeAttempts = modeAttemptsFull.map(toSlimAttempt);
 
   return c.json({
     ok: true,
@@ -235,8 +335,18 @@ profileMeRoutes.get('/me', async (c) => {
       totalPoints: allCompleted.reduce((acc, a) => acc + (a.points_total || 0), 0),
       simulasiCount: simAttempts.length,
       flashcard: flashStats,
+      byMode: {
+        simulasi_penuh: simStats,
+        flashcard: fcStats,
+        blitz_sprint: blitzStats,
+        subtes_drill: drillStats,
+        review_salah: reviewStats,
+      },
     },
-    simulasiAttempts: simAttempts,
+    simulasiAttempts: simAttempts.map(toSlimAttempt),
+    modeAttempts: slimModeAttempts,
+    recentAttempts: slimModeAttempts.slice(0, 20),
+    subtestTitles,
     selectedAttemptId: selectedAttemptMeta?.id ?? null,
     report,
   });
@@ -291,13 +401,16 @@ publicProfileRoutes.get('/:username', async (c) => {
   });
 });
 
-// 3-Tab Leaderboard (Scorable subtests ONLY! Excludes flagged & zero-answer empty sessions)
+// 6-Tab Leaderboard covering all 5 training modes + total accumulation
+// (Scorable subtests ONLY! Excludes flagged & zero-answer empty sessions)
 leaderboardRoutes.get('/', async (c) => {
-  const tab = (c.req.query('tab') || 'akumulasi') as 'akumulasi' | 'simulasi' | 'flashcard';
+  const tab = parseTab(c.req.query('tab'));
   const setId = c.req.query('setId') || 'all';
-  const view = c.req.query('view') || 'best';
+  const view = c.req.query('view') === 'attempts' ? 'attempts' : 'best';
+  const subtest = c.req.query('subtest') || 'all';
 
-  const [{ users: doUsers }, { attempts: doAttempts }] = await Promise.all([
+  const [bank, { users: doUsers }, { attempts: doAttempts }] = await Promise.all([
+    getQuestionBank(c.env.DB),
     storeRpc<{ users: UserRow[] }>(c.env, 'listAllUsers'),
     storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listCompletedAttempts'),
   ]);
@@ -319,6 +432,7 @@ leaderboardRoutes.get('/', async (c) => {
     user_id: string;
     mode: string;
     set_id: string | null;
+    subtest_filter: string | null;
     score_overall: number | null;
     jpm_percent: number | null;
     jpm_category: string | null;
@@ -338,6 +452,7 @@ leaderboardRoutes.get('/', async (c) => {
       user_id: a.user_id,
       mode: a.mode,
       set_id: a.set_id,
+      subtest_filter: a.subtest_filter,
       score_overall: a.score_overall,
       jpm_percent: a.jpm_percent,
       jpm_category: a.jpm_category,
@@ -352,7 +467,7 @@ leaderboardRoutes.get('/', async (c) => {
 
   try {
     const d1Atts = await c.env.DB.prepare(
-      `SELECT id, user_id, mode, set_id, score_overall, jpm_percent, jpm_category,
+      `SELECT id, user_id, mode, set_id, subtest_filter, score_overall, jpm_percent, jpm_category,
               points_total, answered_count, correct_count, streak_best, integrity_status, finished_at
        FROM attempts
        WHERE user_id IS NOT NULL AND status = 'completed' AND integrity_status != 'flagged'
@@ -367,11 +482,28 @@ leaderboardRoutes.get('/', async (c) => {
   }
 
   const cleanAtts = Array.from(attMap.values()).filter(
-    (a) =>
-      a.score_overall !== null &&
-      a.answered_count > 0 &&
-      userMap.has(a.user_id)
+    (a) => a.score_overall !== null && a.answered_count > 0 && userMap.has(a.user_id)
   );
+
+  const sectionSubtestIds = new Map<string, Set<string>>();
+  for (const s of bank.subtests) {
+    if (s.is_scorable !== 1) continue;
+    let set = sectionSubtestIds.get(s.section_code);
+    if (!set) {
+      set = new Set<string>();
+      sectionSubtestIds.set(s.section_code, set);
+    }
+    set.add(s.id);
+  }
+
+  const subtestOptions = [
+    { id: 'potensi', title: 'Semua Potensi Kognitif', sectionCode: 'potensi' },
+    { id: 'mansoskul', title: 'Semua Mansoskul', sectionCode: 'mansoskul' },
+    { id: 'literasi_digital', title: 'Semua Literasi Digital', sectionCode: 'literasi_digital' },
+    ...bank.subtests
+      .filter((s) => s.is_scorable === 1)
+      .map((s) => ({ id: s.id, title: s.title, sectionCode: s.section_code })),
+  ];
 
   if (tab === 'simulasi') {
     const hasSet = setId !== 'all' && /^set_[1-5]$/.test(setId);
@@ -473,7 +605,13 @@ leaderboardRoutes.get('/', async (c) => {
       { totalPoints: number; totalCards: number; totalCorrect: number; bestStreak: number; count: number }
     >();
     for (const a of fcAtts) {
-      const prev = byUser.get(a.user_id) || { totalPoints: 0, totalCards: 0, totalCorrect: 0, bestStreak: 0, count: 0 };
+      const prev = byUser.get(a.user_id) || {
+        totalPoints: 0,
+        totalCards: 0,
+        totalCorrect: 0,
+        bestStreak: 0,
+        count: 0,
+      };
       byUser.set(a.user_id, {
         totalPoints: prev.totalPoints + a.points_total,
         totalCards: prev.totalCards + a.answered_count,
@@ -509,19 +647,260 @@ leaderboardRoutes.get('/', async (c) => {
     });
   }
 
-  // Akumulasi (Simulasi Penuh + Flash Card)
-  const akAtts = cleanAtts.filter((a) => a.mode === 'simulasi_penuh' || a.mode === 'flashcard');
+  if (tab === 'blitz') {
+    const bzAtts = cleanAtts.filter((a) => a.mode === 'blitz_sprint');
+
+    if (view === 'attempts') {
+      bzAtts.sort(
+        (a, b) =>
+          (b.score_overall ?? 0) - (a.score_overall ?? 0) ||
+          b.points_total - a.points_total ||
+          (a.finished_at ?? 0) - (b.finished_at ?? 0)
+      );
+      return c.json({
+        ok: true,
+        tab,
+        view,
+        entries: bzAtts.slice(0, 50).map((r, i) => {
+          const u = userMap.get(r.user_id)!;
+          return {
+            rank: i + 1,
+            attemptId: r.id,
+            userId: u.id,
+            name: u.name,
+            username: u.username,
+            avatarType: u.avatar_type,
+            avatarValue: u.avatar_value,
+            instansi: u.instansi,
+            score: Math.round((r.score_overall ?? 0) * 10) / 10,
+            points: r.points_total,
+            answeredCount: r.answered_count,
+            correctCount: r.correct_count,
+            bestStreak: r.streak_best,
+            finishedAt: r.finished_at,
+          };
+        }),
+      });
+    }
+
+    const bestByUser = new Map<
+      string,
+      { bestScore: number; bestPoints: number; totalPoints: number; bestStreak: number; count: number; lastAt: number }
+    >();
+    for (const a of bzAtts) {
+      const prev = bestByUser.get(a.user_id);
+      const sc = a.score_overall ?? 0;
+      if (!prev) {
+        bestByUser.set(a.user_id, {
+          bestScore: sc,
+          bestPoints: a.points_total,
+          totalPoints: a.points_total,
+          bestStreak: a.streak_best,
+          count: 1,
+          lastAt: a.finished_at ?? 0,
+        });
+      } else {
+        bestByUser.set(a.user_id, {
+          bestScore: Math.max(prev.bestScore, sc),
+          bestPoints: Math.max(prev.bestPoints, a.points_total),
+          totalPoints: prev.totalPoints + a.points_total,
+          bestStreak: Math.max(prev.bestStreak, a.streak_best),
+          count: prev.count + 1,
+          lastAt: Math.max(prev.lastAt, a.finished_at ?? 0),
+        });
+      }
+    }
+
+    const sortedBest = Array.from(bestByUser.entries()).sort(
+      (a, b) => b[1].bestScore - a[1].bestScore || b[1].bestPoints - a[1].bestPoints
+    );
+    return c.json({
+      ok: true,
+      tab,
+      view: 'best',
+      entries: sortedBest.slice(0, 50).map(([uid, agg], i) => {
+        const u = userMap.get(uid)!;
+        return {
+          rank: i + 1,
+          userId: uid,
+          name: u.name,
+          username: u.username,
+          avatarType: u.avatar_type,
+          avatarValue: u.avatar_value,
+          instansi: u.instansi,
+          score: Math.round(agg.bestScore * 10) / 10,
+          points: agg.bestPoints,
+          totalPoints: agg.totalPoints,
+          bestStreak: agg.bestStreak,
+          attemptCount: agg.count,
+          finishedAt: agg.lastAt,
+        };
+      }),
+    });
+  }
+
+  if (tab === 'drill') {
+    const allowedSecSubs = subtest !== 'all' ? sectionSubtestIds.get(subtest) : undefined;
+    const drillAtts = cleanAtts.filter((a) => {
+      if (a.mode !== 'subtes_drill') return false;
+      if (subtest === 'all') return true;
+      if (a.subtest_filter === subtest) return true;
+      return Boolean(allowedSecSubs && a.subtest_filter && allowedSecSubs.has(a.subtest_filter));
+    });
+
+    const byUser = new Map<
+      string,
+      {
+        totalPoints: number;
+        scoreSum: number;
+        totalAnswered: number;
+        totalCorrect: number;
+        bestStreak: number;
+        count: number;
+        subtests: Set<string>;
+      }
+    >();
+    for (const a of drillAtts) {
+      const prev = byUser.get(a.user_id) || {
+        totalPoints: 0,
+        scoreSum: 0,
+        totalAnswered: 0,
+        totalCorrect: 0,
+        bestStreak: 0,
+        count: 0,
+        subtests: new Set<string>(),
+      };
+      if (a.subtest_filter) prev.subtests.add(a.subtest_filter);
+      byUser.set(a.user_id, {
+        totalPoints: prev.totalPoints + a.points_total,
+        scoreSum: prev.scoreSum + (a.score_overall ?? 0),
+        totalAnswered: prev.totalAnswered + a.answered_count,
+        totalCorrect: prev.totalCorrect + a.correct_count,
+        bestStreak: Math.max(prev.bestStreak, a.streak_best),
+        count: prev.count + 1,
+        subtests: prev.subtests,
+      });
+    }
+
+    const sorted = Array.from(byUser.entries()).sort(
+      (a, b) =>
+        b[1].totalPoints - a[1].totalPoints ||
+        b[1].scoreSum / Math.max(1, b[1].count) - a[1].scoreSum / Math.max(1, a[1].count)
+    );
+    return c.json({
+      ok: true,
+      tab,
+      subtest,
+      subtestOptions,
+      entries: sorted.slice(0, 50).map(([uid, agg], i) => {
+        const u = userMap.get(uid)!;
+        return {
+          rank: i + 1,
+          userId: uid,
+          name: u.name,
+          username: u.username,
+          avatarType: u.avatar_type,
+          avatarValue: u.avatar_value,
+          instansi: u.instansi,
+          score: Math.round((agg.scoreSum / Math.max(1, agg.count)) * 10) / 10,
+          points: agg.totalPoints,
+          totalAnswered: agg.totalAnswered,
+          totalCorrect: agg.totalCorrect,
+          bestStreak: agg.bestStreak,
+          attemptCount: agg.count,
+          subtestCount: agg.subtests.size || 1,
+        };
+      }),
+    });
+  }
+
+  if (tab === 'review') {
+    const revAtts = cleanAtts.filter((a) => a.mode === 'review_salah');
+    const byUser = new Map<
+      string,
+      { totalPoints: number; totalAnswered: number; totalCorrect: number; bestStreak: number; count: number }
+    >();
+    for (const a of revAtts) {
+      const prev = byUser.get(a.user_id) || {
+        totalPoints: 0,
+        totalAnswered: 0,
+        totalCorrect: 0,
+        bestStreak: 0,
+        count: 0,
+      };
+      byUser.set(a.user_id, {
+        totalPoints: prev.totalPoints + a.points_total,
+        totalAnswered: prev.totalAnswered + a.answered_count,
+        totalCorrect: prev.totalCorrect + a.correct_count,
+        bestStreak: Math.max(prev.bestStreak, a.streak_best),
+        count: prev.count + 1,
+      });
+    }
+    const sorted = Array.from(byUser.entries()).sort(
+      (a, b) => b[1].totalPoints - a[1].totalPoints || b[1].totalCorrect - a[1].totalCorrect
+    );
+    return c.json({
+      ok: true,
+      tab,
+      entries: sorted.slice(0, 50).map(([uid, agg], i) => {
+        const u = userMap.get(uid)!;
+        const ans = Math.max(1, agg.totalAnswered);
+        return {
+          rank: i + 1,
+          userId: uid,
+          name: u.name,
+          username: u.username,
+          avatarType: u.avatar_type,
+          avatarValue: u.avatar_value,
+          instansi: u.instansi,
+          score: Math.round((agg.totalCorrect / ans) * 1000) / 10,
+          points: agg.totalPoints,
+          totalAnswered: agg.totalAnswered,
+          totalCorrect: agg.totalCorrect,
+          bestStreak: agg.bestStreak,
+          attemptCount: agg.count,
+        };
+      }),
+    });
+  }
+
+  // Akumulasi Total: mencakup seluruh 5 metode latihan (Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, Review Salah)
   const akByUser = new Map<
     string,
-    { totalPoints: number; scoreSum: number; totalAnswered: number; count: number }
+    {
+      totalPoints: number;
+      scoreSum: number;
+      totalAnswered: number;
+      bestStreak: number;
+      count: number;
+      modeCounts: Record<TrainingMode, number>;
+    }
   >();
-  for (const a of akAtts) {
-    const prev = akByUser.get(a.user_id) || { totalPoints: 0, scoreSum: 0, totalAnswered: 0, count: 0 };
+  for (const a of cleanAtts) {
+    const prev = akByUser.get(a.user_id) || {
+      totalPoints: 0,
+      scoreSum: 0,
+      totalAnswered: 0,
+      bestStreak: 0,
+      count: 0,
+      modeCounts: {
+        simulasi_penuh: 0,
+        flashcard: 0,
+        blitz_sprint: 0,
+        subtes_drill: 0,
+        review_salah: 0,
+      },
+    };
+    if (a.mode in prev.modeCounts) {
+      prev.modeCounts[a.mode as TrainingMode] += 1;
+    }
     akByUser.set(a.user_id, {
       totalPoints: prev.totalPoints + a.points_total,
       scoreSum: prev.scoreSum + (a.score_overall ?? 0),
       totalAnswered: prev.totalAnswered + a.answered_count,
+      bestStreak: Math.max(prev.bestStreak, a.streak_best),
       count: prev.count + 1,
+      modeCounts: prev.modeCounts,
     });
   }
   const akSorted = Array.from(akByUser.entries()).sort(
@@ -545,7 +924,9 @@ leaderboardRoutes.get('/', async (c) => {
         score: Math.round((agg.scoreSum / Math.max(1, agg.count)) * 10) / 10,
         points: agg.totalPoints,
         totalAnswered: agg.totalAnswered,
+        bestStreak: agg.bestStreak,
         attemptCount: agg.count,
+        modeCounts: agg.modeCounts,
       };
     }),
   });

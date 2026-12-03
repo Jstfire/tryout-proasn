@@ -64,7 +64,7 @@ function resolveClientMeta(pathname: string): ClientMetaEntry {
   if (clean === '/AsesmenProASN/leaderboard') {
     return {
       title: 'Papan Peringkat Nasional Tryout ProASN 2026 | ProASN Arena',
-      description: 'Peringkat akumulasi, simulasi penuh, dan Flash Card peserta Tryout ProASN 2026.',
+      description: 'Peringkat Akumulasi Total, Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, dan Review Soal Salah peserta Tryout ProASN 2026.',
       canonical: `${ORIGIN}/AsesmenProASN/leaderboard`,
       robots: allow,
     };
