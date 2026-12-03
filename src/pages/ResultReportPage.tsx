@@ -212,6 +212,7 @@ export const ResultReportPage: React.FC = () => {
           {detail && (
             <MyAsnDetailKompetensi
               detail={detail}
+              riasec={riasec}
               activityTitle={`Profiling Talenta ProASN - ${(att.setId || att.mode.replace('_', ' ')).toUpperCase()}`}
               yearLabel={att.finishedAt ? String(new Date(att.finishedAt).getFullYear()) : '2026'}
               jpmPercent={att.jpmPercent}

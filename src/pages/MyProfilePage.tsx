@@ -497,6 +497,7 @@ export const MyProfilePage: React.FC = () => {
           {report.detail && (
             <MyAsnDetailKompetensi
               detail={report.detail}
+              riasec={report.riasec}
               activityTitle={activityTitle}
               yearLabel={activityYear}
               jpmPercent={report.jpmPercent}

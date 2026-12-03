@@ -53,6 +53,7 @@ interface BrandLockupProps {
   markClassName?: string;
   variant?: 'color' | 'reversed' | 'badge';
   compact?: boolean;
+  hideSubtitleOnMobile?: boolean;
 }
 
 export const BrandLockup: React.FC<BrandLockupProps> = ({
@@ -60,15 +61,16 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({
   markClassName = 'w-8 h-8',
   variant = 'color',
   compact = false,
+  hideSubtitleOnMobile = false,
 }) => {
   const isRev = variant === 'reversed';
   return (
-    <span className="inline-flex items-center gap-2.5 shrink-0">
+    <span className="inline-flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
       <BrandMark className={markClassName} variant={variant} decorative />
       {!compact && (
-        <span className="leading-none text-left">
+        <span className="leading-none text-left min-w-0">
           <span
-            className={`block font-display font-bold tracking-tight text-base sm:text-[17px] ${
+            className={`block font-display font-bold tracking-tight text-sm sm:text-[17px] truncate ${
               isRev ? 'text-white' : 'text-[var(--text-primary)]'
             }`}
           >
@@ -76,7 +78,7 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({
           </span>
           {subtitle && (
             <span
-              className={`block text-[11px] font-medium mt-0.5 ${
+              className={`${hideSubtitleOnMobile ? 'hidden sm:block' : 'block'} text-[11px] font-medium mt-0.5 ${
                 isRev ? 'text-slate-300' : 'text-[var(--text-muted)]'
               }`}
             >

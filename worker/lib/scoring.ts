@@ -36,38 +36,86 @@ export const LITDIG_META: Record<string, string> = {
   digital_safety: 'Keamanan Digital (Digital Safety)',
 };
 
-export const RIASEC_META: Record<string, { name: string; title: string; summary: string }> = {
+export const RIASEC_META: Record<
+  string,
+  { name: string; englishName: string; title: string; summary: string; officialDesc: string }
+> = {
   R: {
     name: 'Realistic (Pelaksana Teknis)',
+    englishName: 'Realistic',
     title: 'Praktis, Terstruktur & Lapangan',
     summary: 'Menyukai aktivitas teknis nyata, instrumen lapangan, pemetaan, dan pengoperasian perangkat.',
+    officialDesc:
+      'Aktivitas yang melibatkan pekerjaan teknis praktis, pengolahan objek nyata, perangkat kerja, dan pemetaan lapangan secara sistematis. Suka pekerjaan terstruktur dengan hasil konkret, pengoperasian peralatan, serta ketelitian operasional di lapangan maupun laboratorium. Teknik, lapangan, operasional, survei.',
   },
   I: {
     name: 'Investigative (Analis & Peneliti)',
+    englishName: 'Investigative',
     title: 'Analitis, Kritis & Berbasis Data',
     summary: 'Menyukai riset, penelusuran anomali data, metode statistik, dan pemecahan masalah kompleks.',
+    officialDesc:
+      'Aktivitas yang melibatkan pengamatan, penelitian, analisis data, dan pemecahan masalah berbasis bukti secara kritis dan mendalam. Suka mengolah metode ilmiah, statistik, penelusuran anomali, serta merumuskan kajian kebijakan berbasis data. Riset, analisis data, statistik, teknologi.',
   },
   A: {
     name: 'Artistic (Kreator & Desainer)',
+    englishName: 'Artistic',
     title: 'Kreatif, Visual & Inovatif',
     summary: 'Menyukai desain informasi, visualisasi data, komunikasi kreatif, dan pendekatan non-konvensional.',
+    officialDesc:
+      'Aktivitas yang melibatkan ekspresi kreatif, perancangan visual, penyusunan narasi informasi, dan pendekatan inovatif di luar pola rutin. Suka merancang materi komunikasi publik, visualisasi data, desain layanan, dan gagasan pembaruan kreatif. Desain, komunikasi visual, publikasi, inovasi.',
   },
   S: {
     name: 'Social (Pembina & Pelayan)',
+    englishName: 'Social',
     title: 'Empatik, Edukatif & Kolaboratif',
     summary: 'Menyukai pendampingan, pelatihan, konsultasi layanan publik, dan menjaga keharmonisan tim.',
+    officialDesc:
+      'Aktivitas yang bersifat sosial atau memerlukan keterampilan berkomunikasi dengan orang lain. Suka mengajar, melatih dan memberi informasi, membantu, mengobati, menyembuhkan dan melayani dan menyapa, peduli dengan kesejahteraan diri dan kesejahteraan orang lain. Pelayanan publik, pendidikan, kesehatan, sosial.',
   },
   E: {
     name: 'Enterprising (Penggerak & Pemimpin)',
+    englishName: 'Enterprising',
     title: 'Persuasif, Strategis & Memimpin',
     summary: 'Menyukai koordinasi lintas instansi, pengambilan keputusan strategis, advokasi, dan manajemen proyek.',
+    officialDesc:
+      'Aktivitas yang melibatkan kegiatan pengelolaan/ manajerial untuk pencapaian tujuan organisasi. Suka bertemu orang, memimpin, berbicara dan mempengaruhi orang lain dalam rangka mencapai tujuan organisasi, mendorong orang lain, memberikan nilai tambah bagi pelayanan publik. Manajemen, kepemimpinan, politik, ekonomi.',
   },
   C: {
     name: 'Conventional (Tata Kelola & Kepatuhan)',
+    englishName: 'Conventional',
     title: 'Tertib, Presisi & Prosedural',
     summary: 'Menyukai kerapian administrasi, audit kelengkapan dokumen, SOP baku, dan akuntabilitas keuangan.',
+    officialDesc:
+      'Aktivitas yang memerlukan manipulasi data yang eksplisit, kegiatan administrasi, rutin dan klerikal. Suka bekerja di dalam ruangan dan pada tugas-tugas yang melibatkan pengorganisasian dan akurasi, mengikuti prosedur, bekerja dengan data atau angka, pekerjaan perencanaan dan acara. Administrasi, birokrasi, data, keuangan.',
   },
 };
+
+export const POTENSI_ASPECTS_8: Array<{
+  key: string;
+  label: string;
+  tileLabel: string;
+}> = [
+  { key: 'kemampuan_intelektual', label: 'Kemampuan Intelektual', tileLabel: 'KEMAMPUAN INTELEKTUAL' },
+  { key: 'kecerdasan_emosional', label: 'Kecerdasan Emosional', tileLabel: 'KECERDASAN EMOSIONAL' },
+  { key: 'kesadaran_diri', label: 'Kesadaran Diri', tileLabel: 'KESADARAN DIRI' },
+  { key: 'kemampuan_interpersonal', label: 'Kemampuan Interpersonal', tileLabel: 'KEMAMPUAN INTERPERSONAL' },
+  { key: 'motivasi_komitmen', label: 'Motivasi dan Komitmen', tileLabel: 'MOTIVASI DAN KOMITMEN' },
+  {
+    key: 'belajar_cepat',
+    label: 'Kemampuan Belajar Cepat dan Mengembangkan Diri',
+    tileLabel: 'BELAJAR CEPAT & KEMBANGKAN DIRI',
+  },
+  {
+    key: 'menyelesaikan_permasalahan',
+    label: 'Kemampuan Menyelesaikan Permasalahan',
+    tileLabel: 'MENYELESAIKAN PERMASALAHAN',
+  },
+  {
+    key: 'berpikir_kritis_strategis',
+    label: 'Kemampuan Berpikir Kritis dan Strategis',
+    tileLabel: 'BERPIKIR KRITIS & STRATEGIS',
+  },
+];
 
 export const NINE_BOX_RECOMMENDATIONS: Record<number, { title: string; performance: string; potential: string; action: string }> = {
   1: { title: 'Kotak 1 - Tidak Sesuai', performance: 'Di Bawah Ekspektasi', potential: 'Rendah', action: 'Evaluasi penempatan tugas, pembinaan intensif disiplin kerja, dan bimbingan teknis dasar.' },
@@ -306,11 +354,14 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
     return { key, pct, scale5, count: f.count };
   });
 
-  // 9 Mansoskul Competencies + Scale 1..4 (0.25 step) + Gap Analysis
+  // 9 Mansoskul Competencies + Scale 1..4 (0.25 step) + Target Level Scale (MyASN /targetLevel)
+  const maxTargetScale = Math.min(5, targetLvl * 1.05);
   const mansoskulDetails = Object.entries(MANSOSKUL_META).map(([key, meta]) => {
     const c = mansoskulComp[key];
     const pct = c.max > 0 ? Math.round((c.earned / c.max) * 1000) / 10 : null;
     const scale4 = pct !== null ? Math.round(((pct / 100) * 4) * 4) / 4 : null;
+    const scaleTarget =
+      pct !== null ? Math.min(5, Math.round(((pct / 100) * maxTargetScale) * 20) / 20) : null;
     const achievedLevel = pct !== null ? pctToLevel(pct) : null;
     const gap = achievedLevel !== null ? achievedLevel - targetLvl : null;
     return {
@@ -319,6 +370,7 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
       group: meta.group,
       pct,
       scale4,
+      scaleTarget,
       achievedLevel,
       targetLevel: targetLvl,
       gap,
@@ -332,6 +384,16 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
     answeredCompetencies > 0
       ? Math.round(nonNullScale4.reduce((sum, m) => sum + (m.scale4 ?? 0), 0) * 100) / 100
       : null;
+  const nonNullTarget = mansoskulDetails.filter((m) => m.scaleTarget !== null);
+  const mansoskulNilaiCapaian =
+    nonNullTarget.length > 0
+      ? Math.round(nonNullTarget.reduce((sum, m) => sum + (m.scaleTarget ?? 0), 0) * 100) / 100
+      : null;
+  const mansoskulStandarTotal = answeredCompetencies * targetLvl;
+  const mansoskulJpmPct =
+    mansoskulNilaiCapaian !== null && mansoskulStandarTotal > 0
+      ? Math.round((mansoskulNilaiCapaian / mansoskulStandarTotal) * 100)
+      : null;
   const mansoskulSummary = {
     levelKompetensi:
       nilaiKuantitatif !== null && answeredCompetencies > 0
@@ -340,9 +402,65 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
     nilaiKuantitatif,
     maxKuantitatif: 36,
     answeredCompetencies,
+    standarLevel: targetLvl,
+    nilaiCapaian: mansoskulNilaiCapaian,
+    standarTotal: mansoskulStandarTotal,
+    jpmPercent: mansoskulJpmPct,
+    jpmCategory: mansoskulJpmPct !== null ? jpmCategory(mansoskulJpmPct) : null,
   };
 
-  // 4 Literasi Digital Pillars (with official 0..5 integer scale)
+  // 8 Potensi Aspects Resmi BKN (scale 1..5 integer, total / 40)
+  const facetPctMap = new Map(potensiPsychogram.map((p) => [p.key, p.pct]));
+  const mansoPctMap = new Map(mansoskulDetails.map((m) => [m.key, m.pct]));
+  const avgAvailable = (vals: Array<number | null | undefined>, fallback: number | null): number | null => {
+    const nums = vals.filter((v): v is number => v !== null && v !== undefined);
+    if (nums.length > 0) {
+      return Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10;
+    }
+    return fallback;
+  };
+  const pctToPotScale5 = (pct: number): number => {
+    if (pct >= 88) return 5;
+    if (pct >= 70) return 4;
+    if (pct >= 52) return 3;
+    if (pct >= 34) return 2;
+    return 1;
+  };
+  const potensiAspectSources: Record<string, Array<number | null | undefined>> = {
+    kemampuan_intelektual: [facetPctMap.get('figural_matriks'), facetPctMap.get('numerik'), facetPctMap.get('verbal')],
+    kecerdasan_emosional: [facetPctMap.get('komparasi_angka'), mansoPctMap.get('integritas')],
+    kesadaran_diri: [facetPctMap.get('verbal'), mansoPctMap.get('pengembangan_diri')],
+    kemampuan_interpersonal: [facetPctMap.get('verbal'), mansoPctMap.get('komunikasi'), mansoPctMap.get('kerjasama')],
+    motivasi_komitmen: [facetPctMap.get('komparasi_angka'), mansoPctMap.get('orientasi_hasil')],
+    belajar_cepat: [facetPctMap.get('figural_pola'), facetPctMap.get('figural_rotasi')],
+    menyelesaikan_permasalahan: [facetPctMap.get('numerik'), facetPctMap.get('figural_matriks')],
+    berpikir_kritis_strategis: [facetPctMap.get('figural_matriks'), facetPctMap.get('figural_pola'), facetPctMap.get('verbal')],
+  };
+
+  const hasPotensiMeasured = secBuckets.potensi.count > 0 && scorePotensi !== null;
+  const potensiAspects8 = POTENSI_ASPECTS_8.map((asp) => {
+    if (!hasPotensiMeasured) {
+      return { ...asp, score5: null, pct: null, measured: false };
+    }
+    const aspPct = avgAvailable(potensiAspectSources[asp.key] || [], scorePotensi);
+    const score5 = aspPct !== null ? pctToPotScale5(aspPct) : null;
+    return { ...asp, score5, pct: aspPct, measured: score5 !== null };
+  });
+
+  const potNilaiCapaian = hasPotensiMeasured
+    ? potensiAspects8.reduce((sum, asp) => sum + (asp.score5 ?? 0), 0)
+    : null;
+  const potPersonJobFit =
+    potNilaiCapaian !== null ? Math.round((potNilaiCapaian / 40) * 100) : null;
+  const potensiSummary = {
+    nilaiCapaian: potNilaiCapaian,
+    maxCapaian: 40,
+    personJobFit: potPersonJobFit,
+    category:
+      potNilaiCapaian === null ? null : potNilaiCapaian >= 32 ? 'Tinggi' : potNilaiCapaian >= 24 ? 'Menengah' : 'Rendah',
+  };
+
+  // 4 Literasi Digital Pillars (with official 0..5 integer scale & standar 3/aspek = 12)
   const literasiDetails = Object.entries(LITDIG_META).map(([key, label]) => {
     const p = litdigPillars[key];
     const pct = p.max > 0 ? Math.round((p.earned / p.max) * 1000) / 10 : null;
@@ -356,6 +474,21 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
       count: p.count,
     };
   });
+
+  const hasLitdigMeasured = secBuckets.literasi_digital.count > 0;
+  const litdigCapaian = hasLitdigMeasured
+    ? literasiDetails.reduce((sum, l) => sum + l.scale5, 0)
+    : null;
+  const litdigJpmPct =
+    litdigCapaian !== null ? Math.round((litdigCapaian / 12) * 100) : null;
+  const literasiSummary = {
+    nilaiCapaian: litdigCapaian,
+    maxCapaian: 20,
+    standarPerAspek: 3,
+    standarTotal: 12,
+    jpmPercent: litdigJpmPct,
+    jpmCategory: litdigJpmPct !== null ? jpmCategory(litdigJpmPct) : null,
+  };
 
   // Tripatha RIASEC + Jalur Karier
   const riasecTotalAnswers = Object.values(riasecCounts).reduce((a, b) => a + b, 0);
@@ -438,9 +571,15 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
   }
 
   const bknSummary = {
-    potensiScale40: scorePotensi !== null ? Math.round((scorePotensi / 100) * 40 * 10) / 10 : null,
+    potensiScale40:
+      potensiSummary.nilaiCapaian !== null
+        ? potensiSummary.nilaiCapaian
+        : scorePotensi !== null
+        ? Math.round((scorePotensi / 100) * 40 * 10) / 10
+        : null,
     potensiCategory:
-      scorePotensi === null ? null : scorePotensi >= 75 ? 'Tinggi' : scorePotensi >= 58 ? 'Menengah' : 'Rendah',
+      potensiSummary.category ??
+      (scorePotensi === null ? null : scorePotensi >= 75 ? 'Tinggi' : scorePotensi >= 58 ? 'Menengah' : 'Rendah'),
     mansoskulScale36: mansoskulSummary.nilaiKuantitatif,
     mansoskulCategory:
       scoreMansoskul === null
@@ -482,9 +621,12 @@ export function computeMyAsnReport(rows: ScoredAnswerRow[], jenjangTarget = 'Ahl
       },
       bknSummary,
       potensiPsychogram,
+      potensiAspects8,
+      potensiSummary,
       mansoskul: mansoskulDetails,
       mansoskulSummary,
       literasiDigital: literasiDetails,
+      literasiSummary,
       talentAxisX,
       idpRecommendations,
     },

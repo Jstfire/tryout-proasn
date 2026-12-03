@@ -1,13 +1,21 @@
 import React, { useMemo, useState } from 'react';
-import type { LiterasiDigitalItem, MansoskulDetailItem, MyAsnDetailReport } from '../lib/types';
+import { Link } from 'react-router-dom';
+import type {
+  LiterasiDigitalItem,
+  MansoskulDetailItem,
+  MyAsnDetailReport,
+  PotensiAspectItem,
+  RiasecProfile,
+} from '../lib/types';
 import {
   KompetensiDigitalRadarChart,
   MansoskulRadarChart,
-  TeknologiInfrastrukturRadarChart,
+  PotensiRadarChart,
 } from './MyAsnCharts';
 
 interface Props {
   detail: MyAsnDetailReport;
+  riasec?: RiasecProfile | null;
   activityTitle: string;
   yearLabel?: string;
   jpmPercent?: number | null;
@@ -15,36 +23,85 @@ interface Props {
 
 const CANONICAL_MANSOSKUL: Array<{
   key: string;
-  label: string;
   tileLabel: string;
-  palette: 'blue' | 'green' | 'amber' | 'rose' | 'cyan' | 'indigo' | 'magenta';
+  label: string;
   fullSpan?: boolean;
 }> = [
-  { key: 'integritas', label: 'Integritas', tileLabel: 'INTEGRITAS', palette: 'blue' },
-  { key: 'kerjasama', label: 'Kerjasama', tileLabel: 'KERJASAMA', palette: 'green' },
-  { key: 'komunikasi', label: 'Komunikasi', tileLabel: 'KOMUNIKASI', palette: 'blue' },
-  { key: 'mengelola_perubahan', label: 'Mengelola Perubahan', tileLabel: 'MENGELOLA PERUBAHAN', palette: 'amber' },
-  { key: 'orientasi_hasil', label: 'Orientasi pada Hasil', tileLabel: 'ORIENTASI PADA HASIL', palette: 'rose' },
-  { key: 'pelayanan_publik', label: 'Pelayanan Publik', tileLabel: 'PELAYANAN PUBLIK', palette: 'cyan' },
-  { key: 'pengambilan_keputusan', label: 'Pengambilan Keputusan', tileLabel: 'PENGAMBILAN KEPUTUSAN', palette: 'indigo' },
-  { key: 'pengembangan_diri', label: 'Pengembangan Diri & Orla', tileLabel: 'PENGEMBANGAN DIRI & ORLA', palette: 'magenta' },
-  { key: 'perekat_bangsa', label: 'Perekat Bangsa', tileLabel: 'PEREKAT BANGSA', palette: 'green', fullSpan: true },
+  { key: 'integritas', tileLabel: 'INTEGRITAS', label: 'Integritas' },
+  { key: 'kerjasama', tileLabel: 'KERJASAMA', label: 'Kerjasama' },
+  { key: 'komunikasi', tileLabel: 'KOMUNIKASI', label: 'Komunikasi' },
+  { key: 'mengelola_perubahan', tileLabel: 'MENGELOLA PERUBAHAN', label: 'Mengelola Perubahan' },
+  { key: 'orientasi_hasil', tileLabel: 'ORIENTASI PADA HASIL', label: 'Orientasi pada Hasil' },
+  { key: 'pelayanan_publik', tileLabel: 'PELAYANAN PUBLIK', label: 'Pelayanan Publik' },
+  { key: 'pengambilan_keputusan', tileLabel: 'PENGAMBILAN KEPUTUSAN', label: 'Pengambilan Keputusan' },
+  { key: 'pengembangan_diri', tileLabel: 'PENGEMBANGAN DIRI & ORLA', label: 'Pengembangan Diri & Orla' },
+  { key: 'perekat_bangsa', tileLabel: 'PEREKAT BANGSA', label: 'Perekat Bangsa', fullSpan: true },
 ];
 
-const TI_SUB_PILLARS = [
-  'Tata Kelola & Tata Laksana TI',
-  'Infrastruktur Teknologi Informasi',
-  'Sistem Informasi & Multimedia',
+const CANONICAL_POTENSI_8: Array<{ key: string; label: string; tileLabel: string }> = [
+  { key: 'kemampuan_intelektual', label: 'Kemampuan Intelektual', tileLabel: 'KEMAMPUAN INTELEKTUAL' },
+  { key: 'kecerdasan_emosional', label: 'Kecerdasan Emosional', tileLabel: 'KECERDASAN EMOSIONAL' },
+  { key: 'kesadaran_diri', label: 'Kesadaran Diri', tileLabel: 'KESADARAN DIRI' },
+  { key: 'kemampuan_interpersonal', label: 'Kemampuan Interpersonal', tileLabel: 'KEMAMPUAN INTERPERSONAL' },
+  { key: 'motivasi_komitmen', label: 'Motivasi dan Komitmen', tileLabel: 'MOTIVASI DAN KOMITMEN' },
+  {
+    key: 'belajar_cepat',
+    label: 'Kemampuan Belajar Cepat dan Mengembangkan Diri',
+    tileLabel: 'BELAJAR CEPAT & KEMBANGKAN DIRI',
+  },
+  {
+    key: 'menyelesaikan_permasalahan',
+    label: 'Kemampuan Menyelesaikan Permasalahan',
+    tileLabel: 'MENYELESAIKAN PERMASALAHAN',
+  },
+  {
+    key: 'berpikir_kritis_strategis',
+    label: 'Kemampuan Berpikir Kritis dan Strategis',
+    tileLabel: 'BERPIKIR KRITIS & STRATEGIS',
+  },
 ];
 
 const KOMPETENSI_DIGITAL_ORDER: Array<{ key: string; shortLabel: string }> = [
+  { key: 'digital_skills', shortLabel: 'Digital Skill' },
   { key: 'digital_culture', shortLabel: 'Digital Culture' },
   { key: 'digital_ethics', shortLabel: 'Digital Ethic' },
   { key: 'digital_safety', shortLabel: 'Digital Safety' },
-  { key: 'digital_skills', shortLabel: 'Digital Skill' },
 ];
 
-function formatScale4(val: number | null): string {
+const RIASEC_OFFICIAL_META: Record<string, { englishName: string; officialDesc: string }> = {
+  R: {
+    englishName: 'Realistic',
+    officialDesc:
+      'Aktivitas yang melibatkan pekerjaan teknis praktis, pengolahan objek nyata, perangkat kerja, dan pemetaan lapangan secara sistematis. Suka pekerjaan terstruktur dengan hasil konkret, pengoperasian peralatan, serta ketelitian operasional di lapangan maupun laboratorium. Teknik, lapangan, operasional, survei.',
+  },
+  I: {
+    englishName: 'Investigative',
+    officialDesc:
+      'Aktivitas yang melibatkan pengamatan, penelitian, analisis data, dan pemecahan masalah berbasis bukti secara kritis dan mendalam. Suka mengolah metode ilmiah, statistik, penelusuran anomali, serta merumuskan kajian kebijakan berbasis data. Riset, analisis data, statistik, teknologi.',
+  },
+  A: {
+    englishName: 'Artistic',
+    officialDesc:
+      'Aktivitas yang melibatkan ekspresi kreatif, perancangan visual, penyusunan narasi informasi, dan pendekatan inovatif di luar pola rutin. Suka merancang materi komunikasi publik, visualisasi data, desain layanan, dan gagasan pembaruan kreatif. Desain, komunikasi visual, publikasi, inovasi.',
+  },
+  S: {
+    englishName: 'Social',
+    officialDesc:
+      'Aktivitas yang bersifat sosial atau memerlukan keterampilan berkomunikasi dengan orang lain. Suka mengajar, melatih dan memberi informasi, membantu, mengobati, menyembuhkan dan melayani dan menyapa, peduli dengan kesejahteraan diri dan kesejahteraan orang lain. Pelayanan publik, pendidikan, kesehatan, sosial.',
+  },
+  E: {
+    englishName: 'Enterprising',
+    officialDesc:
+      'Aktivitas yang melibatkan kegiatan pengelolaan/ manajerial untuk pencapaian tujuan organisasi. Suka bertemu orang, memimpin, berbicara dan mempengaruhi orang lain dalam rangka mencapai tujuan organisasi, mendorong orang lain, memberikan nilai tambah bagi pelayanan publik. Manajemen, kepemimpinan, politik, ekonomi.',
+  },
+  C: {
+    englishName: 'Conventional',
+    officialDesc:
+      'Aktivitas yang memerlukan manipulasi data yang eksplisit, kegiatan administrasi, rutin dan klerikal. Suka bekerja di dalam ruangan dan pada tugas-tugas yang melibatkan pengorganisasian dan akurasi, mengikuti prosedur, bekerja dengan data atau angka, pekerjaan perencanaan dan acara. Administrasi, birokrasi, data, keuangan.',
+  },
+};
+
+function formatDecimalShort(val: number | null): string {
   if (val === null) return '-';
   return Number(val.toFixed(2)).toString();
 }
@@ -54,22 +111,45 @@ function formatFourDecimals(val: number | null): string {
   return val.toFixed(4);
 }
 
+function jpmLabelFromPct(pct: number): string {
+  if (pct >= 90) return 'Optimal';
+  if (pct >= 70) return 'Cukup Optimal';
+  return 'Kurang Optimal';
+}
+
 export const MyAsnDetailKompetensi: React.FC<Props> = ({
   detail,
+  riasec = null,
   activityTitle,
   yearLabel = '2026',
   jpmPercent = null,
 }) => {
   const hasMansoskul = detail.mansoskul.some((m) => m.count > 0);
+  const hasPotensi =
+    (detail.scorableCounts?.potensi ?? 0) > 0 ||
+    detail.potensiPsychogram.some((p) => p.count > 0) ||
+    Boolean(detail.potensiAspects8?.some((a) => a.measured));
   const hasLiterasi = detail.literasiDigital.some((l) => l.count > 0);
+  const hasTripatha = Boolean(riasec && riasec.topDimensions && riasec.topDimensions.length > 0);
 
-  const [activeTab, setActiveTab] = useState<'mansoskul' | 'literasi' | 'emerging'>(
-    !hasMansoskul && hasLiterasi ? 'literasi' : 'mansoskul'
-  );
+  const initialTab = hasMansoskul
+    ? 'mansoskul'
+    : hasPotensi
+    ? 'potensi'
+    : hasLiterasi
+    ? 'literasi'
+    : hasTripatha
+    ? 'tripatha'
+    : 'mansoskul';
+
+  const [activeTab, setActiveTab] = useState<'mansoskul' | 'potensi' | 'literasi' | 'tripatha'>(initialTab);
   const [showSimta, setShowSimta] = useState(false);
+
+  const targetLevel = detail.mansoskulSummary?.standarLevel ?? detail.targetLevel ?? 2;
 
   const normalizedMansoskul = useMemo(() => {
     const byKey = new Map(detail.mansoskul.map((m) => [m.key, m]));
+    const maxTargetScale = Math.min(5, targetLevel * 1.05);
     return CANONICAL_MANSOSKUL.map((cfg) => {
       const existing = byKey.get(cfg.key);
       const scale4 =
@@ -78,37 +158,133 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
           : existing && typeof existing.pct === 'number'
           ? Math.round(((existing.pct / 100) * 4) * 4) / 4
           : null;
+      const scaleTarget =
+        existing && typeof existing.scaleTarget === 'number'
+          ? existing.scaleTarget
+          : existing && typeof existing.pct === 'number'
+          ? Math.min(5, Math.round(((existing.pct / 100) * maxTargetScale) * 20) / 20)
+          : scale4 !== null
+          ? Math.min(5, Math.round(((scale4 / 4) * maxTargetScale) * 20) / 20)
+          : null;
       const item: MansoskulDetailItem = existing
-        ? { ...existing, label: cfg.label, scale4 }
+        ? { ...existing, label: cfg.label, scale4, scaleTarget }
         : {
             key: cfg.key,
             label: cfg.label,
             group: cfg.key === 'perekat_bangsa' ? 'Sosial Kultural' : 'Manajerial',
             pct: null,
             scale4: null,
+            scaleTarget: null,
             achievedLevel: null,
-            targetLevel: detail.targetLevel,
+            targetLevel,
             gap: null,
             count: 0,
           };
-      return { cfg, item, scale4 };
+      return { cfg, item, scale4, scaleTarget };
     });
-  }, [detail]);
+  }, [detail.mansoskul, targetLevel]);
 
-  const summary = useMemo(() => {
-    if (detail.mansoskulSummary) return detail.mansoskulSummary;
-    const valid = normalizedMansoskul.filter((x) => x.scale4 !== null);
-    const count = valid.length;
+  const mansoskulSummary = useMemo(() => {
+    const validTarget = normalizedMansoskul.filter((x) => x.scaleTarget !== null);
+    const validScale4 = normalizedMansoskul.filter((x) => x.scale4 !== null);
+    const answeredCount = detail.mansoskulSummary?.answeredCompetencies ?? validTarget.length;
     const nilaiKuantitatif =
-      count > 0 ? Math.round(valid.reduce((acc, x) => acc + (x.scale4 ?? 0), 0) * 100) / 100 : null;
+      detail.mansoskulSummary?.nilaiKuantitatif ??
+      (validScale4.length > 0
+        ? Math.round(validScale4.reduce((acc, x) => acc + (x.scale4 ?? 0), 0) * 100) / 100
+        : null);
+    const nilaiCapaian =
+      detail.mansoskulSummary?.nilaiCapaian !== undefined
+        ? detail.mansoskulSummary.nilaiCapaian
+        : validTarget.length > 0
+        ? Math.round(validTarget.reduce((acc, x) => acc + (x.scaleTarget ?? 0), 0) * 100) / 100
+        : null;
+    const standarTotal = detail.mansoskulSummary?.standarTotal ?? answeredCount * targetLevel;
+    const mansoskulJpm =
+      detail.mansoskulSummary?.jpmPercent !== undefined
+        ? detail.mansoskulSummary.jpmPercent
+        : nilaiCapaian !== null && standarTotal > 0
+        ? Math.round((nilaiCapaian / standarTotal) * 100)
+        : null;
+    const mansoskulCat =
+      detail.mansoskulSummary?.jpmCategory ??
+      (mansoskulJpm !== null ? jpmLabelFromPct(mansoskulJpm) : null);
+
     return {
-      answeredCompetencies: count,
+      standarLevel: targetLevel,
       nilaiKuantitatif,
-      maxKuantitatif: 36,
-      levelKompetensi:
-        nilaiKuantitatif !== null && count > 0 ? Math.max(1, Math.min(4, Math.round(nilaiKuantitatif / count))) : null,
+      nilaiCapaian,
+      answeredCount,
+      jpmPercent: mansoskulJpm,
+      jpmCategory: mansoskulCat,
     };
-  }, [detail.mansoskulSummary, normalizedMansoskul]);
+  }, [detail.mansoskulSummary, normalizedMansoskul, targetLevel]);
+
+  const potensiData = useMemo(() => {
+    if (detail.potensiAspects8 && detail.potensiAspects8.length === 8) {
+      const sum = detail.potensiAspects8.reduce((s, a) => s + (a.score5 ?? 0), 0);
+      const anyMeasured = detail.potensiAspects8.some((a) => a.measured);
+      const summary = detail.potensiSummary ?? {
+        nilaiCapaian: anyMeasured ? sum : null,
+        maxCapaian: 40,
+        personJobFit: anyMeasured ? Math.round((sum / 40) * 100) : null,
+        category: anyMeasured ? (sum >= 32 ? 'Tinggi' : sum >= 24 ? 'Menengah' : 'Rendah') : null,
+      };
+      return { aspects: detail.potensiAspects8, summary };
+    }
+
+    // Legacy fallback calculation from potensiPsychogram + mansoskul for older attempts
+    const validFacets = detail.potensiPsychogram.filter((p) => p.pct !== null);
+    if (validFacets.length === 0) {
+      return {
+        aspects: CANONICAL_POTENSI_8.map((a) => ({ ...a, score5: null, pct: null, measured: false })) as PotensiAspectItem[],
+        summary: { nilaiCapaian: null, maxCapaian: 40, personJobFit: null, category: null },
+      };
+    }
+
+    const overallPotPct =
+      validFacets.reduce((acc, p) => acc + (p.pct ?? 0), 0) / Math.max(1, validFacets.length);
+    const facetMap = new Map(detail.potensiPsychogram.map((p) => [p.key, p.pct]));
+    const mansoMap = new Map(normalizedMansoskul.map((m) => [m.cfg.key, m.item.pct]));
+    const avgVals = (vals: Array<number | null | undefined>): number => {
+      const nums = vals.filter((v): v is number => v !== null && v !== undefined);
+      if (nums.length > 0) return nums.reduce((a, b) => a + b, 0) / nums.length;
+      return overallPotPct;
+    };
+    const toScore5 = (pct: number): number => {
+      if (pct >= 88) return 5;
+      if (pct >= 70) return 4;
+      if (pct >= 52) return 3;
+      if (pct >= 34) return 2;
+      return 1;
+    };
+    const srcMap: Record<string, Array<number | null | undefined>> = {
+      kemampuan_intelektual: [facetMap.get('figural_matriks'), facetMap.get('numerik'), facetMap.get('verbal')],
+      kecerdasan_emosional: [facetMap.get('komparasi_angka'), mansoMap.get('integritas')],
+      kesadaran_diri: [facetMap.get('verbal'), mansoMap.get('pengembangan_diri')],
+      kemampuan_interpersonal: [facetMap.get('verbal'), mansoMap.get('komunikasi'), mansoMap.get('kerjasama')],
+      motivasi_komitmen: [facetMap.get('komparasi_angka'), mansoMap.get('orientasi_hasil')],
+      belajar_cepat: [facetMap.get('figural_pola'), facetMap.get('figural_rotasi')],
+      menyelesaikan_permasalahan: [facetMap.get('numerik'), facetMap.get('figural_matriks')],
+      berpikir_kritis_strategis: [facetMap.get('figural_matriks'), facetMap.get('figural_pola'), facetMap.get('verbal')],
+    };
+
+    const aspects: PotensiAspectItem[] = CANONICAL_POTENSI_8.map((cfg) => {
+      const pct = Math.round(avgVals(srcMap[cfg.key] || []) * 10) / 10;
+      const score5 = toScore5(pct);
+      return { ...cfg, score5, pct, measured: true };
+    });
+    const nilaiCapaian = aspects.reduce((s, a) => s + (a.score5 ?? 0), 0);
+    return {
+      aspects,
+      summary: {
+        nilaiCapaian,
+        maxCapaian: 40,
+        personJobFit: Math.round((nilaiCapaian / 40) * 100),
+        category: nilaiCapaian >= 32 ? 'Tinggi' : nilaiCapaian >= 24 ? 'Menengah' : 'Rendah',
+      },
+    };
+  }, [detail.potensiAspects8, detail.potensiSummary, detail.potensiPsychogram, normalizedMansoskul]);
 
   const normalizedLiterasi = useMemo(() => {
     const byKey = new Map(detail.literasiDigital.map((l) => [l.key, l]));
@@ -127,6 +303,32 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
     });
   }, [detail.literasiDigital]);
 
+  const literasiSummary = useMemo(() => {
+    if (detail.literasiSummary && detail.literasiSummary.nilaiCapaian !== null) {
+      return detail.literasiSummary;
+    }
+    if (!hasLiterasi) {
+      return {
+        nilaiCapaian: null,
+        maxCapaian: 20,
+        standarPerAspek: 3,
+        standarTotal: 12,
+        jpmPercent: null,
+        jpmCategory: null,
+      };
+    }
+    const nilaiCapaian = normalizedLiterasi.reduce((s, l) => s + l.scale5, 0);
+    const jpm = Math.round((nilaiCapaian / 12) * 100);
+    return {
+      nilaiCapaian,
+      maxCapaian: 20,
+      standarPerAspek: 3,
+      standarTotal: 12,
+      jpmPercent: jpm,
+      jpmCategory: jpmLabelFromPct(jpm),
+    };
+  }, [detail.literasiSummary, hasLiterasi, normalizedLiterasi]);
+
   const mansoskulRadarItems = useMemo(() => normalizedMansoskul.map((n) => n.item), [normalizedMansoskul]);
   const literasiRadarItems = useMemo(() => normalizedLiterasi.map((n) => n.item), [normalizedLiterasi]);
 
@@ -138,47 +340,12 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
     return m;
   }, [normalizedMansoskul]);
 
-  const emergingIndicators = useMemo(() => {
-    const kognitif =
-      detail.potensiPsychogram.find((p) => p.key === 'numerik' && p.pct !== null) ||
-      detail.potensiPsychogram.find((p) => p.key === 'figural_matriks' && p.pct !== null) ||
-      detail.potensiPsychogram.find((p) => p.key === 'figural_pola' && p.pct !== null) ||
-      detail.potensiPsychogram.find((p) => p.key === 'verbal' && p.pct !== null) ||
-      detail.potensiPsychogram.find((p) => p.key === 'penalaran' && p.pct !== null) ||
-      detail.potensiPsychogram.find((p) => p.pct !== null);
-    const kogLabel =
-      kognitif?.key === 'figural_matriks'
-        ? 'Potensi Matriks Figural 3x3'
-        : kognitif?.key === 'figural_pola'
-        ? 'Potensi Penalaran Visual'
-        : kognitif?.key === 'verbal'
-        ? 'Potensi Verbal & Logika'
-        : kognitif?.key === 'penalaran'
-        ? 'Potensi Penalaran'
-        : 'Potensi Numerik & Pola Angka';
-    const perubahan = normalizedMansoskul.find((m) => m.cfg.key === 'mengelola_perubahan');
-    const skill = normalizedLiterasi.find((l) => l.key === 'digital_skills');
-    return [
-      {
-        label: 'Analisis Data & Penalaran Kritis',
-        source: kogLabel,
-        value: kognitif && kognitif.pct !== null ? `${kognitif.pct}%` : '-',
-        ratio: kognitif && kognitif.pct !== null ? kognitif.pct : 0,
-      },
-      {
-        label: 'Adaptasi Perubahan & Inovasi Kerja',
-        source: 'Mansoskul Mengelola Perubahan',
-        value: perubahan && perubahan.scale4 !== null ? `${formatScale4(perubahan.scale4)} /4` : '-',
-        ratio: perubahan && perubahan.scale4 !== null ? (perubahan.scale4 / 4) * 100 : 0,
-      },
-      {
-        label: 'Kecakapan Teknologi Digital',
-        source: 'Literasi Digital Skill',
-        value: skill && skill.item.count > 0 ? `${skill.scale5}/5` : '-',
-        ratio: skill && skill.item.count > 0 ? (skill.scale5 / 5) * 100 : 0,
-      },
-    ];
-  }, [detail.potensiPsychogram, normalizedMansoskul, normalizedLiterasi]);
+  const tabItems: Array<{ id: 'mansoskul' | 'potensi' | 'literasi' | 'tripatha'; label: string }> = [
+    { id: 'mansoskul', label: 'Manajerial & Sosiokultural' },
+    { id: 'potensi', label: 'Potensi' },
+    { id: 'literasi', label: 'Literasi Digital' },
+    { id: 'tripatha', label: 'Tripatha Karier' },
+  ];
 
   return (
     <section
@@ -202,54 +369,34 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
         </button>
       </div>
 
-      {/* 3 Equal-Width Official Tabs */}
+      {/* 4 Official MyASN Tabs (Pink Underline Active Indicator) */}
       <div
         role="tablist"
         aria-label="Kategori Detail Kompetensi MyASN"
-        className="grid grid-cols-3 border-b border-[var(--border-subtle)] bg-[var(--surface-card)]"
+        className="flex overflow-x-auto sm:grid sm:grid-cols-4 border-b border-[var(--border-subtle)] bg-[var(--surface-card)]"
       >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'mansoskul'}
-          onClick={() => setActiveTab('mansoskul')}
-          style={{
-            borderBottomColor: activeTab === 'mansoskul' ? 'var(--myasn-pink)' : 'transparent',
-            color: activeTab === 'mansoskul' ? 'var(--myasn-pink)' : 'var(--text-secondary)',
-          }}
-          className="py-3 px-2 text-center text-xs sm:text-sm font-semibold border-b-2 transition-colors duration-150 truncate"
-        >
-          Manajerial & Sosiokultural
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'literasi'}
-          onClick={() => setActiveTab('literasi')}
-          style={{
-            borderBottomColor: activeTab === 'literasi' ? 'var(--myasn-blue)' : 'transparent',
-            color: activeTab === 'literasi' ? 'var(--myasn-blue-text)' : 'var(--text-secondary)',
-          }}
-          className="py-3 px-2 text-center text-xs sm:text-sm font-semibold border-b-2 transition-colors duration-150 truncate"
-        >
-          Literasi Digital
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'emerging'}
-          onClick={() => setActiveTab('emerging')}
-          style={{
-            borderBottomColor: activeTab === 'emerging' ? 'var(--accent-primary)' : 'transparent',
-            color: activeTab === 'emerging' ? 'var(--accent-text)' : 'var(--text-secondary)',
-          }}
-          className="py-3 px-2 text-center text-xs sm:text-sm font-semibold border-b-2 transition-colors duration-150 truncate"
-        >
-          Emerging Skills
-        </button>
+        {tabItems.map((t) => {
+          const isActive = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(t.id)}
+              style={{
+                borderBottomColor: isActive ? 'var(--myasn-pink)' : 'transparent',
+                color: isActive ? 'var(--myasn-pink)' : 'var(--text-secondary)',
+              }}
+              className="py-3 px-3.5 sm:px-2 text-center text-xs sm:text-sm font-semibold border-b-2 transition-colors duration-150 whitespace-nowrap shrink-0 sm:truncate"
+            >
+              {t.label}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Collapsible SIMTA Table Overlay / Drawer (YouTube 4:10 parity) */}
+      {/* Collapsible SIMTA Table Drawer */}
       {showSimta && (
         <div className="p-4 sm:p-5 bg-[var(--surface-page)] border-b border-[var(--border-subtle)] space-y-3 enter-panel">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -290,12 +437,24 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                 { k: 'Pengambilan Keputusan', v: formatFourDecimals(simtaMap.get('pengambilan_keputusan') ?? null) },
                 { k: 'Perekat Bangsa', v: formatFourDecimals(simtaMap.get('perekat_bangsa') ?? null) },
                 {
-                  k: 'Jumlah Kuantitatif',
-                  v: summary.nilaiKuantitatif !== null ? summary.nilaiKuantitatif.toFixed(4) : '-',
+                  k: 'Jumlah Kuantitatif (Skala /4)',
+                  v: mansoskulSummary.nilaiKuantitatif !== null ? mansoskulSummary.nilaiKuantitatif.toFixed(4) : '-',
+                },
+                {
+                  k: `Nilai Capaian (Standar Level ${mansoskulSummary.standarLevel})`,
+                  v: mansoskulSummary.nilaiCapaian !== null ? mansoskulSummary.nilaiCapaian.toFixed(2) : '-',
                 },
                 { k: 'Jenis Kegiatan', v: activityTitle },
                 { k: 'Tahun', v: yearLabel },
-                { k: 'JPM', v: jpmPercent !== null ? `${jpmPercent.toFixed(2)}%` : '-' },
+                {
+                  k: 'JPM',
+                  v:
+                    mansoskulSummary.jpmPercent !== null
+                      ? `${mansoskulSummary.jpmPercent}%`
+                      : jpmPercent !== null
+                      ? `${jpmPercent.toFixed(2)}%`
+                      : '-',
+                },
               ].map((row) => (
                 <div key={row.k} className="py-2 flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-[var(--text-primary)]">{row.k}</span>
@@ -315,72 +474,74 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
               {/* Left 50%: Official 9-Axis Radar Card */}
               <div className="lg:col-span-6 surface-panel p-4 flex items-center justify-center">
                 {hasMansoskul ? (
-                  <MansoskulRadarChart items={mansoskulRadarItems} />
+                  <MansoskulRadarChart items={mansoskulRadarItems} targetLevel={mansoskulSummary.standarLevel} />
                 ) : (
                   <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-                    Belum ada butir Manajerial & Sosiokultural yang dijawab pada kategori ini.
+                    Belum ada butir Manajerial &amp; Sosiokultural yang dijawab pada kategori ini.
                   </div>
                 )}
               </div>
 
-              {/* Right 50%: 9 Pastel Metric Cards + Blue Summary Footer */}
+              {/* Right 50%: 3x3 Metric Grid + 4-Row MyASN Summary Box */}
               <div className="lg:col-span-6 surface-panel p-4 flex flex-col justify-between gap-3.5">
-                <div className="grid grid-cols-2 gap-2.5">
-                  {normalizedMansoskul.map(({ cfg, scale4 }, tileIdx) => {
-                    const bgVar = `var(--myasn-t-${cfg.palette}-bg)`;
-                    const textVar = `var(--myasn-t-${cfg.palette}-text)`;
-                    const borderVar = `var(--myasn-t-${cfg.palette}-border)`;
-                    return (
-                      <div
-                        key={cfg.key}
-                        style={{
-                          backgroundColor: bgVar,
-                          borderColor: borderVar,
-                          '--stagger-i': tileIdx,
-                        } as React.CSSProperties}
-                        className={`rounded-[var(--radius-sm)] border px-3 py-3 text-center flex flex-col justify-center card-lift stagger-item ${
-                          cfg.fullSpan ? 'col-span-2' : ''
-                        }`}
-                      >
-                        <div
-                          style={{ color: textVar }}
-                          className="text-[10px] sm:text-[11px] font-bold tracking-wide leading-tight"
-                        >
-                          {cfg.tileLabel}
-                        </div>
-                        <div className="mt-1.5 flex items-baseline justify-center gap-1">
-                          <span
-                            style={{ color: textVar }}
-                            className="text-xl sm:text-2xl font-extrabold font-mono-num leading-none"
-                          >
-                            {formatScale4(scale4)}
-                          </span>
-                          <span className="text-[11px] font-medium font-mono-num text-[var(--text-muted)]">/4</span>
-                        </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {normalizedMansoskul.map(({ cfg, scaleTarget }, tileIdx) => (
+                    <div
+                      key={cfg.key}
+                      style={{
+                        backgroundColor: 'var(--myasn-blue-soft)',
+                        '--stagger-i': tileIdx,
+                      } as React.CSSProperties}
+                      className={`rounded-[var(--radius-sm)] border border-[var(--border-subtle)] px-2.5 py-3 text-center flex flex-col justify-center card-lift stagger-item ${
+                        cfg.fullSpan ? 'col-span-2 sm:col-span-1' : ''
+                      }`}
+                    >
+                      <div className="text-[10px] font-bold tracking-wide leading-tight text-[var(--myasn-blue-text)] min-h-[24px] flex items-center justify-center">
+                        {cfg.tileLabel}
                       </div>
-                    );
-                  })}
+                      <div className="mt-1 flex items-baseline justify-center gap-1">
+                        <span className="text-lg sm:text-xl font-extrabold font-mono-num leading-none text-[var(--myasn-blue-text)]">
+                          {formatDecimalShort(scaleTarget)}
+                        </span>
+                        <span className="text-[11px] font-medium font-mono-num text-[var(--text-muted)]">
+                          /{mansoskulSummary.standarLevel}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
-                {/* Official MyASN Summary Strip */}
-                <div className="rounded-[var(--radius-sm)] bg-[var(--myasn-blue-soft)] border border-[var(--border-subtle)] px-3.5 py-2.5 space-y-2">
+                {/* Official MyASN 4-Row Summary Box */}
+                <div className="rounded-[var(--radius-sm)] bg-[var(--myasn-blue-soft)] border border-[var(--border-subtle)] px-3.5 py-3 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                    <span className="font-semibold text-[var(--text-primary)]">Level Kompetensi</span>
-                    <span className="min-w-[2.25rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-extrabold font-mono-num">
-                      {summary.levelKompetensi ?? '-'}
+                    <span className="font-medium text-[var(--text-primary)]">Standar Level</span>
+                    <span className="min-w-[2.5rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-extrabold font-mono-num">
+                      {mansoskulSummary.standarLevel}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                    <span className="font-semibold text-[var(--text-primary)]">
-                      Nilai Kuantitatif
-                      {summary.answeredCompetencies > 0 && summary.answeredCompetencies < 9 && (
+                    <span className="font-medium text-[var(--text-primary)]">
+                      Nilai Capaian
+                      {mansoskulSummary.answeredCount > 0 && mansoskulSummary.answeredCount < 9 && (
                         <span className="text-[11px] font-normal text-[var(--text-muted)] ml-1">
-                          ({summary.answeredCompetencies}/9 terukur)
+                          ({mansoskulSummary.answeredCount}/9 terukur)
                         </span>
                       )}
                     </span>
-                    <span className="min-w-[3rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-extrabold font-mono-num">
-                      {summary.nilaiKuantitatif !== null ? formatScale4(summary.nilaiKuantitatif) : '-'}
+                    <span className="min-w-[3.25rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-extrabold font-mono-num">
+                      {mansoskulSummary.nilaiCapaian !== null ? formatDecimalShort(mansoskulSummary.nilaiCapaian) : '-'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                    <span className="font-medium text-[var(--text-primary)]">Job Person Match (JPM)</span>
+                    <span className="min-w-[3.25rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-extrabold font-mono-num">
+                      {mansoskulSummary.jpmPercent !== null ? `${mansoskulSummary.jpmPercent} %` : '-'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                    <span className="font-medium text-[var(--text-primary)]">Kategori JPM</span>
+                    <span className="min-w-[4.5rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-bold">
+                      {mansoskulSummary.jpmCategory ?? '-'}
                     </span>
                   </div>
                 </div>
@@ -390,7 +551,7 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
             {detail.idpRecommendations.length > 0 && (
               <div className="surface-panel p-4 space-y-1.5">
                 <div className="text-xs font-bold text-[var(--text-primary)]">
-                  Rekomendasi Pengembangan (IDP) - Target Level {detail.targetLevel} ({detail.jenjangTarget})
+                  Rekomendasi Pengembangan (IDP) - Target Level {mansoskulSummary.standarLevel} ({detail.jenjangTarget})
                 </div>
                 {detail.idpRecommendations.map((rec, i) => (
                   <p key={i} className="text-xs text-[var(--text-secondary)] leading-relaxed">
@@ -402,56 +563,79 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
           </>
         )}
 
-        {activeTab === 'literasi' && (
-          <div className="space-y-4">
-            {/* Top Row: Dual Radar Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="surface-panel p-4 flex flex-col items-center">
-                <h3 className="text-sm font-bold text-[var(--myasn-blue-text)] mb-1">Teknologi & Infrastruktur</h3>
-                <TeknologiInfrastrukturRadarChart values={[0, 0, 0]} />
-              </div>
-              <div className="surface-panel p-4 flex flex-col items-center">
-                <h3 className="text-sm font-bold text-[var(--myasn-blue-text)] mb-1">Kompetensi Digital</h3>
-                <KompetensiDigitalRadarChart items={literasiRadarItems} />
-              </div>
+        {activeTab === 'potensi' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Left 50%: 8-Axis Potensi Radar */}
+            <div className="lg:col-span-6 surface-panel p-4 flex items-center justify-center">
+              {hasPotensi ? (
+                <PotensiRadarChart aspects={potensiData.aspects} />
+              ) : (
+                <div className="py-12 text-center text-xs text-[var(--text-muted)]">
+                  Belum ada butir Potensi Kognitif yang dijawab pada kategori ini.
+                </div>
+              )}
             </div>
 
-            {/* Bottom Row: Dual Progress Track Cards */}
-            <div className="surface-panel p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Left: Teknologi & Infrastruktur */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[var(--myasn-blue-text)]">Teknologi & Infrastruktur</h3>
-                  <span className="text-[11px] text-[var(--text-muted)]">Rumpun TI (ProASN umum = 0/5)</span>
-                </div>
-                <div className="space-y-2.5">
-                  {TI_SUB_PILLARS.map((label) => (
-                    <div
-                      key={label}
-                      style={{ backgroundColor: 'var(--myasn-blue-soft)' }}
-                      className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-3 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-[var(--myasn-blue-text)]">{label}</span>
-                        <span className="font-mono-num font-bold text-[var(--myasn-blue-text)] shrink-0">0/5</span>
-                      </div>
-                      <div
-                        style={{ backgroundColor: 'var(--myasn-blue-track)' }}
-                        className="w-full h-2 rounded-full overflow-hidden"
-                      >
-                        <div className="h-full rounded-full" style={{ width: '0%', backgroundColor: 'var(--myasn-blue)' }} />
-                      </div>
+            {/* Right 50%: 2x4 Aspect Tiles + 3-Row Summary Box */}
+            <div className="lg:col-span-6 surface-panel p-4 flex flex-col justify-between gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {potensiData.aspects.map((asp, idx) => (
+                  <div
+                    key={asp.key}
+                    style={{
+                      backgroundColor: 'var(--myasn-blue-soft)',
+                      '--stagger-i': idx,
+                    } as React.CSSProperties}
+                    className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] px-3 py-3 text-center flex flex-col justify-center card-lift stagger-item"
+                  >
+                    <div className="text-[10.5px] font-bold tracking-wide leading-tight text-[var(--myasn-blue-text)]">
+                      {asp.tileLabel}
                     </div>
-                  ))}
-                </div>
+                    <div className="mt-1.5 flex items-baseline justify-center gap-1">
+                      <span className="text-xl font-extrabold font-mono-num leading-none text-[var(--myasn-blue-text)]">
+                        {asp.score5 !== null ? asp.score5 : '-'}
+                      </span>
+                      <span className="text-[11px] font-medium font-mono-num text-[var(--text-muted)]">/5</span>
+                    </div>
+                  </div>
+                ))}
               </div>
 
-              {/* Right: Kompetensi Digital (4 Pillars) */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[var(--myasn-pink)]">Kompetensi Digital</h3>
-                  <span className="text-[11px] text-[var(--text-muted)]">Skala 0 - 5</span>
+              <div className="rounded-[var(--radius-sm)] bg-[var(--myasn-blue-soft)] border border-[var(--border-subtle)] px-3.5 py-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                  <span className="font-medium text-[var(--text-primary)]">Nilai Capaian</span>
+                  <span className="min-w-[2.75rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-extrabold font-mono-num">
+                    {potensiData.summary.nilaiCapaian !== null ? potensiData.summary.nilaiCapaian : '-'}
+                  </span>
                 </div>
+                <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                  <span className="font-medium text-[var(--text-primary)]">Person-Job Fit</span>
+                  <span className="min-w-[2.75rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-extrabold font-mono-num">
+                    {potensiData.summary.personJobFit !== null ? `${potensiData.summary.personJobFit} %` : '-'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                  <span className="font-medium text-[var(--text-primary)]">Kategori</span>
+                  <span className="min-w-[4rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-bold">
+                    {potensiData.summary.category ?? '-'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'literasi' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Left 50%: Official Capaian vs Standar Diamond Radar */}
+            <div className="lg:col-span-6 surface-panel p-4 flex flex-col items-center justify-center">
+              <KompetensiDigitalRadarChart items={literasiRadarItems} />
+            </div>
+
+            {/* Right 50%: Kompetensi Digital Pink Progress Bars + Summary Box */}
+            <div className="lg:col-span-6 surface-panel p-4 sm:p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-bold text-[var(--myasn-pink)]">Kompetensi Digital</h3>
                 <div className="space-y-2.5">
                   {normalizedLiterasi.map((pil) => {
                     const widthPct = Math.min(100, Math.max(0, (pil.scale5 / 5) * 100));
@@ -480,38 +664,78 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                     );
                   })}
                 </div>
+                <p className="text-center text-[11px] font-medium text-[var(--myasn-pink)] pt-0.5">
+                  *Nilai Capaian Maksimal per aspek adalah 5
+                </p>
+              </div>
+
+              <div className="rounded-[var(--radius-sm)] bg-[var(--myasn-blue-soft)] border border-[var(--border-subtle)] px-3.5 py-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                  <span className="font-medium text-[var(--text-primary)]">Nilai Capaian</span>
+                  <span className="min-w-[2.75rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-extrabold font-mono-num">
+                    {literasiSummary.nilaiCapaian !== null ? literasiSummary.nilaiCapaian : '-'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                  <span className="font-medium text-[var(--text-primary)]">Job Person Match (JPM)</span>
+                  <span className="min-w-[3.25rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-extrabold font-mono-num">
+                    {literasiSummary.jpmPercent !== null ? `${literasiSummary.jpmPercent} %` : '-'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                  <span className="font-medium text-[var(--text-primary)]">Kategori JPM</span>
+                  <span className="min-w-[4.5rem] px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-center text-xs font-bold">
+                    {literasiSummary.jpmCategory ?? '-'}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
         )}
 
-        {activeTab === 'emerging' && (
-          <div className="surface-panel p-5 space-y-4">
-            <div className="space-y-1">
-              <h3 className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)]">
-                Emerging Skills (Tab Resmi ke-3 Kompetensi ASN MyASN)
-              </h3>
-              <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-                Pada portal MyASN BKN, tab Emerging Skills disediakan untuk pencatatan kecakapan masa depan dan belum memiliki skor baku pada asesmen ProASN umum. Indikator di bawah ini dirangkum secara transparan dari butir yang telah Anda kerjakan pada sesi ini.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {emergingIndicators.map((ind) => (
-                <div key={ind.label} className="surface-subtle p-3.5 space-y-2">
-                  <div className="text-[11px] font-medium text-[var(--text-muted)]">{ind.source}</div>
-                  <div className="text-xs font-bold text-[var(--text-primary)]">{ind.label}</div>
-                  <div className="flex items-center justify-between text-xs pt-1">
-                    <span className="font-mono-num font-extrabold text-[var(--accent-text)]">{ind.value}</span>
+        {activeTab === 'tripatha' && (
+          <div className="space-y-3">
+            {hasTripatha && riasec ? (
+              riasec.topDimensions.slice(0, 3).map((dim, idx) => {
+                const meta = RIASEC_OFFICIAL_META[dim.code] || {
+                  englishName: dim.code,
+                  officialDesc: dim.summary,
+                };
+                const engLabel = dim.englishName || meta.englishName;
+                const desc = dim.officialDesc || meta.officialDesc || dim.summary;
+                return (
+                  <div
+                    key={dim.code}
+                    style={{ '--stagger-i': idx } as React.CSSProperties}
+                    className="surface-panel p-4 sm:p-5 flex items-start sm:items-center gap-4 card-lift stagger-item"
+                  >
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-[var(--radius-md)] bg-[var(--myasn-blue)] text-white flex flex-col items-center justify-center shrink-0">
+                      <span className="font-display text-2xl sm:text-3xl font-extrabold leading-none">
+                        {dim.code}
+                      </span>
+                      <span className="text-[10px] sm:text-[11px] font-semibold mt-1">{engLabel}</span>
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">{desc}</p>
+                    </div>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-[var(--surface-card)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[var(--accent-primary)]"
-                      style={{ width: `${Math.min(100, Math.max(0, ind.ratio))}%` }}
-                    />
-                  </div>
+                );
+              })
+            ) : (
+              <div className="surface-panel p-6 sm:p-8 text-center space-y-3">
+                <div className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                  Belum Ada Data Tripatha Karier (RIASEC)
                 </div>
-              ))}
-            </div>
+                <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-lg mx-auto leading-relaxed">
+                  Selesaikan Simulasi Penuh atau isi instrumen Tripatha Karier untuk memunculkan 3 tipe minat Holland dominan beserta deskripsinya di tab ini.
+                </p>
+                <div className="pt-1">
+                  <Link to="/AsesmenProASN/subtes" className="btn btn-primary btn-sm">
+                    Isi Tripatha Karier
+                  </Link>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

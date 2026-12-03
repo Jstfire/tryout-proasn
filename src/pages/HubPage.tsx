@@ -22,8 +22,10 @@ export const HubPage: React.FC = () => {
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
         className="border-b border-[var(--border-subtle)] nav-elevated backdrop-blur-md sticky top-0 z-30"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4">
-          <BrandLockup subtitle="Portal CAT ASN Gratis" markClassName="w-8 h-8" />
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="min-w-0 shrink">
+            <BrandLockup subtitle="Portal CAT ASN Gratis" markClassName="w-7 h-7 sm:w-8 sm:h-8" hideSubtitleOnMobile />
+          </div>
           <nav aria-label="Navigasi hub" className="hidden lg:flex items-stretch h-full gap-1.5">
             {[
               { to: '/AsesmenProASN', label: 'Arena ProASN' },
@@ -40,13 +42,14 @@ export const HubPage: React.FC = () => {
               </Link>
             ))}
           </nav>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeToggle />
             <Link to="/AsesmenProASN/login" className="hidden sm:inline-flex btn btn-ghost btn-sm">
               Masuk
             </Link>
-            <Link to="/AsesmenProASN" className="btn btn-primary btn-sm">
-              Buka Arena ProASN
+            <Link to="/AsesmenProASN" className="btn btn-primary btn-sm whitespace-nowrap px-3 sm:px-3.5">
+              <span className="sm:hidden">Buka Arena</span>
+              <span className="hidden sm:inline">Buka Arena ProASN</span>
             </Link>
           </div>
         </div>
@@ -109,17 +112,17 @@ export const HubPage: React.FC = () => {
               </p>
 
               <dl className="mt-4 border-t border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] text-xs sm:text-sm">
-                <div className="py-2 flex items-center justify-between">
-                  <dt className="text-[var(--text-muted)]">Bank Soal Unik</dt>
-                  <dd className="font-mono-num font-bold text-[var(--text-primary)]">5 Paket x 621 Butir</dd>
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)] shrink-0">Bank Soal Unik</dt>
+                  <dd className="font-mono-num font-bold text-[var(--text-primary)] text-right">5 Paket x 621 Butir</dd>
                 </div>
-                <div className="py-2 flex items-center justify-between">
-                  <dt className="text-[var(--text-muted)]">Mode Latihan</dt>
-                  <dd className="font-semibold text-[var(--text-primary)]">Simulasi, Flash Card, Blitz, Drill</dd>
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)] shrink-0">Mode Latihan</dt>
+                  <dd className="font-semibold text-[var(--text-primary)] text-right">Simulasi, Flash Card, Blitz, Drill</dd>
                 </div>
-                <div className="py-2 flex items-center justify-between">
-                  <dt className="text-[var(--text-muted)]">Akses Pengguna</dt>
-                  <dd className="font-semibold text-[var(--text-primary)]">Guest & Akun Terdaftar</dd>
+                <div className="py-2 flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-muted)] shrink-0">Akses Pengguna</dt>
+                  <dd className="font-semibold text-[var(--text-primary)] text-right">Guest & Akun Terdaftar</dd>
                 </div>
               </dl>
 

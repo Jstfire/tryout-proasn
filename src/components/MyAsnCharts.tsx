@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
-import type { LiterasiDigitalItem, MansoskulDetailItem, RiasecProfile, TalentDnaProfile } from '../lib/types';
+import type {
+  LiterasiDigitalItem,
+  MansoskulDetailItem,
+  PotensiAspectItem,
+  RiasecProfile,
+  TalentDnaProfile,
+} from '../lib/types';
 import { AnimatedNumber } from './MotionEffects';
 
 export const JpmGauge: React.FC<{ percent: number | null; category: string | null }> = ({ percent, category }) => {
@@ -385,12 +391,31 @@ function resolveScale4(item?: MansoskulDetailItem): number | null {
   return null;
 }
 
-export const MansoskulRadarChart: React.FC<{ items: MansoskulDetailItem[] }> = ({ items }) => {
+function resolveTargetScale(item: MansoskulDetailItem | undefined, targetLevel: number): number | null {
+  if (!item) return null;
+  if (typeof item.scaleTarget === 'number') return item.scaleTarget;
+  if (typeof item.pct === 'number') {
+    const maxScale = Math.min(5, targetLevel * 1.05);
+    return Math.min(5, Math.round(((item.pct / 100) * maxScale) * 20) / 20);
+  }
+  if (typeof item.scale4 === 'number') {
+    const maxScale = Math.min(5, targetLevel * 1.05);
+    return Math.min(5, Math.round(((item.scale4 / 4) * maxScale) * 20) / 20);
+  }
+  return null;
+}
+
+export const MansoskulRadarChart: React.FC<{
+  items: MansoskulDetailItem[];
+  targetLevel?: number;
+  useTargetScale?: boolean;
+}> = ({ items, targetLevel = 2, useTargetScale = true }) => {
   const byKey = new Map(items.map((it) => [it.key, it]));
   const n = MANSOSKUL_RADAR_ORDER.length;
-  const cx = 215;
-  const cy = 152;
-  const maxR = 82;
+  const cx = 220;
+  const cy = 162;
+  const maxR = 86;
+  const maxRing = useTargetScale ? Math.min(5, Math.max(3, targetLevel + 1)) : 4;
 
   const pt = (idx: number, ratio: number) => {
     const angle = (-90 + (idx * 360) / n) * (Math.PI / 180);
@@ -399,19 +424,25 @@ export const MansoskulRadarChart: React.FC<{ items: MansoskulDetailItem[] }> = (
 
   const pointsWithVal = MANSOSKUL_RADAR_ORDER.map((cfg, i) => {
     const item = byKey.get(cfg.key);
-    const val = resolveScale4(item);
-    const ratio = val !== null ? Math.min(1, Math.max(0.08, val / 4)) : 0.08;
+    const val = useTargetScale ? resolveTargetScale(item, targetLevel) : resolveScale4(item);
+    const ratio = val !== null ? Math.min(1, Math.max(0.08, val / maxRing)) : 0.08;
     return { cfg, val, item, point: pt(i, ratio), idx: i };
   });
 
   const hasAnyValue = pointsWithVal.some((p) => p.val !== null);
   const polygonPts = pointsWithVal.map((p) => `${p.point.x.toFixed(1)},${p.point.y.toFixed(1)}`).join(' ');
+  const ticks = Array.from({ length: maxRing }, (_, idx) => idx + 1);
 
   return (
     <div className="flex flex-col items-center w-full">
-      <svg viewBox="0 0 430 330" className="w-full max-w-[430px] mx-auto" role="img" aria-label="Grafik radar 9 kompetensi manajerial dan sosiokultural skala 1 sampai 4">
-        {[1, 2, 3, 4].map((ring) => {
-          const r = ring / 4;
+      <svg
+        viewBox="0 0 440 320"
+        className="w-full max-w-[440px] mx-auto"
+        role="img"
+        aria-label={`Grafik radar 9 kompetensi manajerial dan sosiokultural skala 1 sampai ${maxRing}`}
+      >
+        {ticks.map((ring) => {
+          const r = ring / maxRing;
           const pts = MANSOSKUL_RADAR_ORDER.map((_, i) => `${pt(i, r).x.toFixed(1)},${pt(i, r).y.toFixed(1)}`).join(' ');
           return <polygon key={ring} points={pts} fill="none" stroke="var(--border-subtle)" strokeWidth="1" />;
         })}
@@ -421,8 +452,8 @@ export const MansoskulRadarChart: React.FC<{ items: MansoskulDetailItem[] }> = (
           return <line key={i} x1={cx} y1={cy} x2={outer.x} y2={outer.y} stroke="var(--border-subtle)" strokeWidth="1" />;
         })}
 
-        {[1, 2, 3, 4].map((tick) => {
-          const tp = pt(0, tick / 4);
+        {ticks.map((tick) => {
+          const tp = pt(0, tick / maxRing);
           return (
             <text
               key={tick}
@@ -430,7 +461,7 @@ export const MansoskulRadarChart: React.FC<{ items: MansoskulDetailItem[] }> = (
               y={tp.y + 3}
               textAnchor="middle"
               fill="var(--text-muted)"
-              className="text-[9px] font-semibold font-mono-num"
+              className="text-[9.5px] font-semibold font-mono-num"
             >
               {tick}
             </text>
@@ -445,13 +476,13 @@ export const MansoskulRadarChart: React.FC<{ items: MansoskulDetailItem[] }> = (
                 key={p.cfg.key}
                 cx={p.point.x}
                 cy={p.point.y}
-                r="3.8"
+                r="4"
                 fill="var(--myasn-pink)"
                 stroke="var(--surface-card)"
                 strokeWidth="1.2"
               >
                 <title>
-                  {p.cfg.fullLabel}: {p.val !== null ? `${p.val} / 4` : '-'}
+                  {p.cfg.fullLabel}: {p.val !== null ? `${p.val} / ${useTargetScale ? targetLevel : 4}` : '-'}
                 </title>
               </circle>
             ))}
@@ -464,7 +495,7 @@ export const MansoskulRadarChart: React.FC<{ items: MansoskulDetailItem[] }> = (
           const rad = angleDeg * (Math.PI / 180);
           const cos = Math.cos(rad);
           const anchor: 'middle' | 'start' | 'end' = Math.abs(cos) < 0.15 ? 'middle' : cos > 0 ? 'start' : 'end';
-          const yOffset = i === 0 ? -4 : cfg.lines.length > 1 ? -4 : 3;
+          const yOffset = i === 0 ? -6 : cfg.lines.length > 1 ? -4 : 3;
 
           return (
             <text
@@ -483,13 +514,137 @@ export const MansoskulRadarChart: React.FC<{ items: MansoskulDetailItem[] }> = (
             </text>
           );
         })}
+      </svg>
+    </div>
+  );
+};
 
-        <g transform="translate(215, 306)">
-          <circle cx="-78" cy="-3.5" r="5" fill="var(--myasn-pink)" />
-          <text x="-67" y="0" fill="var(--text-secondary)" className="text-[11px] font-medium">
-            Manajerial dan Sosiokultural
-          </text>
-        </g>
+const POTENSI_RADAR_AXIS_LINES: Record<string, string[]> = {
+  kemampuan_intelektual: ['Kemampuan', 'Intelektual'],
+  kecerdasan_emosional: ['Kecerdasan', 'Emosional'],
+  kesadaran_diri: ['Kesadaran Diri'],
+  kemampuan_interpersonal: ['Kemampuan', 'Interpersonal'],
+  motivasi_komitmen: ['Motivasi dan', 'Komitmen'],
+  belajar_cepat: ['Kemampuan Belajar', 'Cepat dan', 'Mengembangkan Diri'],
+  menyelesaikan_permasalahan: ['Kemampuan', 'Menyelesaikan', 'Permasalahan'],
+  berpikir_kritis_strategis: ['Kemampuan Berpikir', 'Kritis dan', 'Strategis'],
+};
+
+const POTENSI_AXIS_ORDER = [
+  'kemampuan_intelektual',
+  'kecerdasan_emosional',
+  'kesadaran_diri',
+  'kemampuan_interpersonal',
+  'motivasi_komitmen',
+  'belajar_cepat',
+  'menyelesaikan_permasalahan',
+  'berpikir_kritis_strategis',
+];
+
+export const PotensiRadarChart: React.FC<{ aspects: PotensiAspectItem[] }> = ({ aspects }) => {
+  const byKey = new Map(aspects.map((a) => [a.key, a]));
+  const n = POTENSI_AXIS_ORDER.length;
+  const cx = 230;
+  const cy = 175;
+  const maxR = 86;
+
+  const pt = (idx: number, ratio: number) => {
+    const angle = (-90 + (idx * 360) / n) * (Math.PI / 180);
+    return { x: cx + Math.cos(angle) * maxR * ratio, y: cy + Math.sin(angle) * maxR * ratio };
+  };
+
+  const pointsWithVal = POTENSI_AXIS_ORDER.map((key, i) => {
+    const asp = byKey.get(key);
+    const val = asp?.score5 ?? null;
+    const ratio = val !== null ? Math.min(1, Math.max(0.1, val / 5)) : 0.1;
+    return { key, label: asp?.label || key, val, point: pt(i, ratio), idx: i };
+  });
+
+  const hasAnyValue = pointsWithVal.some((p) => p.val !== null);
+  const polygonPts = pointsWithVal.map((p) => `${p.point.x.toFixed(1)},${p.point.y.toFixed(1)}`).join(' ');
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <svg
+        viewBox="0 0 460 350"
+        className="w-full max-w-[460px] mx-auto"
+        role="img"
+        aria-label="Grafik radar 8 aspek potensi skala 1 sampai 5"
+      >
+        {[1, 2, 3, 4, 5].map((ring) => {
+          const r = ring / 5;
+          const pts = POTENSI_AXIS_ORDER.map((_, i) => `${pt(i, r).x.toFixed(1)},${pt(i, r).y.toFixed(1)}`).join(' ');
+          return <polygon key={ring} points={pts} fill="none" stroke="var(--border-subtle)" strokeWidth="1" />;
+        })}
+
+        {POTENSI_AXIS_ORDER.map((_, i) => {
+          const outer = pt(i, 1);
+          return <line key={i} x1={cx} y1={cy} x2={outer.x} y2={outer.y} stroke="var(--border-subtle)" strokeWidth="1" />;
+        })}
+
+        {[1, 2, 3, 4].map((tick) => {
+          const tp = pt(0, tick / 5);
+          return (
+            <text
+              key={tick}
+              x={tp.x}
+              y={tp.y + 3}
+              textAnchor="middle"
+              fill="var(--text-muted)"
+              className="text-[9.5px] font-semibold font-mono-num"
+            >
+              {tick}
+            </text>
+          );
+        })}
+
+        {hasAnyValue && (
+          <g className="radar-bloom">
+            <polygon points={polygonPts} fill="var(--myasn-pink-fill)" stroke="var(--myasn-pink)" strokeWidth="2" />
+            {pointsWithVal.map((p) => (
+              <circle
+                key={p.key}
+                cx={p.point.x}
+                cy={p.point.y}
+                r="4"
+                fill="var(--myasn-pink)"
+                stroke="var(--surface-card)"
+                strokeWidth="1.2"
+              >
+                <title>
+                  {p.label}: {p.val !== null ? `${p.val} / 5` : '-'}
+                </title>
+              </circle>
+            ))}
+          </g>
+        )}
+
+        {POTENSI_AXIS_ORDER.map((key, i) => {
+          const lines = POTENSI_RADAR_AXIS_LINES[key] || [key];
+          const lp = pt(i, 1.18);
+          const angleDeg = -90 + (i * 360) / n;
+          const rad = angleDeg * (Math.PI / 180);
+          const cos = Math.cos(rad);
+          const anchor: 'middle' | 'start' | 'end' = Math.abs(cos) < 0.15 ? 'middle' : cos > 0 ? 'start' : 'end';
+          const yOffset = i === 0 ? -16 : i === 4 ? 8 : lines.length === 3 ? -8 : lines.length === 2 ? -2 : 3;
+
+          return (
+            <text
+              key={key}
+              x={lp.x}
+              y={lp.y + yOffset}
+              textAnchor={anchor}
+              fill="var(--text-secondary)"
+              className="text-[10px] font-medium"
+            >
+              {lines.map((line, lineIdx) => (
+                <tspan key={lineIdx} x={lp.x} dy={lineIdx === 0 ? 0 : 12}>
+                  {line}
+                </tspan>
+              ))}
+            </text>
+          );
+        })}
       </svg>
     </div>
   );
@@ -591,18 +746,18 @@ export const KompetensiDigitalRadarChart: React.FC<{ items: LiterasiDigitalItem[
     return 0;
   };
 
-  // Official clockwise 4-axis diamond order in MyASN screenshot:
-  // Top: Digital Culture, Right: Digital Ethic, Bottom: Digital Safety, Left: Digital Skill
+  // Official clockwise 4-axis diamond order matching MyASN Dec 2026 screenshot:
+  // Top: Digital Skill, Right: Digital Culture, Bottom: Digital Ethic, Left: Digital Safety
   const axes = [
+    { key: 'digital_skills', label: 'Digital Skill', val: getVal('digital_skills') },
     { key: 'digital_culture', label: 'Digital Culture', val: getVal('digital_culture') },
     { key: 'digital_ethics', label: 'Digital Ethic', val: getVal('digital_ethics') },
     { key: 'digital_safety', label: 'Digital Safety', val: getVal('digital_safety') },
-    { key: 'digital_skills', label: 'Digital Skill', val: getVal('digital_skills') },
   ];
 
-  const cx = 170;
-  const cy = 114;
-  const maxR = 70;
+  const cx = 180;
+  const cy = 118;
+  const maxR = 72;
 
   const pt = (idx: number, ratio: number) => {
     const angle = (-90 + idx * 90) * (Math.PI / 180);
@@ -616,9 +771,15 @@ export const KompetensiDigitalRadarChart: React.FC<{ items: LiterasiDigitalItem[
       return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
     })
     .join(' ');
+  const standardPts = axes
+    .map((_, i) => {
+      const p = pt(i, 3 / 5);
+      return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+    })
+    .join(' ');
 
   return (
-    <svg viewBox="0 0 340 250" className="w-full max-w-[340px] mx-auto" role="img" aria-label="Grafik radar Kompetensi Digital skala 1 sampai 5">
+    <svg viewBox="0 0 360 256" className="w-full max-w-[360px] mx-auto" role="img" aria-label="Grafik radar Kompetensi Digital Capaian vs Standar skala 1 sampai 5">
       {[1, 2, 3, 4, 5].map((ring) => {
         const r = ring / 5;
         const pts = axes.map((_, i) => `${pt(i, r).x.toFixed(1)},${pt(i, r).y.toFixed(1)}`).join(' ');
@@ -637,12 +798,15 @@ export const KompetensiDigitalRadarChart: React.FC<{ items: LiterasiDigitalItem[
             y={tp.y + 3}
             textAnchor="middle"
             fill="var(--text-muted)"
-            className="text-[9px] font-semibold font-mono-num"
+            className="text-[9.5px] font-semibold font-mono-num"
           >
             {tick}
           </text>
         );
       })}
+
+      {/* Standar Reference Polygon (Level 3) */}
+      <polygon points={standardPts} fill="none" stroke="var(--myasn-blue)" strokeWidth="1.6" />
 
       {hasNonZero && (
         <g className="radar-bloom">
@@ -650,9 +814,9 @@ export const KompetensiDigitalRadarChart: React.FC<{ items: LiterasiDigitalItem[
           {axes.map((ax, i) => {
             const p = pt(i, Math.min(5, Math.max(0.2, ax.val)) / 5);
             return (
-              <circle key={ax.key} cx={p.x} cy={p.y} r="3.8" fill="var(--myasn-pink)" stroke="var(--surface-card)" strokeWidth="1.2">
+              <circle key={ax.key} cx={p.x} cy={p.y} r="4" fill="var(--myasn-pink)" stroke="var(--surface-card)" strokeWidth="1.2">
                 <title>
-                  {ax.label}: {ax.val}/5
+                  {ax.label}: {ax.val}/5 (Standar: 3/5)
                 </title>
               </circle>
             );
@@ -661,22 +825,26 @@ export const KompetensiDigitalRadarChart: React.FC<{ items: LiterasiDigitalItem[
       )}
 
       <text x={cx} y={cy - maxR - 14} textAnchor="middle" fill="var(--text-secondary)" className="text-[10.5px] font-medium">
-        Digital Culture
-      </text>
-      <text x={cx + maxR + 10} y={cy + 3} textAnchor="start" fill="var(--text-secondary)" className="text-[10.5px] font-medium">
-        Digital Ethic
-      </text>
-      <text x={cx} y={cy + maxR + 18} textAnchor="middle" fill="var(--text-secondary)" className="text-[10.5px] font-medium">
-        Digital Safety
-      </text>
-      <text x={cx - maxR - 10} y={cy + 3} textAnchor="end" fill="var(--text-secondary)" className="text-[10.5px] font-medium">
         Digital Skill
       </text>
+      <text x={cx + maxR + 10} y={cy + 3} textAnchor="start" fill="var(--text-secondary)" className="text-[10.5px] font-medium">
+        Digital Culture
+      </text>
+      <text x={cx} y={cy + maxR + 18} textAnchor="middle" fill="var(--text-secondary)" className="text-[10.5px] font-medium">
+        Digital Ethic
+      </text>
+      <text x={cx - maxR - 10} y={cy + 3} textAnchor="end" fill="var(--text-secondary)" className="text-[10.5px] font-medium">
+        Digital Safety
+      </text>
 
-      <g transform="translate(170, 226)">
-        <circle cx="-54" cy="-3.5" r="5" fill="var(--myasn-pink)" />
-        <text x="-44" y="0" fill="var(--text-secondary)" className="text-[11px] font-medium">
-          Kompetensi Digital
+      <g transform="translate(180, 236)">
+        <polygon points="-66,-9 -60,-3 -66,3 -72,-3" fill="var(--myasn-pink)" />
+        <text x="-54" y="0" fill="var(--text-secondary)" className="text-[11px] font-medium">
+          Capaian
+        </text>
+        <polygon points="16,-9 22,-3 16,3 10,-3" fill="var(--myasn-blue)" />
+        <text x="28" y="0" fill="var(--text-secondary)" className="text-[11px] font-medium">
+          Standar
         </text>
       </g>
     </svg>

@@ -98,8 +98,10 @@ export interface ActiveQuestion {
 export interface RiasecDim {
   code: string;
   name: string;
+  englishName?: string;
   title: string;
   summary: string;
+  officialDesc?: string;
   count: number;
   shown: number;
   pct: number;
@@ -139,6 +141,7 @@ export interface MansoskulDetailItem {
   group: string;
   pct: number | null;
   scale4?: number | null;
+  scaleTarget?: number | null;
   achievedLevel: number | null;
   targetLevel: number;
   gap: number | null;
@@ -150,6 +153,36 @@ export interface MansoskulSummary {
   nilaiKuantitatif: number | null;
   maxKuantitatif: number;
   answeredCompetencies: number;
+  standarLevel?: number;
+  nilaiCapaian?: number | null;
+  standarTotal?: number;
+  jpmPercent?: number | null;
+  jpmCategory?: string | null;
+}
+
+export interface PotensiAspectItem {
+  key: string;
+  label: string;
+  tileLabel: string;
+  score5: number | null;
+  pct: number | null;
+  measured: boolean;
+}
+
+export interface PotensiSummary {
+  nilaiCapaian: number | null;
+  maxCapaian: number;
+  personJobFit: number | null;
+  category: string | null;
+}
+
+export interface LiterasiSummary {
+  nilaiCapaian: number | null;
+  maxCapaian: number;
+  standarPerAspek: number;
+  standarTotal: number;
+  jpmPercent: number | null;
+  jpmCategory: string | null;
 }
 
 export interface LiterasiDigitalItem {
@@ -190,9 +223,12 @@ export interface MyAsnDetailReport {
   scorableCounts: { potensi: number; mansoskul: number; literasi_digital: number };
   bknSummary?: BknSummaryScale;
   potensiPsychogram: Array<{ key: string; pct: number | null; scale5: number | null; count: number }>;
+  potensiAspects8?: PotensiAspectItem[];
+  potensiSummary?: PotensiSummary;
   mansoskul: MansoskulDetailItem[];
   mansoskulSummary?: MansoskulSummary;
   literasiDigital: LiterasiDigitalItem[];
+  literasiSummary?: LiterasiSummary;
   talentAxisX?: TalentAxisXBreakdown;
   idpRecommendations: string[];
 }
