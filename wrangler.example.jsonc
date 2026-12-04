@@ -13,6 +13,8 @@
       "/*",
       "!/assets/*",
       "!/brand/*",
+      "!/icons/*",
+      "!/sw.js",
       "!/favicon.svg",
       "!/apple-touch-icon.png",
       "!/og-proasn.png",

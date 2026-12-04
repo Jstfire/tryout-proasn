@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, saveAttemptNonce } from '../lib/api';
 import { UserAvatar } from '../components/PresetAvatars';
+import { OfflineReadyCard } from '../components/PwaControls';
 import { ChevronRightIcon } from '../components/Icons';
 
 interface TopLeaderRow {
@@ -203,6 +204,8 @@ export const ProAsnHomePage: React.FC = () => {
           {errorMsg}
         </div>
       )}
+
+      <OfflineReadyCard />
 
       {/* Band 2: Mode Latihan */}
       <section className="space-y-4">

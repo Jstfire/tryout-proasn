@@ -24,6 +24,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from uuid import uuid4
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8799").rstrip("/")
 
@@ -85,7 +86,16 @@ def main() -> None:
     assert st == 200 and hdata["questionsLoaded"] == 3105, f"Health fail: {st} {hdata}"
     assert hdrs.get("x-content-type-options") == "nosniff", "Missing nosniff"
     assert hdrs.get("x-frame-options") == "DENY", "Missing X-Frame-Options"
-    print("[PASS] 1. Health check: 3,105 questions loaded + security headers active")
+    for pwa_path in ["/site.webmanifest", "/sw.js", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png"]:
+        st_pw, hdr_pw, _ = guest.req("GET", pwa_path)
+        assert st_pw == 200, f"PWA asset {pwa_path} returned {st_pw}"
+        if pwa_path == "/sw.js":
+            assert hdr_pw.get("service-worker-allowed") == "/", f"Missing Service-Worker-Allowed on /sw.js: {hdr_pw}"
+    st_ob, _, ob_res = guest.json("GET", "/api/offline-bank")
+    assert st_ob == 200 and ob_res["totalQuestions"] == 3105 and len(ob_res["sets"]) == 5 and len(ob_res["subtests"]) == 16, (
+        f"Offline bank fail: {st_ob}"
+    )
+    print("[PASS] 1. Health + PWA manifest/sw/icons + offline-bank (3,105 questions) + security headers active")
 
     for bad_path in ["/wp-login.php", "/.env", "/.git/config"]:
         st_b, hdrs_b, _ = guest.req("GET", bad_path)
@@ -119,265 +129,336 @@ def main() -> None:
     })
     assert st == 201 and regB["user"]["username"] == uB, f"Reg B fail: {st} {regB}"
     print("[PASS] 3. Instant registration without email verification + session cookies")
+    all_passed = False
+    try:
 
-    # 3. Avatar Preset + Magic-byte SVG 400 + Unowned Proxy 404 + Drive Upload (strict on live HTTPS)
-    st, _, prof_upd = cA.json("PATCH", "/api/auth/profile", {"presetAvatar": "asn-05", "instansi": "BPS Kab. Buton Selatan"})
-    assert st == 200 and prof_upd["user"]["avatarValue"] == "asn-05"
+        # 3. Avatar Preset + Magic-byte SVG 400 + Unowned Proxy 404 + Drive Upload (strict on live HTTPS)
+        st, _, prof_upd = cA.json("PATCH", "/api/auth/profile", {"presetAvatar": "asn-05", "instansi": "BPS Kab. Buton Selatan"})
+        assert st == 200 and prof_upd["user"]["avatarValue"] == "asn-05"
 
-    # Reject disguised SVG before Drive call
-    svg_body, svg_ct = multipart_file("file", "evil.png", "image/png", b"<svg onload=alert(1)></svg>")
-    st_svg, _, svg_res = cA.req("POST", "/api/avatars/upload", body=svg_body, headers={"Content-Type": svg_ct})
-    assert st_svg == 400, f"Disguised SVG must be 400, got {st_svg} {svg_res}"
+        # Reject disguised SVG before Drive call
+        svg_body, svg_ct = multipart_file("file", "evil.png", "image/png", b"<svg onload=alert(1)></svg>")
+        st_svg, _, svg_res = cA.req("POST", "/api/avatars/upload", body=svg_body, headers={"Content-Type": svg_ct})
+        assert st_svg == 400, f"Disguised SVG must be 400, got {st_svg} {svg_res}"
 
-    # Unowned avatar ID blocked with 404
-    st_fake, _, _ = guest.req("GET", "/api/avatars/nonexistent_drive_id_12345")
-    assert st_fake == 404, f"Unowned avatar ID must return 404, got {st_fake}"
+        # Unowned avatar ID blocked with 404
+        st_fake, _, _ = guest.req("GET", "/api/avatars/nonexistent_drive_id_12345")
+        assert st_fake == 404, f"Unowned avatar ID must return 404, got {st_fake}"
 
-    png_bytes = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
-    mp_body, mp_ct = multipart_file("file", "avatar.png", "image/png", png_bytes)
-    st_up, _, up_json = cA.json("POST", "/api/avatars/upload", body=mp_body, headers={"Content-Type": mp_ct})
-    if st_up == 503 and not is_live and up_json.get("code") == "DRIVE_UNAVAILABLE":
-        print("[PASS] 4. Avatar preset, SVG 400 rejection, unowned 404 block (local Drive upload skipped -> 503 DRIVE_UNAVAILABLE; verified on live)")
-    else:
-        assert st_up == 200 and up_json["ok"] and up_json["avatarUrl"].startswith("/api/avatars/"), f"Drive upload fail: {st_up} {up_json}"
-        st_av, hdr_av, raw_av = cA.req("GET", up_json["avatarUrl"])
-        assert st_av == 200 and hdr_av.get("content-type", "").startswith("image/"), f"Avatar proxy fail: {st_av}"
-        assert raw_av == png_bytes, "Proxied PNG bytes mismatch!"
-        st_cl, _, _ = cA.json("PATCH", "/api/auth/profile", {"presetAvatar": "asn-02"})
-        assert st_cl == 200
-        print("[PASS] 4. Google Drive avatar upload, DB-gated proxy, magic-byte SVG 400 rejection & cleanup")
+        png_bytes = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+        mp_body, mp_ct = multipart_file("file", "avatar.png", "image/png", png_bytes)
+        st_up, _, up_json = cA.json("POST", "/api/avatars/upload", body=mp_body, headers={"Content-Type": mp_ct})
+        if st_up == 503 and not is_live and up_json.get("code") == "DRIVE_UNAVAILABLE":
+            print("[PASS] 4. Avatar preset, SVG 400 rejection, unowned 404 block (local Drive upload skipped -> 503 DRIVE_UNAVAILABLE; verified on live)")
+        else:
+            assert st_up == 200 and up_json["ok"] and up_json["avatarUrl"].startswith("/api/avatars/"), f"Drive upload fail: {st_up} {up_json}"
+            st_av, hdr_av, raw_av = cA.req("GET", up_json["avatarUrl"])
+            assert st_av == 200 and hdr_av.get("content-type", "").startswith("image/"), f"Avatar proxy fail: {st_av}"
+            assert raw_av == png_bytes, "Proxied PNG bytes mismatch!"
+            st_cl, _, _ = cA.json("PATCH", "/api/auth/profile", {"presetAvatar": "asn-02"})
+            assert st_cl == 200
+            print("[PASS] 4. Google Drive avatar upload, DB-gated proxy, magic-byte SVG 400 rejection & cleanup")
 
-    # 4. Simulasi Penuh Anti-Cheat, 622 Bound & Official 16-Subtest ProASN Checks
-    st_over, _, _ = cA.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 622})
-    assert st_over == 400, f"questionCount 622 must return 400, got {st_over}"
+        # 4. Simulasi Penuh Anti-Cheat, 622 Bound & Official 16-Subtest ProASN Checks
+        st_over, _, _ = cA.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 622})
+        assert st_over == 400, f"questionCount 622 must return 400, got {st_over}"
 
-    st, _, sim_start = cA.json("POST", "/api/attempts/start", {"mode": "simulasi_penuh", "setId": "set_1"})
-    assert st == 200 and sim_start["totalQuestions"] == 621, f"Expected 621, got {sim_start}"
-    sim_id = sim_start["attemptId"]
-    sim_nonce = sim_start["sessionNonce"]
+        st, _, sim_start = cA.json("POST", "/api/attempts/start", {"mode": "simulasi_penuh", "setId": "set_1"})
+        assert st == 200 and sim_start["totalQuestions"] == 621, f"Expected 621, got {sim_start}"
+        sim_id = sim_start["attemptId"]
+        sim_nonce = sim_start["sessionNonce"]
 
-    # Bad nonce -> 409
-    st_bn, _, _ = cA.json("GET", f"/api/attempts/{sim_id}/state", headers={"X-Attempt-Nonce": "wrong_nonce"})
-    assert st_bn == 409, f"Expected 409 on bad nonce, got {st_bn}"
+        # Bad nonce -> 409
+        st_bn, _, _ = cA.json("GET", f"/api/attempts/{sim_id}/state", headers={"X-Attempt-Nonce": "wrong_nonce"})
+        assert st_bn == 409, f"Expected 409 on bad nonce, got {st_bn}"
 
-    # Initial authentic BKN Daftar Tes state (cannot jump to subtest 2!)
-    st_dt, _, dt_state = cA.json("GET", f"/api/attempts/{sim_id}/state", headers={"X-Attempt-Nonce": sim_nonce})
-    assert st_dt == 200 and dt_state["viewPhase"] == "daftar_tes", f"Expected daftar_tes, got {dt_state}"
-    assert dt_state["subtests"][0]["status"] == "pending_intro" and dt_state["subtests"][1]["status"] == "locked"
+        # Initial authentic BKN Daftar Tes state (cannot jump to subtest 2!)
+        st_dt, _, dt_state = cA.json("GET", f"/api/attempts/{sim_id}/state", headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_dt == 200 and dt_state["viewPhase"] == "daftar_tes", f"Expected daftar_tes, got {dt_state}"
+        assert dt_state["subtests"][0]["status"] == "pending_intro" and dt_state["subtests"][1]["status"] == "locked"
 
-    st_jump, _, _ = cA.json("POST", f"/api/attempts/{sim_id}/open-instruksi", {"subtestIdx": 2}, headers={"X-Attempt-Nonce": sim_nonce})
-    assert st_jump == 403, f"Expected 403 SUBTEST_LOCKED on subtest jump, got {st_jump}"
+        st_jump, _, _ = cA.json("POST", f"/api/attempts/{sim_id}/open-instruksi", {"subtestIdx": 2}, headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_jump == 403, f"Expected 403 SUBTEST_LOCKED on subtest jump, got {st_jump}"
 
-    # Open Instruksi -> Start Subtest 0
-    st_oi, _, oi_res = cA.json("POST", f"/api/attempts/{sim_id}/open-instruksi", {"subtestIdx": 0}, headers={"X-Attempt-Nonce": sim_nonce})
-    assert st_oi == 200 and oi_res["viewPhase"] == "instruksi"
-    st_ss, _, ss_res = cA.json("POST", f"/api/attempts/{sim_id}/start-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
-    assert st_ss == 200 and ss_res["viewPhase"] == "ujian" and ss_res["deadlineAt"]
+        # Open Instruksi -> Start Subtest 0
+        st_oi, _, oi_res = cA.json("POST", f"/api/attempts/{sim_id}/open-instruksi", {"subtestIdx": 0}, headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_oi == 200 and oi_res["viewPhase"] == "instruksi"
+        st_ss, _, ss_res = cA.json("POST", f"/api/attempts/{sim_id}/start-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_ss == 200 and ss_res["viewPhase"] == "ujian" and ss_res["deadlineAt"]
 
-    # Valid state -> Sub Tes I = pot_tes1_matriks (20 items, 840s, 6 options A..F + matrix3 SVG), zero answer keys
-    st_st, _, sim_state = cA.json("GET", f"/api/attempts/{sim_id}/state", headers={"X-Attempt-Nonce": sim_nonce})
-    assert st_st == 200 and len(sim_state["questions"]) == 20
-    assert sim_state["activeSubtest"]["subtest_id"] == "pot_tes1_matriks"
-    assert sim_state["activeSubtest"]["duration_sec"] == 840
-    q0 = sim_state["questions"][0]
-    assert len(q0["options"]) == 6 and q0["svgSpec"]["kind"] == "matrix3", f"Expected 6-opt 3x3 matrix, got {q0}"
-    raw_state_str = json.dumps(sim_state)
-    assert "correct_option" not in raw_state_str and "option_weights" not in raw_state_str and "explanation" not in raw_state_str
+        # Valid state -> Sub Tes I = pot_tes1_matriks (20 items, 840s, 6 options A..F + matrix3 SVG), zero answer keys
+        st_st, _, sim_state = cA.json("GET", f"/api/attempts/{sim_id}/state", headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_st == 200 and len(sim_state["questions"]) == 20
+        assert sim_state["activeSubtest"]["subtest_id"] == "pot_tes1_matriks"
+        assert sim_state["activeSubtest"]["duration_sec"] == 840
+        q0 = sim_state["questions"][0]
+        assert len(q0["options"]) == 6 and q0["svgSpec"]["kind"] == "matrix3", f"Expected 6-opt 3x3 matrix, got {q0}"
+        raw_state_str = json.dumps(sim_state)
+        assert "correct_option" not in raw_state_str and "option_weights" not in raw_state_str and "explanation" not in raw_state_str
 
-    # Cannot skip subtest before answering all 20 questions!
-    st_inc, _, inc_res = cA.json("POST", f"/api/attempts/{sim_id}/next-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
-    assert st_inc == 400 and inc_res.get("code") == "SUBTEST_INCOMPLETE", f"Expected 400 SUBTEST_INCOMPLETE, got {st_inc} {inc_res}"
+        # Cannot skip subtest before answering all 20 questions!
+        st_inc, _, inc_res = cA.json("POST", f"/api/attempts/{sim_id}/next-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_inc == 400 and inc_res.get("code") == "SUBTEST_INCOMPLETE", f"Expected 400 SUBTEST_INCOMPLETE, got {st_inc} {inc_res}"
 
-    # Answer all 20 items in Subtest 0, then advance sequentially -> returns to daftar_tes at Subtest 1!
-    for q in sim_state["questions"]:
-        st_sa, _, _ = cA.json("POST", f"/api/attempts/{sim_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": sim_nonce})
-        assert st_sa == 200
-    st_ns, _, ns_res = cA.json("POST", f"/api/attempts/{sim_id}/next-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
-    assert st_ns == 200 and ns_res["viewPhase"] == "daftar_tes" and ns_res["currentSubtestIdx"] == 1
+        # Answer all 20 items in Subtest 0, then advance sequentially -> returns to daftar_tes at Subtest 1!
+        for q in sim_state["questions"]:
+            st_sa, _, _ = cA.json("POST", f"/api/attempts/{sim_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": sim_nonce})
+            assert st_sa == 200
+        st_ns, _, ns_res = cA.json("POST", f"/api/attempts/{sim_id}/next-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_ns == 200 and ns_res["viewPhase"] == "daftar_tes" and ns_res["currentSubtestIdx"] == 1
 
-    # 3 tab switches -> flagged
-    for _ in range(3):
-        st_i, _, ires = cA.json("POST", f"/api/attempts/{sim_id}/integrity-event", {"eventType": "tab_switch"}, headers={"X-Attempt-Nonce": sim_nonce})
-        assert st_i == 200
-    assert ires["integrityStatus"] == "flagged", f"Expected flagged after 3 switches, got {ires}"
+        # 3 tab switches -> flagged
+        for _ in range(3):
+            st_i, _, ires = cA.json("POST", f"/api/attempts/{sim_id}/integrity-event", {"eventType": "tab_switch"}, headers={"X-Attempt-Nonce": sim_nonce})
+            assert st_i == 200
+        assert ires["integrityStatus"] == "flagged", f"Expected flagged after 3 switches, got {ires}"
 
-    # IDOR check by User B -> 403
-    st_idor, _, _ = cB.json("GET", f"/api/attempts/{sim_id}/result")
-    assert st_idor == 403, f"Expected 403 IDOR block, got {st_idor}"
+        # IDOR check by User B -> 403
+        st_idor, _, _ = cB.json("GET", f"/api/attempts/{sim_id}/result")
+        assert st_idor == 403, f"Expected 403 IDOR block, got {st_idor}"
 
-    # Anti-cheat: User A cannot view /result before finishing Simulasi Penuh (409)
-    st_unfin, _, unfin_res = cA.json("GET", f"/api/attempts/{sim_id}/result")
-    assert st_unfin == 409 and unfin_res.get("code") == "ATTEMPT_NOT_FINISHED", f"Expected 409 on unfinished simulasi, got {st_unfin} {unfin_res}"
+        # Anti-cheat: User A cannot view /result before finishing Simulasi Penuh (409)
+        st_unfin, _, unfin_res = cA.json("GET", f"/api/attempts/{sim_id}/result")
+        assert st_unfin == 409 and unfin_res.get("code") == "ATTEMPT_NOT_FINISHED", f"Expected 409 on unfinished simulasi, got {st_unfin} {unfin_res}"
 
-    # Anti-cheat: User A cannot open direct pembahasan for set_1 while Simulasi set_1 is active (403)
-    st_blk, _, blk_res = cA.json("GET", "/api/sets/set_1/pembahasan")
-    assert st_blk == 403 and blk_res.get("code") == "ACTIVE_EXAM_BLOCK", f"Expected 403 ACTIVE_EXAM_BLOCK, got {st_blk} {blk_res}"
+        # Anti-cheat: User A cannot open direct pembahasan for set_1 or offline-bank while Simulasi set_1 is active (403)
+        st_blk, _, blk_res = cA.json("GET", "/api/sets/set_1/pembahasan")
+        assert st_blk == 403 and blk_res.get("code") == "ACTIVE_EXAM_BLOCK", f"Expected 403 ACTIVE_EXAM_BLOCK, got {st_blk} {blk_res}"
+        st_ob_blk, _, ob_blk_res = cA.json("GET", "/api/offline-bank")
+        assert st_ob_blk == 403 and ob_blk_res.get("code") == "ACTIVE_EXAM_BLOCK", (
+            f"Expected 403 ACTIVE_EXAM_BLOCK on /api/offline-bank, got {st_ob_blk} {ob_blk_res}"
+        )
 
-    # User B opens /sets & direct pembahasan for set_2 -> verify exact 16 subtest counts + options
-    st_sets, _, sets_res = cB.json("GET", "/api/sets")
-    assert st_sets == 200 and len(sets_res["subtests"]) == 16
-    assert [s["question_count"] for s in sets_res["subtests"]] == [20, 30, 150, 30, 40, 9, 36, 12, 12, 12, 12, 48, 48, 60, 12, 90]
-    assert [s["id"] for s in sets_res["subtests"]][5:7] == ["mansoskul_soskultural", "mansoskul_manajerial"]
+        # User B opens /sets & direct pembahasan for set_2 -> verify exact 16 subtest counts + options
+        st_sets, _, sets_res = cB.json("GET", "/api/sets")
+        assert st_sets == 200 and len(sets_res["subtests"]) == 16
+        assert [s["question_count"] for s in sets_res["subtests"]] == [20, 30, 150, 30, 40, 9, 36, 12, 12, 12, 12, 48, 48, 60, 12, 90]
+        assert [s["id"] for s in sets_res["subtests"]][5:7] == ["mansoskul_soskultural", "mansoskul_manajerial"]
 
-    st_mat, _, mat_res = cB.json("GET", "/api/sets/set_2/pembahasan?subtestId=pot_tes1_matriks")
-    assert st_mat == 200 and len(mat_res["questions"]) == 20 and len(mat_res["questions"][0]["options"]) == 6
-    st_study, _, study_res = cB.json("GET", "/api/sets/set_2/pembahasan?subtestId=pot_tes3_komparasi")
-    assert st_study == 200 and len(study_res["questions"]) == 150 and len(study_res["questions"][0]["options"]) == 2
-    st_man, _, man_res = cB.json("GET", "/api/sets/set_2/pembahasan?subtestId=mansoskul_manajerial")
-    assert st_man == 200 and len(man_res["questions"]) == 36 and len(man_res["questions"][0]["options"]) == 3
-    st_dna, _, dna_res = cB.json("GET", "/api/sets/set_2/pembahasan?subtestId=talent_dna")
-    assert st_dna == 200 and len(dna_res["questions"]) == 90 and all("%" not in o["text"] for o in dna_res["questions"][0]["options"])
+        st_mat, _, mat_res = cB.json("GET", "/api/sets/set_2/pembahasan?subtestId=pot_tes1_matriks")
+        assert st_mat == 200 and len(mat_res["questions"]) == 20 and len(mat_res["questions"][0]["options"]) == 6
+        st_study, _, study_res = cB.json("GET", "/api/sets/set_2/pembahasan?subtestId=pot_tes3_komparasi")
+        assert st_study == 200 and len(study_res["questions"]) == 150 and len(study_res["questions"][0]["options"]) == 2
+        st_man, _, man_res = cB.json("GET", "/api/sets/set_2/pembahasan?subtestId=mansoskul_manajerial")
+        assert st_man == 200 and len(man_res["questions"]) == 36 and len(man_res["questions"][0]["options"]) == 3
+        st_dna, _, dna_res = cB.json("GET", "/api/sets/set_2/pembahasan?subtestId=talent_dna")
+        assert st_dna == 200 and len(dna_res["questions"]) == 90 and all("%" not in o["text"] for o in dna_res["questions"][0]["options"])
 
-    # Per-subtest random shuffling check
-    _, _, sim_b = cB.json("POST", "/api/attempts/start", {"mode": "simulasi_penuh", "setId": "set_1"})
-    cB.json("POST", f"/api/attempts/{sim_b['attemptId']}/open-instruksi", {"subtestIdx": 0}, headers={"X-Attempt-Nonce": sim_b["sessionNonce"]})
-    cB.json("POST", f"/api/attempts/{sim_b['attemptId']}/start-subtest", {}, headers={"X-Attempt-Nonce": sim_b["sessionNonce"]})
-    _, _, sim_b_state = cB.json("GET", f"/api/attempts/{sim_b['attemptId']}/state", headers={"X-Attempt-Nonce": sim_b["sessionNonce"]})
-    seq_a = [q["questionId"] for q in sim_state["questions"]]
-    seq_b = [q["questionId"] for q in sim_b_state["questions"]]
-    assert seq_a != seq_b and set(seq_a) == set(seq_b), "Simulasi Penuh subtest questions were not shuffled!"
-    assert sim_b_state["subtests"][1]["status"] == "locked"
-    print("[PASS] 5. Anti-cheat + Official BKN Sequential Flow (no subtest skip, 20/20 lock, Matriks 6-opt, 16 subtests)")
+        # Per-subtest random shuffling check
+        _, _, sim_b = cB.json("POST", "/api/attempts/start", {"mode": "simulasi_penuh", "setId": "set_1"})
+        cB.json("POST", f"/api/attempts/{sim_b['attemptId']}/open-instruksi", {"subtestIdx": 0}, headers={"X-Attempt-Nonce": sim_b["sessionNonce"]})
+        cB.json("POST", f"/api/attempts/{sim_b['attemptId']}/start-subtest", {}, headers={"X-Attempt-Nonce": sim_b["sessionNonce"]})
+        _, _, sim_b_state = cB.json("GET", f"/api/attempts/{sim_b['attemptId']}/state", headers={"X-Attempt-Nonce": sim_b["sessionNonce"]})
+        seq_a = [q["questionId"] for q in sim_state["questions"]]
+        seq_b = [q["questionId"] for q in sim_b_state["questions"]]
+        assert seq_a != seq_b and set(seq_a) == set(seq_b), "Simulasi Penuh subtest questions were not shuffled!"
+        assert sim_b_state["subtests"][1]["status"] == "locked"
+        print("[PASS] 5. Anti-cheat + Official BKN Sequential Flow (no subtest skip, 20/20 lock, Matriks 6-opt, 16 subtests)")
 
-    # 5. Guest Flash Card (enriched answer + key + explanation + non-repeating across sessions!)
-    st, _, g_start = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 363})
-    assert st == 200 and g_start["isGuest"] is True and g_start["totalQuestions"] == 363
-    g_id, g_nonce = g_start["attemptId"], g_start["sessionNonce"]
-    guest_seen_qids = []
-    for _ in range(3):
-        _, _, gs = guest.json("GET", f"/api/attempts/{g_id}/state", headers={"X-Attempt-Nonce": g_nonce})
-        card = gs["currentCard"]
-        guest_seen_qids.append(card["questionId"])
-        _, _, ans_res = guest.json("POST", f"/api/attempts/{g_id}/answer", {"itemId": card["itemId"], "selectedDisplayKey": card["options"][0]["key"]}, headers={"X-Attempt-Nonce": g_nonce})
-        assert ans_res.get("explanation") and ans_res.get("correctDisplayKey") and ans_res.get("selectedText") and ans_res.get("correctText"), f"Missing enriched FC feedback: {ans_res}"
-        guest.json("POST", f"/api/attempts/{g_id}/next-card", {}, headers={"X-Attempt-Nonce": g_nonce})
-    _, _, gs4 = guest.json("GET", f"/api/attempts/{g_id}/state", headers={"X-Attempt-Nonce": g_nonce})
-    guest_seen_qids.append(gs4["currentCard"]["questionId"])
-    guest.json("POST", f"/api/attempts/{g_id}/finish", {}, headers={"X-Attempt-Nonce": g_nonce})
-    st_gr, _, g_res = guest.json("GET", f"/api/attempts/{g_id}/result?review=1")
-    assert st_gr == 200 and g_res["isGuest"] is True and g_res["attempt"]["answeredCount"] == 3 and len(g_res["reviewItems"]) == 3
+        # 5. Guest Flash Card (enriched answer + key + explanation + non-repeating across sessions!)
+        st, _, g_start = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 363})
+        assert st == 200 and g_start["isGuest"] is True and g_start["totalQuestions"] == 363
+        g_id, g_nonce = g_start["attemptId"], g_start["sessionNonce"]
+        guest_seen_qids = []
+        for _ in range(3):
+            _, _, gs = guest.json("GET", f"/api/attempts/{g_id}/state", headers={"X-Attempt-Nonce": g_nonce})
+            card = gs["currentCard"]
+            guest_seen_qids.append(card["questionId"])
+            _, _, ans_res = guest.json("POST", f"/api/attempts/{g_id}/answer", {"itemId": card["itemId"], "selectedDisplayKey": card["options"][0]["key"]}, headers={"X-Attempt-Nonce": g_nonce})
+            assert ans_res.get("explanation") and ans_res.get("correctDisplayKey") and ans_res.get("selectedText") and ans_res.get("correctText"), f"Missing enriched FC feedback: {ans_res}"
+            guest.json("POST", f"/api/attempts/{g_id}/next-card", {}, headers={"X-Attempt-Nonce": g_nonce})
+        _, _, gs4 = guest.json("GET", f"/api/attempts/{g_id}/state", headers={"X-Attempt-Nonce": g_nonce})
+        guest_seen_qids.append(gs4["currentCard"]["questionId"])
+        guest.json("POST", f"/api/attempts/{g_id}/finish", {}, headers={"X-Attempt-Nonce": g_nonce})
+        st_gr, _, g_res = guest.json("GET", f"/api/attempts/{g_id}/result?review=1")
+        assert st_gr == 200 and g_res["isGuest"] is True and g_res["attempt"]["answeredCount"] == 3 and len(g_res["reviewItems"]) == 3
 
-    _, _, g_start2 = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 20})
-    g_id2, g_n2 = g_start2["attemptId"], g_start2["sessionNonce"]
-    for _ in range(4):
-        _, _, gs2 = guest.json("GET", f"/api/attempts/{g_id2}/state", headers={"X-Attempt-Nonce": g_n2})
-        qid2 = gs2["currentCard"]["questionId"]
-        assert qid2 not in guest_seen_qids, f"Flash Card repeated previous question {qid2}!"
-        guest.json("POST", f"/api/attempts/{g_id2}/answer", {"itemId": gs2["currentCard"]["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": g_n2})
-        guest.json("POST", f"/api/attempts/{g_id2}/next-card", {}, headers={"X-Attempt-Nonce": g_n2})
-    print("[PASS] 6. Guest Mode Flash Card (enriched key/answer/pembahasan, non-repeating cards, early finish)")
+        _, _, g_start2 = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 20})
+        g_id2, g_n2 = g_start2["attemptId"], g_start2["sessionNonce"]
+        for _ in range(4):
+            _, _, gs2 = guest.json("GET", f"/api/attempts/{g_id2}/state", headers={"X-Attempt-Nonce": g_n2})
+            qid2 = gs2["currentCard"]["questionId"]
+            assert qid2 not in guest_seen_qids, f"Flash Card repeated previous question {qid2}!"
+            guest.json("POST", f"/api/attempts/{g_id2}/answer", {"itemId": gs2["currentCard"]["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": g_n2})
+            guest.json("POST", f"/api/attempts/{g_id2}/next-card", {}, headers={"X-Attempt-Nonce": g_n2})
+        print("[PASS] 6. Guest Mode Flash Card (enriched key/answer/pembahasan, non-repeating cards, early finish)")
 
-    # 6. User A clean Flash Card + Tripatha + Talent DNA continuous slider -> Leaderboard & Privacy
-    _, _, fc_s = cA.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 20})
-    fc_id, fc_n = fc_s["attemptId"], fc_s["sessionNonce"]
-    for _ in range(4):
-        _, _, fs = cA.json("GET", f"/api/attempts/{fc_id}/state", headers={"X-Attempt-Nonce": fc_n})
-        card = fs["currentCard"]
-        cA.json("POST", f"/api/attempts/{fc_id}/answer", {"itemId": card["itemId"], "selectedDisplayKey": card["options"][0]["key"]}, headers={"X-Attempt-Nonce": fc_n})
-        cA.json("POST", f"/api/attempts/{fc_id}/next-card", {}, headers={"X-Attempt-Nonce": fc_n})
-    cA.json("POST", f"/api/attempts/{fc_id}/finish", {}, headers={"X-Attempt-Nonce": fc_n})
+        # 6. User A clean Flash Card + Tripatha + Talent DNA continuous slider -> Leaderboard & Privacy
+        _, _, fc_s = cA.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 20})
+        fc_id, fc_n = fc_s["attemptId"], fc_s["sessionNonce"]
+        for _ in range(4):
+            _, _, fs = cA.json("GET", f"/api/attempts/{fc_id}/state", headers={"X-Attempt-Nonce": fc_n})
+            card = fs["currentCard"]
+            cA.json("POST", f"/api/attempts/{fc_id}/answer", {"itemId": card["itemId"], "selectedDisplayKey": card["options"][0]["key"]}, headers={"X-Attempt-Nonce": fc_n})
+            cA.json("POST", f"/api/attempts/{fc_id}/next-card", {}, headers={"X-Attempt-Nonce": fc_n})
+        cA.json("POST", f"/api/attempts/{fc_id}/finish", {}, headers={"X-Attempt-Nonce": fc_n})
 
-    # Tripatha RIASEC drill for User A
-    _, _, tr_s = cA.json("POST", "/api/attempts/start", {"mode": "subtes_drill", "sectionOrSubtest": "tripatha", "questionCount": 20})
-    tr_id, tr_n = tr_s["attemptId"], tr_s["sessionNonce"]
-    _, _, tr_state = cA.json("GET", f"/api/attempts/{tr_id}/state", headers={"X-Attempt-Nonce": tr_n})
-    for q in tr_state["questions"]:
-        cA.json("POST", f"/api/attempts/{tr_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": tr_n})
-    cA.json("POST", f"/api/attempts/{tr_id}/finish", {}, headers={"X-Attempt-Nonce": tr_n})
-    _, _, tr_res = cA.json("GET", f"/api/attempts/{tr_id}/result")
-    assert tr_res["attempt"]["riasec"] and sum(t["count"] for t in tr_res["attempt"]["riasec"]["careerTracks"]) > 0, f"CareerTracks empty: {tr_res}"
+        # Tripatha RIASEC drill for User A
+        _, _, tr_s = cA.json("POST", "/api/attempts/start", {"mode": "subtes_drill", "sectionOrSubtest": "tripatha", "questionCount": 20})
+        tr_id, tr_n = tr_s["attemptId"], tr_s["sessionNonce"]
+        _, _, tr_state = cA.json("GET", f"/api/attempts/{tr_id}/state", headers={"X-Attempt-Nonce": tr_n})
+        for q in tr_state["questions"]:
+            cA.json("POST", f"/api/attempts/{tr_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": tr_n})
+        cA.json("POST", f"/api/attempts/{tr_id}/finish", {}, headers={"X-Attempt-Nonce": tr_n})
+        _, _, tr_res = cA.json("GET", f"/api/attempts/{tr_id}/result")
+        assert tr_res["attempt"]["riasec"] and sum(t["count"] for t in tr_res["attempt"]["riasec"]["careerTracks"]) > 0, f"CareerTracks empty: {tr_res}"
 
-    # Talent DNA continuous slider check (sliderValue=83)
-    _, _, dna_s = cA.json("POST", "/api/attempts/start", {"mode": "subtes_drill", "sectionOrSubtest": "talent_dna", "questionCount": 5})
-    dna_id, dna_n = dna_s["attemptId"], dna_s["sessionNonce"]
-    _, _, dna_state = cA.json("GET", f"/api/attempts/{dna_id}/state", headers={"X-Attempt-Nonce": dna_n})
-    for q in dna_state["questions"]:
-        st_da, _, da_res = cA.json("POST", f"/api/attempts/{dna_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "E", "sliderValue": 83}, headers={"X-Attempt-Nonce": dna_n})
-        assert st_da == 200 and da_res["earnedScore"] == 83, f"Slider value not saved: {da_res}"
-    cA.json("POST", f"/api/attempts/{dna_id}/finish", {}, headers={"X-Attempt-Nonce": dna_n})
-    _, _, dna_fin = cA.json("GET", f"/api/attempts/{dna_id}/result")
-    assert dna_fin["attempt"]["talentDna"] and dna_fin["attempt"]["talentDna"]["top10"][0]["score"] == 83.0, f"Talent DNA slider avg != 83: {dna_fin}"
+        # Talent DNA continuous slider check (sliderValue=83)
+        _, _, dna_s = cA.json("POST", "/api/attempts/start", {"mode": "subtes_drill", "sectionOrSubtest": "talent_dna", "questionCount": 5})
+        dna_id, dna_n = dna_s["attemptId"], dna_s["sessionNonce"]
+        _, _, dna_state = cA.json("GET", f"/api/attempts/{dna_id}/state", headers={"X-Attempt-Nonce": dna_n})
+        for q in dna_state["questions"]:
+            st_da, _, da_res = cA.json("POST", f"/api/attempts/{dna_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "E", "sliderValue": 83}, headers={"X-Attempt-Nonce": dna_n})
+            assert st_da == 200 and da_res["earnedScore"] == 83, f"Slider value not saved: {da_res}"
+        cA.json("POST", f"/api/attempts/{dna_id}/finish", {}, headers={"X-Attempt-Nonce": dna_n})
+        _, _, dna_fin = cA.json("GET", f"/api/attempts/{dna_id}/result")
+        assert dna_fin["attempt"]["talentDna"] and dna_fin["attempt"]["talentDna"]["top10"][0]["score"] == 83.0, f"Talent DNA slider avg != 83: {dna_fin}"
 
-    # Blitz Sprint check (25 items, answer lock on repeat -> 409 ALREADY_ANSWERED, and finish -> result)
-    _, _, bz_s = cA.json("POST", "/api/attempts/start", {"mode": "blitz_sprint"})
-    assert bz_s["totalQuestions"] == 25, f"Blitz sprint expected 25, got {bz_s}"
-    bz_id, bz_n = bz_s["attemptId"], bz_s["sessionNonce"]
-    _, _, bz_st = cA.json("GET", f"/api/attempts/{bz_id}/state", headers={"X-Attempt-Nonce": bz_n})
-    bz_q0 = bz_st["questions"][0]
-    st_ba1, _, bz_ans1 = cA.json("POST", f"/api/attempts/{bz_id}/answer", {"itemId": bz_q0["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": bz_n})
-    assert st_ba1 == 200 and bz_ans1.get("explanation")
-    st_ba2, _, bz_ans2 = cA.json("POST", f"/api/attempts/{bz_id}/answer", {"itemId": bz_q0["itemId"], "selectedDisplayKey": "B"}, headers={"X-Attempt-Nonce": bz_n})
-    assert st_ba2 == 409 and bz_ans2.get("code") == "ALREADY_ANSWERED", f"Expected 409 ALREADY_ANSWERED in blitz, got {st_ba2} {bz_ans2}"
-    st_bf, _, _ = cA.json("POST", f"/api/attempts/{bz_id}/finish", {}, headers={"X-Attempt-Nonce": bz_n})
-    assert st_bf == 200
-    st_br, _, bz_res = cA.json("GET", f"/api/attempts/{bz_id}/result?review=1")
-    assert st_br == 200 and bz_res["attempt"]["answeredCount"] == 1
+        # Blitz Sprint check (25 items, answer lock on repeat -> 409 ALREADY_ANSWERED, and finish -> result)
+        _, _, bz_s = cA.json("POST", "/api/attempts/start", {"mode": "blitz_sprint"})
+        assert bz_s["totalQuestions"] == 25, f"Blitz sprint expected 25, got {bz_s}"
+        bz_id, bz_n = bz_s["attemptId"], bz_s["sessionNonce"]
+        _, _, bz_st = cA.json("GET", f"/api/attempts/{bz_id}/state", headers={"X-Attempt-Nonce": bz_n})
+        bz_q0 = bz_st["questions"][0]
+        st_ba1, _, bz_ans1 = cA.json("POST", f"/api/attempts/{bz_id}/answer", {"itemId": bz_q0["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": bz_n})
+        assert st_ba1 == 200 and bz_ans1.get("explanation")
+        st_ba2, _, bz_ans2 = cA.json("POST", f"/api/attempts/{bz_id}/answer", {"itemId": bz_q0["itemId"], "selectedDisplayKey": "B"}, headers={"X-Attempt-Nonce": bz_n})
+        assert st_ba2 == 409 and bz_ans2.get("code") == "ALREADY_ANSWERED", f"Expected 409 ALREADY_ANSWERED in blitz, got {st_ba2} {bz_ans2}"
+        st_bf, _, _ = cA.json("POST", f"/api/attempts/{bz_id}/finish", {}, headers={"X-Attempt-Nonce": bz_n})
+        assert st_bf == 200
+        st_br, _, bz_res = cA.json("GET", f"/api/attempts/{bz_id}/result?review=1")
+        assert st_br == 200 and bz_res["attempt"]["answeredCount"] == 1
 
-    # Scorable Subtes Drill check + Bookmark for Review Salah
-    _, _, dr_s = cA.json("POST", "/api/attempts/start", {"mode": "subtes_drill", "sectionOrSubtest": "pot_tes2_numerik", "questionCount": 5})
-    dr_id, dr_n = dr_s["attemptId"], dr_s["sessionNonce"]
-    _, _, dr_st = cA.json("GET", f"/api/attempts/{dr_id}/state", headers={"X-Attempt-Nonce": dr_n})
-    for q in dr_st["questions"][:2]:
-        cA.json("POST", f"/api/attempts/{dr_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": dr_n})
-    st_bm, _, bm_res = cA.json("POST", f"/api/attempts/{dr_id}/bookmark", {"questionId": dr_st["questions"][0]["questionId"]})
-    assert st_bm == 200 and bm_res["isBookmarked"] is True, f"Bookmark failed: {bm_res}"
-    st_df, _, _ = cA.json("POST", f"/api/attempts/{dr_id}/finish", {}, headers={"X-Attempt-Nonce": dr_n})
-    assert st_df == 200
+        # Scorable Subtes Drill check + Bookmark for Review Salah
+        _, _, dr_s = cA.json("POST", "/api/attempts/start", {"mode": "subtes_drill", "sectionOrSubtest": "pot_tes2_numerik", "questionCount": 5})
+        dr_id, dr_n = dr_s["attemptId"], dr_s["sessionNonce"]
+        _, _, dr_st = cA.json("GET", f"/api/attempts/{dr_id}/state", headers={"X-Attempt-Nonce": dr_n})
+        for q in dr_st["questions"][:2]:
+            cA.json("POST", f"/api/attempts/{dr_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": dr_n})
+        st_bm, _, bm_res = cA.json("POST", f"/api/attempts/{dr_id}/bookmark", {"questionId": dr_st["questions"][0]["questionId"]})
+        assert st_bm == 200 and bm_res["isBookmarked"] is True, f"Bookmark failed: {bm_res}"
+        st_df, _, _ = cA.json("POST", f"/api/attempts/{dr_id}/finish", {}, headers={"X-Attempt-Nonce": dr_n})
+        assert st_df == 200
 
-    # Review Salah check (using bookmarked/wrong items)
-    st_rv_s, _, rv_s = cA.json("POST", "/api/attempts/start", {"mode": "review_salah"})
-    assert st_rv_s == 200 and rv_s["totalQuestions"] >= 1, f"Review salah start failed: {rv_s}"
-    rv_id, rv_n = rv_s["attemptId"], rv_s["sessionNonce"]
-    _, _, rv_st = cA.json("GET", f"/api/attempts/{rv_id}/state", headers={"X-Attempt-Nonce": rv_n})
-    cA.json("POST", f"/api/attempts/{rv_id}/answer", {"itemId": rv_st["questions"][0]["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": rv_n})
-    st_rv_f, _, _ = cA.json("POST", f"/api/attempts/{rv_id}/finish", {}, headers={"X-Attempt-Nonce": rv_n})
-    assert st_rv_f == 200
+        # Review Salah check (using bookmarked/wrong items)
+        st_rv_s, _, rv_s = cA.json("POST", "/api/attempts/start", {"mode": "review_salah"})
+        assert st_rv_s == 200 and rv_s["totalQuestions"] >= 1, f"Review salah start failed: {rv_s}"
+        rv_id, rv_n = rv_s["attemptId"], rv_s["sessionNonce"]
+        _, _, rv_st = cA.json("GET", f"/api/attempts/{rv_id}/state", headers={"X-Attempt-Nonce": rv_n})
+        cA.json("POST", f"/api/attempts/{rv_id}/answer", {"itemId": rv_st["questions"][0]["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": rv_n})
+        st_rv_f, _, _ = cA.json("POST", f"/api/attempts/{rv_id}/finish", {}, headers={"X-Attempt-Nonce": rv_n})
+        assert st_rv_f == 200
 
-    # Verify ALL Leaderboard tabs (akumulasi, flashcard, blitz, drill, review)
-    _, _, lb_akum = cB.json("GET", "/api/leaderboard?tab=akumulasi")
-    _, _, lb_fc = cB.json("GET", "/api/leaderboard?tab=flashcard")
-    _, _, lb_bz_best = cB.json("GET", "/api/leaderboard?tab=blitz&view=best")
-    _, _, lb_bz_att = cB.json("GET", "/api/leaderboard?tab=blitz&view=attempts")
-    _, _, lb_dr_all = cB.json("GET", "/api/leaderboard?tab=drill")
-    _, _, lb_dr_sub = cB.json("GET", "/api/leaderboard?tab=drill&subtest=pot_tes2_numerik")
-    _, _, lb_rv = cB.json("GET", "/api/leaderboard?tab=review")
+        # Verify ALL Leaderboard tabs (akumulasi, flashcard, blitz, drill, review)
+        _, _, lb_akum = cB.json("GET", "/api/leaderboard?tab=akumulasi")
+        _, _, lb_fc = cB.json("GET", "/api/leaderboard?tab=flashcard")
+        _, _, lb_bz_best = cB.json("GET", "/api/leaderboard?tab=blitz&view=best")
+        _, _, lb_bz_att = cB.json("GET", "/api/leaderboard?tab=blitz&view=attempts")
+        _, _, lb_dr_all = cB.json("GET", "/api/leaderboard?tab=drill")
+        _, _, lb_dr_sub = cB.json("GET", "/api/leaderboard?tab=drill&subtest=pot_tes2_numerik")
+        _, _, lb_rv = cB.json("GET", "/api/leaderboard?tab=review")
 
-    ak_uA = next((e for e in lb_akum["entries"] if e["username"] == uA), None)
-    assert ak_uA is not None, "User A missing from akumulasi leaderboard"
-    mc = ak_uA.get("modeCounts", {})
-    assert mc.get("flashcard", 0) >= 1 and mc.get("blitz_sprint", 0) >= 1 and mc.get("subtes_drill", 0) >= 1 and mc.get("review_salah", 0) >= 1, (
-        f"Expected all played modes in akumulasi modeCounts, got {mc}"
-    )
-    assert any(e["username"] == uA for e in lb_fc["entries"]), "User A missing from flashcard leaderboard"
-    assert any(e["username"] == uA for e in lb_bz_best["entries"]), "User A missing from blitz best leaderboard"
-    assert any(e["username"] == uA for e in lb_bz_att["entries"]), "User A missing from blitz attempts leaderboard"
-    assert any(e["username"] == uA for e in lb_dr_all["entries"]), "User A missing from drill leaderboard"
-    assert any(e["username"] == uA for e in lb_dr_sub["entries"]), "User A missing from drill pot_tes2_numerik leaderboard"
-    assert any(e["username"] == uA for e in lb_rv["entries"]), "User A missing from review leaderboard"
+        ak_uA = next((e for e in lb_akum["entries"] if e["username"] == uA), None)
+        assert ak_uA is not None, "User A missing from akumulasi leaderboard"
+        mc = ak_uA.get("modeCounts", {})
+        assert mc.get("flashcard", 0) >= 1 and mc.get("blitz_sprint", 0) >= 1 and mc.get("subtes_drill", 0) >= 1 and mc.get("review_salah", 0) >= 1, (
+            f"Expected all played modes in akumulasi modeCounts, got {mc}"
+        )
+        assert any(e["username"] == uA for e in lb_fc["entries"]), "User A missing from flashcard leaderboard"
+        assert any(e["username"] == uA for e in lb_bz_best["entries"]), "User A missing from blitz best leaderboard"
+        assert any(e["username"] == uA for e in lb_bz_att["entries"]), "User A missing from blitz attempts leaderboard"
+        assert any(e["username"] == uA for e in lb_dr_all["entries"]), "User A missing from drill leaderboard"
+        assert any(e["username"] == uA for e in lb_dr_sub["entries"]), "User A missing from drill pot_tes2_numerik leaderboard"
+        assert any(e["username"] == uA for e in lb_rv["entries"]), "User A missing from review leaderboard"
 
-    # Verify ALL Profile /api/profile/me tabs (akumulasi, blitz, drill, review)
-    st_pa, _, prof_ak = cA.json("GET", "/api/profile/me?tab=akumulasi")
-    assert st_pa == 200 and prof_ak["summary"]["byMode"]["blitz_sprint"]["sessions"] >= 1
-    assert prof_ak["summary"]["byMode"]["subtes_drill"]["sessions"] >= 3
-    assert prof_ak["summary"]["byMode"]["review_salah"]["sessions"] >= 1
-    assert len(prof_ak.get("recentAttempts", [])) >= 5
-    for ptab in ("blitz", "drill", "review"):
-        st_pt, _, prof_t = cA.json("GET", f"/api/profile/me?tab={ptab}")
-        assert st_pt == 200 and prof_t["report"] is not None, f"Profile tab {ptab} missing report: {prof_t}"
+        # Verify ALL Profile /api/profile/me tabs (akumulasi, blitz, drill, review)
+        st_pa, _, prof_ak = cA.json("GET", "/api/profile/me?tab=akumulasi")
+        assert st_pa == 200 and prof_ak["summary"]["byMode"]["blitz_sprint"]["sessions"] >= 1
+        assert prof_ak["summary"]["byMode"]["subtes_drill"]["sessions"] >= 3
+        assert prof_ak["summary"]["byMode"]["review_salah"]["sessions"] >= 1
+        assert len(prof_ak.get("recentAttempts", [])) >= 5
+        for ptab in ("blitz", "drill", "review"):
+            st_pt, _, prof_t = cA.json("GET", f"/api/profile/me?tab={ptab}")
+            assert st_pt == 200 and prof_t["report"] is not None, f"Profile tab {ptab} missing report: {prof_t}"
 
-    st_pub, _, pubA = cB.json("GET", f"/api/profiles/{uA}")
-    assert st_pub == 200 and pubA["isOwnProfile"] is False
-    assert pubA["tripatha"] is not None and len(pubA["tripatha"]["hollandCode"]) == 3
-    pub_dump = json.dumps(pubA)
-    for forbidden in ["scoreOverall", "scorePotensi", "scoreMansoskul", "scoreLiterasi", "jpmPercent", "nineBoxPos", "talentDna"]:
-        assert forbidden not in pub_dump, f"PRIVACY LEAK: {forbidden} found in public profile!"
-    print("[PASS] 7. Blitz/Drill/Review + All-Mode Leaderboard & Profile + Talent DNA (83%) + Public Profile privacy")
+        st_pub, _, pubA = cB.json("GET", f"/api/profiles/{uA}")
+        assert st_pub == 200 and pubA["isOwnProfile"] is False
+        assert pubA["tripatha"] is not None and len(pubA["tripatha"]["hollandCode"]) == 3
+        pub_dump = json.dumps(pubA)
+        for forbidden in ["scoreOverall", "scorePotensi", "scoreMansoskul", "scoreLiterasi", "jpmPercent", "nineBoxPos", "talentDna"]:
+            assert forbidden not in pub_dump, f"PRIVACY LEAK: {forbidden} found in public profile!"
 
-    # Clean up synthetic QA test accounts
-    for cli in (cA, cB):
-        st_del, _, _ = cli.json("DELETE", "/api/auth/me")
-        assert st_del == 200, f"Cleanup DELETE /api/auth/me failed: {st_del}"
-    print("[PASS] 8. QA test accounts cleanly deleted via DELETE /api/auth/me")
+        # Offline Sync verification (guest rejected 401 -> User B server re-grade -> idempotent replay -> cross-user 403)
+        st_ob, _, ob_data = guest.json("GET", "/api/offline-bank")
+        assert st_ob == 200 and ob_data.get("totalQuestions", 0) == 3105, f"Offline bank failed: {st_ob}"
+        mcq_qs = [q for q in ob_data["questions"] if q.get("question_type") not in ("sjt", "likert_dna", "riasec_pair") and q.get("correct_option")][:2]
+        assert len(mcq_qs) == 2
+        now_ms = int(time.time() * 1000)
+        sync_att_id = f"off_att_e2e_{uuid4().hex[:12]}"
+        sync_payload = {
+            "clientAttemptId": sync_att_id,
+            "mode": "flashcard",
+            "setId": None,
+            "subtestFilter": "scorable",
+            "startedAt": now_ms - 15000,
+            "finishedAt": now_ms,
+            "subtests": [
+                {
+                    "subtest_idx": 0,
+                    "subtest_id": "flashcard",
+                    "section_code": "MIXED",
+                    "title": "Flash Card Offline",
+                    "is_scorable": 1,
+                    "question_count": 2,
+                    "duration_sec": 40,
+                    "status": "completed",
+                    "started_at": now_ms - 15000,
+                    "completed_at": now_ms,
+                }
+            ],
+            "items": [
+                {
+                    "id": f"off_itm_{idx}_{uuid4().hex[:8]}",
+                    "subtest_idx": 0,
+                    "item_order": idx,
+                    "question_id": q["id"],
+                    "option_map_json": json.dumps({"A": "A", "B": "B", "C": "C", "D": "D", "E": "E"}),
+                    "selected_display_key": q["correct_option"],
+                    "selected_canonical_key": q["correct_option"],
+                    "response_ms": 4000,
+                    "served_at": now_ms - 12000 + idx * 4000,
+                    "answered_at": now_ms - 8000 + idx * 4000,
+                }
+                for idx, q in enumerate(mcq_qs)
+            ],
+            "bookmarks": [mcq_qs[0]["id"]],
+        }
+        st_sg, _, _ = guest.json("POST", "/api/attempts/sync-offline", sync_payload)
+        assert st_sg == 401, f"Expected 401 for guest offline sync, got {st_sg}"
+        st_sb1, _, sb1 = cB.json("POST", "/api/attempts/sync-offline", sync_payload)
+        assert st_sb1 == 200 and sb1["alreadySynced"] is False and sb1["pointsTotal"] > 0, f"Offline sync failed: {st_sb1} {sb1}"
+        st_sb2, _, sb2 = cB.json("POST", "/api/attempts/sync-offline", sync_payload)
+        assert st_sb2 == 200 and sb2["alreadySynced"] is True, f"Idempotent sync check failed: {st_sb2} {sb2}"
+        st_sa_hijack, _, _ = cA.json("POST", "/api/attempts/sync-offline", sync_payload)
+        assert st_sa_hijack == 403, f"Expected 403 cross-user hijack protection, got {st_sa_hijack}"
+        st_pb, _, prof_b = cB.json("GET", "/api/profile/me?tab=akumulasi")
+        assert st_pb == 200 and any(a["id"] == sync_att_id for a in prof_b.get("recentAttempts", [])), "Synced offline attempt missing from User B profile"
+        _, _, lb_fc2 = cA.json("GET", "/api/leaderboard?tab=flashcard")
+        assert any(e["username"] == uB for e in lb_fc2["entries"]), "User B synced offline flashcard missing from leaderboard"
+        print("[PASS] 7. Blitz/Drill/Review + All-Mode Leaderboard & Profile + Talent DNA (83%) + Public Profile privacy + Offline Sync")
+        all_passed = True
+    finally:
+        for cli in (cA, cB):
+            try:
+                st_del, _, _ = cli.json("DELETE", "/api/auth/me")
+                if all_passed:
+                    assert st_del == 200, f"Cleanup DELETE /api/auth/me failed: {st_del}"
+            except Exception as exc:
+                if all_passed:
+                    raise
+                print(f"[WARN] Cleanup failed for test user: {exc}")
+        if all_passed:
+            print("[PASS] 8. QA test accounts cleanly deleted via DELETE /api/auth/me")
 
 
 if __name__ == "__main__":

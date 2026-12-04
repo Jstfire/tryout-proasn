@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../lib/api';
 import type { UserProfile } from '../lib/types';
 
@@ -37,8 +37,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const prevUserIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     refreshUser();
+  }, [refreshUser]);
+
+  useEffect(() => {
+    const nextId = user?.id ?? null;
+    if (nextId && nextId !== prevUserIdRef.current && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('proasn:auth-changed', { detail: { userId: nextId } }));
+    }
+    prevUserIdRef.current = nextId;
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onSynced = () => {
+      refreshUser();
+    };
+    window.addEventListener('proasn:offline-synced', onSynced);
+    return () => window.removeEventListener('proasn:offline-synced', onSynced);
   }, [refreshUser]);
 
   const logout = useCallback(async () => {

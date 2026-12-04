@@ -414,6 +414,47 @@ examRoutes.get('/sets/:setId/pembahasan', async (c) => {
   });
 });
 
+// Full offline bank bundle for PWA installation & offline play (anti-cheat blocked during active online Simulasi Penuh)
+examRoutes.get('/offline-bank', async (c) => {
+  const ip = c.get('clientIp');
+  const rl = await checkRateLimit(c.env, `offline_bank:${ip}`, 30, 10 * 60 * 1000);
+  if (!rl.allowed) {
+    return c.json({ ok: false, error: 'Terlalu banyak permintaan sinkronisasi offline. Coba lagi sebentar.' }, 429);
+  }
+
+  const auth = c.get('auth');
+  if (auth.user || auth.guestTokenHash) {
+    const activeRes = await storeRpc<{ activeAttemptId: string | null }>(c.env, 'findActiveAttempt', {
+      userId: auth.user?.id || null,
+      guestTokenHash: auth.user ? null : auth.guestTokenHash,
+      mode: 'simulasi_penuh',
+      setId: null,
+    });
+    if (activeRes.activeAttemptId) {
+      return c.json(
+        {
+          ok: false,
+          error: 'Unduh paket offline dikunci sementara karena Anda sedang mengerjakan Simulasi Penuh online.',
+          code: 'ACTIVE_EXAM_BLOCK',
+          activeAttemptId: activeRes.activeAttemptId,
+        },
+        403
+      );
+    }
+  }
+
+  const bank = await getQuestionBank(c.env.DB);
+  c.header('Cache-Control', 'public, max-age=3600');
+  return c.json({
+    ok: true,
+    version: '2026-12-04-v1',
+    totalQuestions: bank.questions.length,
+    sets: bank.sets,
+    subtests: bank.subtests,
+    questions: bank.questions,
+  });
+});
+
 examRoutes.post('/attempts/start', async (c) => {
   const ip = c.get('clientIp');
   const rl = await checkRateLimit(c.env, `start:${ip}`, 60, 10 * 60 * 1000);
@@ -1301,5 +1342,308 @@ examRoutes.get('/attempts/:id/result', async (c) => {
       finishedAt: attempt.finished_at,
     },
     reviewItems,
+  });
+});
+
+const SyncOfflineSchema = z.object({
+  clientAttemptId: z.string().regex(/^off_att_[a-zA-Z0-9_-]{4,64}$/),
+  mode: z.enum(['simulasi_penuh', 'flashcard', 'subtes_drill', 'blitz_sprint', 'review_salah']),
+  setId: z.enum(['set_1', 'set_2', 'set_3', 'set_4', 'set_5']).nullable().optional(),
+  subtestFilter: z.string().max(40).nullable().optional(),
+  startedAt: z.number().int().min(1_600_000_000_000).max(4_100_000_000_000),
+  finishedAt: z.number().int().min(1_600_000_000_000).max(4_100_000_000_000).nullable().optional(),
+  violationCount: z.number().int().min(0).max(1000).optional(),
+  integrityEvents: z
+    .array(
+      z.object({
+        id: z.string().max(64).optional(),
+        event_type: z.string().max(40),
+        detail: z.string().max(200).nullable().optional(),
+        created_at: z.number().int(),
+      })
+    )
+    .max(50)
+    .optional(),
+  subtests: z
+    .array(
+      z.object({
+        subtest_idx: z.number().int().min(0).max(32),
+        subtest_id: z.string().max(64),
+        section_code: z.string().max(24),
+        title: z.string().max(120),
+        is_scorable: z.number().int().min(0).max(1),
+        question_count: z.number().int().min(0).max(1000),
+        duration_sec: z.number().int().min(0).max(86400),
+        status: z.string().max(24),
+        started_at: z.number().int().nullable().optional(),
+        deadline_at: z.number().int().nullable().optional(),
+        completed_at: z.number().int().nullable().optional(),
+      })
+    )
+    .min(1)
+    .max(32),
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        subtest_idx: z.number().int().min(0).max(32),
+        item_order: z.number().int().min(0).max(1000),
+        question_id: z.string().min(1).max(64),
+        option_map_json: z.string().max(500).optional(),
+        selected_display_key: z.enum(['A', 'B', 'C', 'D', 'E', 'F']).nullable().optional(),
+        selected_canonical_key: z.enum(['A', 'B', 'C', 'D', 'E', 'F']).nullable().optional(),
+        slider_value: z.number().int().min(0).max(100).nullable().optional(),
+        response_ms: z.number().int().min(0).max(3_600_000).nullable().optional(),
+        served_at: z.number().int().nullable().optional(),
+        expires_at: z.number().int().nullable().optional(),
+        answered_at: z.number().int().nullable().optional(),
+      })
+    )
+    .min(1)
+    .max(650),
+  bookmarks: z.array(z.string().max(64)).max(500).optional(),
+});
+
+examRoutes.post('/attempts/sync-offline', async (c) => {
+  const auth = c.get('auth');
+  const user = auth.user;
+  if (!user) {
+    return c.json({ ok: false, error: 'Login diperlukan untuk menyinkronkan hasil latihan offline' }, 401);
+  }
+
+  const rl = await checkRateLimit(c.env, `sync-offline:${user.id}`, 30, 600_000);
+  if (!rl.allowed) {
+    return c.json({ ok: false, error: 'Terlalu sering sinkronisasi, coba beberapa menit lagi' }, 429);
+  }
+
+  const body = await c.req.json().catch(() => null);
+  const parsed = SyncOfflineSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ ok: false, error: 'Payload sinkronisasi offline tidak valid' }, 400);
+  }
+
+  const data = parsed.data;
+  const { attempt: existing } = await storeRpc<{ attempt: StoredAttempt | null }>(c.env, 'getAttempt', {
+    id: data.clientAttemptId,
+  });
+  if (existing) {
+    if (existing.user_id && existing.user_id !== user.id) {
+      return c.json({ ok: false, error: 'Attempt ID sudah dimiliki akun lain' }, 403);
+    }
+    return c.json({
+      ok: true,
+      alreadySynced: true,
+      attemptId: existing.id,
+      syncedAt: existing.finished_at ?? Date.now(),
+      scoreOverall: existing.score_overall,
+      jpmPercent: existing.jpm_percent,
+      jpmCategory: existing.jpm_category,
+      pointsTotal: existing.points_total,
+    });
+  }
+
+  const bank = await getQuestionBank(c.env.DB);
+  const now = Date.now();
+  const regradedItems: StoredAttemptItem[] = [];
+  let streakCurrent = 0;
+  let streakBest = 0;
+
+  for (const rawItem of data.items) {
+    const q = bank.byId.get(rawItem.question_id);
+    if (!q) continue;
+
+    let optionMap: Record<string, string> = { A: 'A', B: 'B', C: 'C', D: 'D', E: 'E', F: 'F' };
+    if (rawItem.option_map_json) {
+      try {
+        const parsedMap = JSON.parse(rawItem.option_map_json);
+        if (parsedMap && typeof parsedMap === 'object') {
+          optionMap = parsedMap;
+        }
+      } catch {
+        // fallback identity option map
+      }
+    }
+
+    const canonicalKey =
+      (rawItem.selected_display_key && optionMap[rawItem.selected_display_key]) ||
+      rawItem.selected_canonical_key ||
+      null;
+    const isAnswered = Boolean(canonicalKey && (rawItem.answered_at !== null || rawItem.selected_display_key || rawItem.selected_canonical_key));
+
+    let maxScore = 1;
+    let weights: Record<string, number> | null = null;
+    if (q.question_type === 'sjt' && q.option_weights_json) {
+      weights = JSON.parse(q.option_weights_json) as Record<string, number>;
+      maxScore = Math.max(...Object.values(weights));
+    } else if (q.question_type === 'likert_dna') {
+      weights = q.option_weights_json ? (JSON.parse(q.option_weights_json) as Record<string, number>) : {};
+      maxScore = 100;
+    } else if (q.question_type === 'riasec_pair') {
+      maxScore = 0;
+    }
+
+    let isCorrect: number | null = null;
+    let earnedScore = 0;
+    let earnedPoints = 0;
+
+    if (isAnswered && canonicalKey) {
+      if (q.question_type === 'sjt' && weights) {
+        earnedScore = weights[canonicalKey] ?? 0;
+        isCorrect = earnedScore >= maxScore ? 1 : 0;
+        earnedPoints = maxScore > 0 ? Math.round((earnedScore / maxScore) * 100) : 0;
+      } else if (q.question_type === 'likert_dna') {
+        isCorrect = null;
+        if (typeof rawItem.slider_value === 'number') {
+          earnedScore = Math.max(0, Math.min(100, rawItem.slider_value));
+        } else {
+          earnedScore = (weights && weights[canonicalKey]) ?? 50;
+        }
+        earnedPoints = 15;
+      } else if (q.question_type === 'riasec_pair') {
+        isCorrect = null;
+        earnedScore = 0;
+        earnedPoints = 15;
+      } else {
+        isCorrect = canonicalKey === q.correct_option ? 1 : 0;
+        earnedScore = isCorrect;
+        if (isCorrect === 1) {
+          const elapsed =
+            rawItem.served_at && rawItem.answered_at
+              ? Math.max(0, rawItem.answered_at - rawItem.served_at)
+              : rawItem.response_ms ?? 10000;
+          const speedBonus =
+            data.mode === 'flashcard' ? Math.max(0, Math.round((20000 - Math.min(elapsed, 20000)) / 400)) : 20;
+          earnedPoints = 100 + speedBonus;
+        }
+      }
+
+      if (isCorrect === 1) {
+        streakCurrent += 1;
+        streakBest = Math.max(streakBest, streakCurrent);
+      } else if (isCorrect === 0) {
+        streakCurrent = 0;
+      }
+    }
+
+    regradedItems.push({
+      id: rawItem.id,
+      subtest_idx: rawItem.subtest_idx,
+      item_order: rawItem.item_order,
+      question_id: q.id,
+      option_map_json: JSON.stringify(optionMap),
+      selected_display_key: isAnswered ? (rawItem.selected_display_key ?? canonicalKey) : null,
+      selected_canonical_key: isAnswered ? canonicalKey : null,
+      is_correct: isCorrect,
+      earned_score: earnedScore,
+      max_score: maxScore,
+      earned_points: earnedPoints,
+      response_ms: isAnswered ? (rawItem.response_ms ?? null) : null,
+      served_at: rawItem.served_at ?? data.startedAt,
+      expires_at: rawItem.expires_at ?? null,
+      answered_at: isAnswered ? (rawItem.answered_at ?? data.finishedAt ?? now) : null,
+    });
+  }
+
+  if (regradedItems.length === 0) {
+    return c.json({ ok: false, error: 'Tidak ada butir soal valid pada data sinkronisasi' }, 400);
+  }
+
+  const normalizedSubtests: StoredSubtest[] = data.subtests.map((s) => ({
+    subtest_idx: s.subtest_idx,
+    subtest_id: s.subtest_id,
+    section_code: s.section_code,
+    title: s.title,
+    is_scorable: s.is_scorable,
+    question_count: s.question_count,
+    duration_sec: s.duration_sec,
+    status: s.status === 'active' || s.status === 'pending_intro' || s.status === 'locked' ? 'completed' : s.status,
+    started_at: s.started_at ?? data.startedAt,
+    deadline_at: s.deadline_at ?? null,
+    completed_at: s.completed_at ?? data.finishedAt ?? now,
+  }));
+
+  const vCount = data.violationCount ?? 0;
+  const integrityStatus = vCount >= 3 ? 'flagged' : vCount > 0 ? 'warned' : 'clean';
+  const draftAttempt: StoredAttempt = {
+    id: data.clientAttemptId,
+    user_id: user.id,
+    guest_token_hash: null,
+    mode: data.mode,
+    set_id: data.setId ?? null,
+    subtest_filter: data.subtestFilter ?? null,
+    status: 'active',
+    session_nonce: `sync_${randomId(8)}`,
+    current_subtest_idx: Math.max(0, normalizedSubtests.length - 1),
+    current_item_idx: regradedItems.length,
+    view_phase: 'ujian',
+    total_questions: regradedItems.length,
+    answered_count: 0,
+    correct_count: 0,
+    streak_current: streakCurrent,
+    streak_best: streakBest,
+    points_total: 0,
+    score_overall: null,
+    score_potensi: null,
+    score_mansoskul: null,
+    score_literasi: null,
+    jpm_percent: null,
+    jpm_category: null,
+    nine_box_pos: null,
+    riasec: null,
+    talentDna: null,
+    detail: null,
+    violation_count: vCount,
+    integrity_status: integrityStatus,
+    integrity_events: (data.integrityEvents ?? []).map((ev, idx) => ({
+      id: ev.id || `off_ev_${idx}_${now}`,
+      event_type: ev.event_type,
+      detail: ev.detail ?? null,
+      created_at: ev.created_at,
+    })),
+    started_at: data.startedAt,
+    expires_at: null,
+    finished_at: data.finishedAt ?? now,
+    subtests: normalizedSubtests,
+    items: regradedItems,
+  };
+
+  const finalized = await finalizeAttempt(c.env, bank, draftAttempt);
+
+  const bookmarkSet = new Set(data.bookmarks ?? []);
+  const progressEntries: Array<{ questionId: string; isCorrect: number | null; bookmark?: boolean }> = [];
+  const seenQ = new Set<string>();
+  for (const it of finalized.items) {
+    if (it.answered_at !== null && it.is_correct !== null) {
+      seenQ.add(it.question_id);
+      progressEntries.push({
+        questionId: it.question_id,
+        isCorrect: it.is_correct,
+        bookmark: bookmarkSet.has(it.question_id) ? true : undefined,
+      });
+    }
+  }
+  for (const bmQid of bookmarkSet) {
+    if (!seenQ.has(bmQid) && bank.byId.has(bmQid)) {
+      progressEntries.push({ questionId: bmQid, isCorrect: null, bookmark: true });
+    }
+  }
+  if (progressEntries.length > 0) {
+    await storeRpc(c.env, 'recordQuestionProgressBatch', {
+      userId: user.id,
+      entries: progressEntries,
+      now,
+    }).catch(() => {});
+  }
+
+  return c.json({
+    ok: true,
+    alreadySynced: false,
+    attemptId: finalized.id,
+    syncedAt: finalized.finished_at ?? now,
+    scoreOverall: finalized.score_overall,
+    jpmPercent: finalized.jpm_percent,
+    jpmCategory: finalized.jpm_category,
+    pointsTotal: finalized.points_total,
+    xpAwarded: finalized.integrity_status !== 'flagged' ? Math.max(10, finalized.points_total) : 0,
   });
 });

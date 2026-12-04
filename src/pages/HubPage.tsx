@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { BrandLockup } from '../components/BrandMark';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { OfflineReadyCard, OfflineStatusBanner } from '../components/PwaControls';
 import { usePageSeo } from '../lib/seo';
 import { ChevronRightIcon } from '../components/Icons';
 
@@ -54,6 +55,8 @@ export const HubPage: React.FC = () => {
           </div>
         </div>
       </header>
+
+      <OfflineStatusBanner />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8 page-stage-enter">
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
@@ -146,6 +149,8 @@ export const HubPage: React.FC = () => {
             </div>
           ))}
         </section>
+
+        <OfflineReadyCard />
 
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
           <span>

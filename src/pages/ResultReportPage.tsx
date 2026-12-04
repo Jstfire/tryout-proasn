@@ -63,6 +63,7 @@ export const ResultReportPage: React.FC = () => {
 
   const att = data.attempt;
   const isGuest: boolean = data.isGuest;
+  const isOffline: boolean = Boolean(data.isOffline || attemptId.startsWith('off_att_'));
   const detail = att.detail as MyAsnDetailReport | null;
   const riasec = att.riasec as RiasecProfile | null;
   const talentDna = att.talentDna as TalentDnaProfile | null;
@@ -116,7 +117,26 @@ export const ResultReportPage: React.FC = () => {
           </div>
         </div>
 
-        {isGuest && (
+        {isOffline ? (
+          <div className="pt-3.5 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm">
+            {data.syncedAt ? (
+              <span className="text-[var(--accent-text)] font-medium">
+                Hasil latihan offline ini sudah otomatis tersinkronisasi ke Profil MyASN & Leaderboard akun Anda.
+              </span>
+            ) : (
+              <>
+                <span className="text-[var(--text-secondary)]">
+                  Sesi dikerjakan di Mode Offline. Hasil akan otomatis diunggah ke akun & Leaderboard saat perangkat kembali online dan login.
+                </span>
+                {isGuest && (
+                  <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm shrink-0">
+                    Login untuk Sinkronisasi
+                  </Link>
+                )}
+              </>
+            )}
+          </div>
+        ) : isGuest && (
           <div className="pt-3.5 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm">
             <span className="text-[var(--text-secondary)]">
               Anda mengerjakan sebagai Guest. Buat akun gratis (tanpa verifikasi email) untuk menyimpan rapor MyASN dan masuk Leaderboard.

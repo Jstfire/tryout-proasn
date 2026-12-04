@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { BrandLockup } from './BrandMark';
 import { ThemeToggle } from './ThemeToggle';
 import { UserAvatar } from './PresetAvatars';
+import { InstallAppButton, OfflineStatusBanner } from './PwaControls';
 import {
   ExternalLinkIcon,
   HomeIcon,
@@ -205,6 +206,10 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
             <ThemeToggle showLabel={!collapsed} />
           </div>
 
+          <div className={collapsed ? 'flex justify-center' : ''}>
+            <InstallAppButton collapsed={collapsed} className={collapsed ? '' : 'w-full'} />
+          </div>
+
           <Link
             to="/AsesmenProASN/profil"
             title={collapsed ? `${user.name} (${user.xp} XP)` : undefined}
@@ -289,6 +294,8 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
             <span>Streak <strong className="text-[var(--text-primary)]">{user.streakBest}x</strong></span>
           </div>
         </div>
+
+        <OfflineStatusBanner />
 
         <main id="main-content" className="flex-1">
           {children}

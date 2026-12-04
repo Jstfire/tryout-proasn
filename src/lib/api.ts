@@ -1,7 +1,41 @@
+import { handleOfflineApi } from './offlineEngine';
+import { hasOfflineAttempt, saveApiSnapshot } from './offlineStore';
+
+function extractOfflineAttemptId(path: string): string | null {
+  const match = path.match(/\/attempts\/(off_att_[a-zA-Z0-9_-]+)/);
+  return match ? match[1] : null;
+}
+
+function resolveSnapshotKey(path: string): string | null {
+  try {
+    const u = new URL(path, 'https://tryout.buseldata.com');
+    const clean = u.pathname.replace(/^\/AsesmenProASN/, '');
+    if (clean === '/api/auth/me') return 'auth_me';
+    if (clean === '/api/sets') return 'sets';
+    if (clean === '/api/profile/me') {
+      return `profile_me:${u.searchParams.get('tab') || 'akumulasi'}`;
+    }
+    if (clean === '/api/leaderboard') {
+      return `leaderboard:${u.searchParams.get('tab') || 'akumulasi'}:${u.searchParams.get('setId') || 'all'}:${
+        u.searchParams.get('view') || 'best'
+      }:${u.searchParams.get('subtest') || 'all'}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function apiFetch<T = any>(
   path: string,
   options: RequestInit & { attemptNonce?: string } = {}
 ): Promise<T> {
+  const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+  const offlineAttemptId = extractOfflineAttemptId(path);
+  if (offline || (offlineAttemptId && (await hasOfflineAttempt(offlineAttemptId)))) {
+    return handleOfflineApi<T>(path, options);
+  }
+
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
@@ -9,11 +43,21 @@ export async function apiFetch<T = any>(
   if (options.attemptNonce) {
     headers.set('X-Attempt-Nonce', options.attemptNonce);
   }
-  const res = await fetch(path, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...options,
+      headers,
+      credentials: 'include',
+    });
+  } catch (err) {
+    if (err instanceof TypeError) {
+      return handleOfflineApi<T>(path, options);
+    }
+    throw err;
+  }
+
   const data = await res.json().catch(() => ({
     ok: false,
     error:
@@ -30,6 +74,15 @@ export async function apiFetch<T = any>(
     err.code = data?.code;
     throw err;
   }
+
+  const method = (options.method || 'GET').toUpperCase();
+  if (method === 'GET') {
+    const snapKey = resolveSnapshotKey(path);
+    if (snapKey) {
+      void saveApiSnapshot(snapKey, data);
+    }
+  }
+
   return data as T;
 }
 

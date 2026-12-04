@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { BrandLockup } from './BrandMark';
 import { ThemeToggle } from './ThemeToggle';
+import { InstallAppButton } from './PwaControls';
 import { HomeIcon, LayersIcon, TargetIcon, TrophyIcon } from './Icons';
 
 export const Navbar: React.FC = () => {
@@ -72,9 +73,10 @@ export const Navbar: React.FC = () => {
             })}
           </nav>
 
-          {/* Right: Theme Toggle + Crisp Auth Actions */}
+          {/* Right: Theme Toggle + Install CTA (Desktop) + Crisp Auth Actions */}
           <div className="flex items-center gap-2 shrink-0">
             <ThemeToggle />
+            <InstallAppButton compact className="hidden lg:inline-flex" />
             <span aria-hidden="true" className="hidden lg:block h-5 w-px bg-[var(--border-subtle)] mx-0.5" />
             <span className="inline-flex md:hidden lg:inline-flex">
               <Link to="/AsesmenProASN/register" className="btn btn-ghost btn-sm">

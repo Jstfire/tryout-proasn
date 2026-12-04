@@ -1,18 +1,58 @@
 {
+  "id": "/AsesmenProASN",
   "name": "ProASN Arena - Tryout Asesmen ProASN 2026",
   "short_name": "ProASN Arena",
   "description": "Platform Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: Simulasi 621 Butir (16 subtes resmi BKN), Flash Card, Drill Subtes, Tripatha RIASEC, Talent DNA, dan Rapor ala MyASN.",
   "start_url": "/AsesmenProASN",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#F7F6F2",
+  "background_color": "#E8EBF0",
   "theme_color": "#0B7A6C",
   "lang": "id",
   "icons": [
     {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "/favicon.svg",
       "sizes": "any",
-      "type": "image/svg+xml"
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Simulasi Penuh",
+      "short_name": "Simulasi",
+      "url": "/AsesmenProASN/simulasi",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Drill Subtes & Blitz",
+      "short_name": "Subtes",
+      "url": "/AsesmenProASN/subtes",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Papan Peringkat",
+      "short_name": "Peringkat",
+      "url": "/AsesmenProASN/leaderboard",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

@@ -392,22 +392,34 @@ export class ProAsnStoreDO implements DurableObject {
           userId: string | null;
           guestTokenHash: string | null;
           mode: string;
-          setId: string;
+          setId?: string | null;
         };
         const row = userId
-          ? this.firstRow<{ id: string }>(
-              "SELECT id FROM attempts_do WHERE mode = ? AND set_id = ? AND status = 'active' AND user_id = ? LIMIT 1",
-              mode,
-              setId,
-              userId
-            )
+          ? setId
+            ? this.firstRow<{ id: string }>(
+                "SELECT id FROM attempts_do WHERE mode = ? AND set_id = ? AND status = 'active' AND user_id = ? LIMIT 1",
+                mode,
+                setId,
+                userId
+              )
+            : this.firstRow<{ id: string }>(
+                "SELECT id FROM attempts_do WHERE mode = ? AND status = 'active' AND user_id = ? LIMIT 1",
+                mode,
+                userId
+              )
           : guestTokenHash
-          ? this.firstRow<{ id: string }>(
-              "SELECT id FROM attempts_do WHERE mode = ? AND set_id = ? AND status = 'active' AND guest_token_hash = ? LIMIT 1",
-              mode,
-              setId,
-              guestTokenHash
-            )
+          ? setId
+            ? this.firstRow<{ id: string }>(
+                "SELECT id FROM attempts_do WHERE mode = ? AND set_id = ? AND status = 'active' AND guest_token_hash = ? LIMIT 1",
+                mode,
+                setId,
+                guestTokenHash
+              )
+            : this.firstRow<{ id: string }>(
+                "SELECT id FROM attempts_do WHERE mode = ? AND status = 'active' AND guest_token_hash = ? LIMIT 1",
+                mode,
+                guestTokenHash
+              )
           : null;
         return Response.json({ ok: true, activeAttemptId: row?.id ?? null });
       }
@@ -483,6 +495,39 @@ export class ProAsnStoreDO implements DurableObject {
           now
         );
         return Response.json({ ok: true });
+      }
+      case 'recordQuestionProgressBatch': {
+        const { userId, entries, now } = data as {
+          userId: string;
+          entries: Array<{ questionId: string; isCorrect: number | null; bookmark?: boolean }>;
+          now: number;
+        };
+        if (!Array.isArray(entries) || entries.length === 0) {
+          return Response.json({ ok: true, updated: 0 });
+        }
+        const row = this.firstRow<{ progress_json: string }>('SELECT progress_json FROM uqp_do WHERE user_id = ?', userId);
+        const map: UserProgressMap = row ? JSON.parse(row.progress_json) : {};
+        for (const entry of entries) {
+          if (!entry.questionId) continue;
+          const prev = map[entry.questionId] || { seen: 0, corr: 0, wrong: 0, lastOk: null, bm: 0, updatedAt: now };
+          const hasCorrect = typeof entry.isCorrect === 'number';
+          map[entry.questionId] = {
+            seen: prev.seen + (hasCorrect ? 1 : 0),
+            corr: prev.corr + (entry.isCorrect === 1 ? 1 : 0),
+            wrong: prev.wrong + (entry.isCorrect === 0 ? 1 : 0),
+            lastOk: hasCorrect ? entry.isCorrect : prev.lastOk,
+            bm: typeof entry.bookmark === 'boolean' ? (entry.bookmark ? 1 : 0) : prev.bm,
+            updatedAt: now,
+          };
+        }
+        this.sql.exec(
+          `INSERT INTO uqp_do (user_id, progress_json, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET progress_json = excluded.progress_json, updated_at = excluded.updated_at`,
+          userId,
+          JSON.stringify(map),
+          now
+        );
+        return Response.json({ ok: true, updated: entries.length });
       }
 
       case 'toggleBookmark': {
