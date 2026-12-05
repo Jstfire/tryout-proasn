@@ -159,6 +159,7 @@
   font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
+  touch-action: manipulation;
   transition:
     transform var(--dur-press) var(--ease-out),
     background-color var(--dur-ui) var(--ease-out),
@@ -358,46 +359,34 @@
 
 @keyframes questionSlideNext {
   0% {
-    opacity: 0;
-    transform: perspective(900px) translate3d(38px, 0, 0) rotateY(-5deg) scale(0.975);
-  }
-  65% {
-    opacity: 1;
-    transform: perspective(900px) translate3d(-4px, 0, 0) rotateY(0.8deg) scale(1.003);
+    opacity: 0.78;
+    transform: translate3d(10px, 0, 0);
   }
   100% {
     opacity: 1;
-    transform: perspective(900px) translate3d(0, 0, 0) rotateY(0deg) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes questionSlidePrev {
   0% {
-    opacity: 0;
-    transform: perspective(900px) translate3d(-38px, 0, 0) rotateY(5deg) scale(0.975);
-  }
-  65% {
-    opacity: 1;
-    transform: perspective(900px) translate3d(4px, 0, 0) rotateY(-0.8deg) scale(1.003);
+    opacity: 0.78;
+    transform: translate3d(-10px, 0, 0);
   }
   100% {
     opacity: 1;
-    transform: perspective(900px) translate3d(0, 0, 0) rotateY(0deg) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes flashcardDealIn {
   0% {
-    opacity: 0;
-    transform: perspective(900px) translate3d(0, 22px, 0) rotateX(9deg) scale(0.94);
-  }
-  60% {
-    opacity: 1;
-    transform: perspective(900px) translate3d(0, -3px, 0) rotateX(-1.2deg) scale(1.008);
+    opacity: 0.82;
+    transform: translate3d(0, 8px, 0);
   }
   100% {
     opacity: 1;
-    transform: perspective(900px) translate3d(0, 0, 0) rotateX(0deg) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -613,15 +602,15 @@
 }
 
 .question-slide-next {
-  animation: questionSlideNext 380ms var(--ease-spring) both;
+  animation: questionSlideNext 140ms var(--ease-out) both;
 }
 
 .question-slide-prev {
-  animation: questionSlidePrev 380ms var(--ease-spring) both;
+  animation: questionSlidePrev 140ms var(--ease-out) both;
 }
 
 .flashcard-deal-in {
-  animation: flashcardDealIn 400ms var(--ease-spring) both;
+  animation: flashcardDealIn 150ms var(--ease-out) both;
 }
 
 .option-cascade-in {
@@ -638,7 +627,7 @@
 }
 
 .option-select-snap {
-  animation: optionSelectSnap 240ms var(--ease-spring) both;
+  animation: optionSelectSnap 120ms var(--ease-out) both;
 }
 
 .feedback-unfold {

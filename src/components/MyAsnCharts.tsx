@@ -184,11 +184,41 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
       ? Math.round(((compContrib ?? 0) + (potContrib ?? 0)) * 10) / 10
       : null;
 
-  const perfOptions: Array<{ tier: 0 | 1 | 2; label: string; shortLabel: string }> = [
-    { tier: 0, label: 'Di Bawah Ekspektasi', shortLabel: 'Di Bawah' },
-    { tier: 1, label: 'Sesuai Ekspektasi', shortLabel: 'Sesuai' },
-    { tier: 2, label: 'Di Atas Ekspektasi', shortLabel: 'Di Atas' },
+  const perfOptions: Array<{
+    tier: 0 | 1 | 2;
+    label: string;
+    shortLabel: string;
+    axisLabel: string;
+    rowPos: string;
+  }> = [
+    { tier: 0, label: 'Di Bawah Ekspektasi', shortLabel: 'Di Bawah', axisLabel: 'Rendah', rowPos: 'Bawah' },
+    { tier: 1, label: 'Sesuai Ekspektasi', shortLabel: 'Sesuai', axisLabel: 'Sedang', rowPos: 'Tengah' },
+    { tier: 2, label: 'Di Atas Ekspektasi', shortLabel: 'Di Atas', axisLabel: 'Tinggi', rowPos: 'Atas' },
   ];
+
+  const rowTiers: Array<{ tier: 2 | 1 | 0; title: string; sub: string; boxes: number[] }> = [
+    { tier: 2, title: 'Tinggi', sub: 'Di Atas', boxes: rows[0] },
+    { tier: 1, title: 'Sedang', sub: 'Sesuai', boxes: rows[1] },
+    { tier: 0, title: 'Rendah', sub: 'Di Bawah', boxes: rows[2] },
+  ];
+
+  const colLabels: Array<{ tier: 0 | 1 | 2; label: string; posLabel: string }> = [
+    { tier: 0, label: 'Rendah', posLabel: 'Kiri' },
+    { tier: 1, label: 'Sedang', posLabel: 'Tengah' },
+    { tier: 2, label: 'Tinggi', posLabel: 'Kanan' },
+  ];
+
+  const perfMeta = perfOptions.find((p) => p.tier === perfTier) || perfOptions[1];
+  const potMeta = colLabels.find((c) => c.tier === potTier) || colLabels[1];
+
+  const detailToneCls =
+    projectedBox && [7, 8, 9].includes(projectedBox)
+      ? 'border-[var(--status-success-border)] bg-[var(--status-success-soft)]'
+      : projectedBox && [5, 6].includes(projectedBox)
+      ? 'border-[var(--status-info-border)] bg-[var(--status-info-soft)]'
+      : projectedBox === 1
+      ? 'border-[var(--status-danger-border)] bg-[var(--status-danger-soft)]'
+      : 'border-[var(--status-warning-border)] bg-[var(--status-warning-soft)]';
 
   return (
     <div className="space-y-3.5">
@@ -199,11 +229,11 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
 
       {/* Simulasi Sumbu Y Penilaian ASN (karena Kinerja/SKP berada di luar tes ProASN) */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <span className="font-semibold text-[var(--text-secondary)]">
-            Simulasi Sumbu Y (Predikat Kinerja Penilaian ASN)
+            Simulasi Sumbu Y: Pilih Predikat Kinerja SKP Anda
           </span>
-          <span className="text-[var(--text-muted)]">Non-tes ProASN</span>
+          <span className="text-[var(--text-muted)]">Menggeser Baris Atas / Tengah / Bawah</span>
         </div>
         <div role="radiogroup" aria-label="Simulasi predikat kinerja Sumbu Y" className="segmented-track w-full grid grid-cols-3">
           {perfOptions.map((opt) => (
@@ -223,37 +253,139 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5">
-        {rows.flat().map((boxNum) => {
-          const isActive = projectedBox === boxNum;
-          const isTopTier = boxNum === 9 || boxNum === 8 || boxNum === 7;
+      {/* Labeled 2-Axis 9-Box Matrix (Y Kinerja on left, X Potensial below) */}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+          <div className="w-[60px] sm:w-[84px] text-center shrink-0">Kinerja (Y)</div>
+          <div className="flex-1 h-px bg-[var(--border-subtle)]" aria-hidden="true" />
+        </div>
 
-          return (
-            <div
-              key={boxNum}
-              className={`rounded-[var(--radius-sm)] border p-2.5 text-center transition-colors duration-150 ${
-                isActive
-                  ? 'bg-[var(--surface-ink)] border-[var(--surface-ink)] text-[var(--text-on-ink)] nine-box-pulse'
-                  : isTopTier
-                  ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--text-primary)]'
-                  : 'bg-[var(--surface-page)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
-              }`}
-            >
-              <div className="text-xs font-extrabold font-mono-num">Kotak {boxNum}</div>
-              <div className={`text-[11px] font-medium mt-0.5 ${isActive ? 'text-[var(--accent-primary)]' : ''}`}>
-                {BOX_LABELS[boxNum]}
+        <div className="space-y-1.5">
+          {rowTiers.map((row) => {
+            const isActiveRow = perfTier === row.tier;
+            return (
+              <div key={row.tier} className="flex items-stretch gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPerfTier(row.tier)}
+                  aria-pressed={isActiveRow}
+                  title={`Pilih kinerja ${row.title} (${row.sub} Ekspektasi)`}
+                  className={`w-[60px] sm:w-[84px] shrink-0 rounded-[var(--radius-sm)] border px-1 py-1.5 flex flex-col items-center justify-center text-center transition-colors duration-150 ${
+                    isActiveRow
+                      ? 'bg-[var(--myasn-blue-soft)] border-[var(--myasn-blue)] text-[var(--myasn-blue-text)]'
+                      : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <span className="text-[10.5px] sm:text-[11px] font-bold leading-tight">{row.title}</span>
+                  <span className="text-[9.5px] sm:text-[10px] opacity-85 leading-tight mt-0.5">{row.sub}</span>
+                </button>
+
+                <div className="flex-1 min-w-0 grid grid-cols-3 gap-1.5">
+                  {row.boxes.map((boxNum) => {
+                    const isActive = projectedBox === boxNum;
+                    const isTopTier = boxNum === 9 || boxNum === 8 || boxNum === 7;
+
+                    return (
+                      <div
+                        key={boxNum}
+                        className={`min-w-0 rounded-[var(--radius-sm)] border px-1.5 py-2 sm:p-2.5 text-center transition-colors duration-150 ${
+                          isActive
+                            ? 'bg-[var(--surface-ink)] border-[var(--surface-ink)] text-[var(--text-on-ink)] nine-box-pulse'
+                            : isTopTier
+                            ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--text-primary)]'
+                            : 'bg-[var(--surface-page)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <div className="text-[11px] sm:text-xs font-extrabold font-mono-num">Kotak {boxNum}</div>
+                        <div
+                          className={`text-[10px] sm:text-[11px] font-medium mt-0.5 leading-tight ${
+                            isActive ? 'text-[var(--accent-primary)]' : ''
+                          }`}
+                        >
+                          {BOX_LABELS[boxNum]}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
+
+        {/* Bottom X-axis Potensial Labels aligned directly under the 3 columns */}
+        <div className="flex items-start gap-1.5 sm:gap-2 pt-0.5">
+          <div className="w-[60px] sm:w-[84px] shrink-0" aria-hidden="true" />
+          <div className="flex-1 min-w-0 grid grid-cols-3 gap-1.5 text-center">
+            {colLabels.map((col) => {
+              const isColActive = projectedBox !== null && potTier === col.tier;
+              return (
+                <div
+                  key={col.tier}
+                  className={`rounded-[var(--radius-xs)] px-1 py-1 text-[10px] sm:text-[11px] font-semibold ${
+                    isColActive
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)]'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {col.label}
+                  {isColActive ? ' (Anda)' : ''}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+          <div className="w-[60px] sm:w-[84px] shrink-0" aria-hidden="true" />
+          <div className="flex-1 text-center">Sumbu X: Potensial ProASN (Kiri ke Kanan)</div>
+        </div>
       </div>
 
       {activeDetail && (
-        <div className="rounded-[var(--radius-sm)] border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 px-3 py-2.5 space-y-0.5">
+        <div className={`rounded-[var(--radius-sm)] border px-3 py-2.5 space-y-1 ${detailToneCls}`}>
           <div className="text-xs font-bold text-[var(--text-primary)]">{activeDetail.title}</div>
+          <p className="text-[11px] font-medium text-[var(--text-primary)]">
+            Posisi saat ini: Kinerja {perfMeta.axisLabel} (Baris {perfMeta.rowPos}) + Potensial {potMeta.label} (Kolom {potMeta.posLabel}).
+          </p>
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{activeDetail.rec}</p>
         </div>
       )}
+
+      {/* Penjelasan Sederhana Cara Baca 9-Box */}
+      <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3 space-y-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+        <div className="flex items-center gap-1.5 font-bold text-[var(--text-primary)]">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="w-3.5 h-3.5 text-[var(--myasn-blue-text)] shrink-0"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4" />
+            <path d="M12 8h.01" />
+          </svg>
+          <span>Cara Mudah Membaca 9 Kotak (PermenPANRB No. 20/2025)</span>
+        </div>
+        <ul className="space-y-1 pl-4 list-disc">
+          <li>
+            <span className="font-semibold text-[var(--text-primary)]">Kiri ke Kanan (Sumbu X - Potensial):</span>{' '}
+            Menunjukkan hasil tes ProASN Anda (Rendah di kiri, Sedang di tengah, Tinggi di kanan). Semakin ke kanan, nilai potensial Anda semakin tinggi.
+          </li>
+          <li>
+            <span className="font-semibold text-[var(--text-primary)]">Bawah ke Atas (Sumbu Y - Kinerja SKP):</span>{' '}
+            Nilai kinerja kantor di luar tes ProASN. Klik tombol simulasi atau label di sisi kiri untuk menggeser baris bawah/tengah/atas.
+          </li>
+          <li>
+            <span className="font-semibold text-[var(--text-primary)]">Arti Warna Kotak:</span>{' '}
+            Kotak <span className="font-semibold text-[var(--text-primary)]">tersorot (kontras penuh)</span> adalah posisi Anda saat ini;{' '}
+            <span className="font-semibold text-[var(--accent-text)]">Hijau (Kotak 7, 8, 9)</span> adalah zona Talent Pool (prioritas promosi/rencana suksesi); Kotak 5-6 Cukup Potensial; Kotak 1-4 perlu pembinaan/coaching.
+          </li>
+        </ul>
+      </div>
 
       {/* Breakdown Resmi Komponen Sumbu X Profil Talenta BKN */}
       <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3 space-y-2">

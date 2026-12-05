@@ -507,8 +507,8 @@ export const MyProfilePage: React.FC = () => {
           )}
 
           {report.scoreOverall !== null && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-5 surface-panel p-5 flex flex-col justify-between gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <div className="lg:col-span-5 surface-panel p-5 flex flex-col gap-4">
                 <JpmGauge percent={report.jpmPercent} category={report.jpmCategory} />
                 <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)] pt-3.5 border-t border-[var(--border-subtle)] text-center">
                   <div className="px-2">
@@ -569,14 +569,11 @@ export const MyProfilePage: React.FC = () => {
                   scoreMansoskul={report.scoreMansoskul}
                   scoreOverall={report.scoreOverall}
                 />
-                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  Pemetaan mengacu pada skema Manajemen Talenta BKN: Sumbu X Potensial (Kompetensi Mansoskul 40% + Potensi 25% dari ProASN, ditambah Kualifikasi 20% + Integritas &amp; Moralitas 15% pada Profil Talenta) dan Sumbu Y Kinerja (Utama 60% + Penguat 40%).
-                </p>
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             <div className="lg:col-span-6 surface-panel p-5 space-y-3.5">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base font-bold text-[var(--text-primary)]">Tripatha Karier (RIASEC)</h2>

@@ -32,10 +32,25 @@ const StartSchema = z.object({
 });
 
 const AnswerSchema = z.object({
-  itemId: z.string().min(4).max(64),
-  selectedDisplayKey: z.enum(['A', 'B', 'C', 'D', 'E', 'F']),
-  sliderValue: z.number().int().min(0).max(100).optional(),
-  responseMs: z.number().int().min(0).max(3_600_000).optional(),
+  itemId: z.string().trim().min(1).max(128),
+  selectedDisplayKey: z
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase())
+    .pipe(z.enum(['A', 'B', 'C', 'D', 'E', 'F'])),
+  sliderValue: z.preprocess(
+    (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : v),
+    z.number().int().min(0).max(100).optional()
+  ),
+  responseMs: z.preprocess(
+    (v) => {
+      if (v === null || v === undefined || v === '') return undefined;
+      const n = typeof v === 'number' ? v : Number(v);
+      if (!Number.isFinite(n)) return undefined;
+      return Math.min(3_600_000, Math.max(0, Math.round(n)));
+    },
+    z.number().int().min(0).max(3_600_000).optional()
+  ),
 });
 
 const IntegritySchema = z.object({
@@ -1153,12 +1168,17 @@ examRoutes.post('/attempts/:id/answer', async (c) => {
   await storeRpc(c.env, 'saveAttempt', { attempt });
 
   if (attempt.user_id && isCorrect !== null && !wasAnswered) {
-    await storeRpc(c.env, 'recordQuestionProgress', {
+    const progressTask = storeRpc(c.env, 'recordQuestionProgress', {
       userId: attempt.user_id,
       questionId: q.id,
       isCorrect,
       now,
     }).catch(() => {});
+    try {
+      c.executionCtx.waitUntil(progressTask);
+    } catch {
+      void progressTask;
+    }
   }
 
   // In Simulasi Penuh, NEVER leak keys or explanations before completion
@@ -1354,10 +1374,10 @@ examRoutes.get('/attempts/:id/result', async (c) => {
   const includeReview = c.req.query('review') === '1';
   let reviewItems: any[] = [];
   if (includeReview) {
-    const finAt = attempt.finished_at ?? Date.now();
+    const subById = new Map(bank.subtests.map((s) => [s.id, s]));
     const filteredItems =
       attempt.mode === 'flashcard'
-        ? attempt.items.filter((i) => i.answered_at !== null || (i.served_at !== null && i.expires_at !== null && i.expires_at < finAt))
+        ? attempt.items.filter((i) => i.answered_at !== null || i.served_at !== null)
         : attempt.items.slice(0, 621);
 
     reviewItems = filteredItems
@@ -1369,20 +1389,36 @@ examRoutes.get('/attempts/:id/result', async (c) => {
         for (const [dk, ck] of Object.entries(map)) {
           if (ck === q.correct_option) correctDisplayKey = dk;
         }
+        let displayOptionWeights: Record<string, number | string> | null = null;
+        if (q.option_weights_json) {
+          const rawW = JSON.parse(q.option_weights_json) as Record<string, number | string>;
+          displayOptionWeights = {};
+          for (const [dk, ck] of Object.entries(map)) {
+            if (rawW[ck] !== undefined) displayOptionWeights[dk] = rawW[ck];
+          }
+        }
+        const stMeta = subById.get(q.subtest_id);
         return {
           questionId: q.id,
           itemOrder: it.item_order,
+          subtestIdx: it.subtest_idx,
+          subtestId: q.subtest_id,
+          subtestTitle: stMeta?.title ?? q.subtest_id,
+          subtestSortOrder: stMeta?.sort_order ?? it.subtest_idx,
           sectionCode: q.section_code,
           subCategory: q.sub_category,
+          competencyTag: q.competency_tag,
           questionType: q.question_type,
           stem: q.stem,
           svgSpec: q.svg_spec_json ? JSON.parse(q.svg_spec_json) : null,
           options: reconstructDisplayOptions(q, it.option_map_json),
           selectedDisplayKey: it.selected_display_key,
           correctDisplayKey,
+          answered: it.answered_at !== null,
           isCorrect: it.is_correct === 1,
           earnedScore: it.earned_score,
           maxScore: it.max_score,
+          displayOptionWeights,
           explanation: q.explanation,
         };
       })

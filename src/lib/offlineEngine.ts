@@ -963,8 +963,20 @@ export async function handleOfflineApi<T = any>(
         sliderValue?: number;
         responseMs?: number;
       }>(options);
-      const { itemId, selectedDisplayKey, sliderValue, responseMs } = body;
-      if (!itemId || !selectedDisplayKey) throw makeErr(400, 'Pilihan jawaban tidak valid');
+      const itemId = typeof body.itemId === 'string' ? body.itemId.trim() : '';
+      const selectedDisplayKey =
+        typeof body.selectedDisplayKey === 'string' ? body.selectedDisplayKey.trim().toUpperCase() : '';
+      const cleanSliderValue =
+        typeof body.sliderValue === 'number' && Number.isFinite(body.sliderValue)
+          ? Math.min(100, Math.max(0, Math.round(body.sliderValue)))
+          : undefined;
+      const cleanResponseMs =
+        typeof body.responseMs === 'number' && Number.isFinite(body.responseMs)
+          ? Math.min(3_600_000, Math.max(0, Math.round(body.responseMs)))
+          : undefined;
+      if (!itemId || !['A', 'B', 'C', 'D', 'E', 'F'].includes(selectedDisplayKey)) {
+        throw makeErr(400, 'Pilihan jawaban tidak valid');
+      }
 
       const now = Date.now();
       const item = attempt.items.find((i) => i.id === itemId);
@@ -1012,7 +1024,7 @@ export async function handleOfflineApi<T = any>(
       } else if (q.question_type === 'likert_dna') {
         const weights = q.option_weights_json ? (JSON.parse(q.option_weights_json) as Record<string, number>) : {};
         isCorrect = null;
-        earnedScore = sliderValue !== undefined ? sliderValue : (weights[canonicalKey] ?? 50);
+        earnedScore = cleanSliderValue !== undefined ? cleanSliderValue : (weights[canonicalKey] ?? 50);
         earnedPoints = 15;
       } else if (q.question_type === 'riasec_pair') {
         isCorrect = null;
@@ -1022,7 +1034,7 @@ export async function handleOfflineApi<T = any>(
         isCorrect = canonicalKey === q.correct_option ? 1 : 0;
         earnedScore = isCorrect;
         if (isCorrect === 1) {
-          const elapsed = item.served_at ? Math.max(0, now - item.served_at) : responseMs ?? 10000;
+          const elapsed = item.served_at ? Math.max(0, now - item.served_at) : cleanResponseMs ?? 10000;
           const speedBonus =
             attempt.mode === 'flashcard' ? Math.max(0, Math.round((20000 - Math.min(elapsed, 20000)) / 400)) : 20;
           earnedPoints = 100 + speedBonus;
@@ -1035,7 +1047,7 @@ export async function handleOfflineApi<T = any>(
       item.is_correct = isCorrect;
       item.earned_score = earnedScore;
       item.earned_points = earnedPoints;
-      item.response_ms = responseMs ?? null;
+      item.response_ms = cleanResponseMs ?? null;
       item.answered_at = now;
 
       if (!wasAnswered) {
@@ -1217,12 +1229,10 @@ export async function handleOfflineApi<T = any>(
       const includeReview = u.searchParams.get('review') === '1';
       let reviewItems: any[] = [];
       if (includeReview) {
-        const finAt = attempt.finished_at ?? Date.now();
+        const subById = new Map(bank.subtests.map((s) => [s.id, s]));
         const filteredItems =
           attempt.mode === 'flashcard'
-            ? attempt.items.filter(
-                (i) => i.answered_at !== null || (i.served_at !== null && i.expires_at !== null && i.expires_at < finAt)
-              )
+            ? attempt.items.filter((i) => i.answered_at !== null || i.served_at !== null)
             : attempt.items.slice(0, 621);
 
         reviewItems = filteredItems
@@ -1234,20 +1244,36 @@ export async function handleOfflineApi<T = any>(
             for (const [dk, ck] of Object.entries(map)) {
               if (ck === q.correct_option) correctDisplayKey = dk;
             }
+            let displayOptionWeights: Record<string, number | string> | null = null;
+            if (q.option_weights_json) {
+              const rawW = JSON.parse(q.option_weights_json) as Record<string, number | string>;
+              displayOptionWeights = {};
+              for (const [dk, ck] of Object.entries(map)) {
+                if (rawW[ck] !== undefined) displayOptionWeights[dk] = rawW[ck];
+              }
+            }
+            const stMeta = subById.get(q.subtest_id);
             return {
               questionId: q.id,
               itemOrder: it.item_order,
+              subtestIdx: it.subtest_idx,
+              subtestId: q.subtest_id,
+              subtestTitle: stMeta?.title ?? q.subtest_id,
+              subtestSortOrder: stMeta?.sort_order ?? it.subtest_idx,
               sectionCode: q.section_code,
               subCategory: q.sub_category,
+              competencyTag: q.competency_tag,
               questionType: q.question_type,
               stem: q.stem,
               svgSpec: q.svg_spec_json ? JSON.parse(q.svg_spec_json) : null,
               options: reconstructDisplayOptions(q, it.option_map_json),
               selectedDisplayKey: it.selected_display_key,
               correctDisplayKey,
+              answered: it.answered_at !== null,
               isCorrect: it.is_correct === 1,
               earnedScore: it.earned_score,
               maxScore: it.max_score,
+              displayOptionWeights,
               explanation: q.explanation,
             };
           })

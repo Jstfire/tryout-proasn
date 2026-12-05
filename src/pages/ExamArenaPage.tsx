@@ -87,6 +87,8 @@ export const ExamArenaPage: React.FC = () => {
 
   const [remainingSec, setRemainingSec] = useState(0);
   const [serverSkewMs, setServerSkewMs] = useState(0);
+  const [pendingChoice, setPendingChoice] = useState<{ itemId: string; key: string } | null>(null);
+  const [syncingCount, setSyncingCount] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [showNavGrid, setShowNavGrid] = useState(false);
@@ -116,9 +118,32 @@ export const ExamArenaPage: React.FC = () => {
   const lastSubIdxRef = useRef<number | null>(null);
   const cardStartMsRef = useRef<number>(Date.now());
   const autoAdvanceLockRef = useRef(false);
+  const submittingRef = useRef(false);
+  const advanceTimerRef = useRef<number | null>(null);
+  const questionsRef = useRef<ActiveQuestion[]>([]);
+  const answerQueueRef = useRef<
+    Array<{ itemId: string; displayKey: string; sliderValue?: number; responseMs: number }>
+  >([]);
+  const flushPromiseRef = useRef<Promise<boolean> | null>(null);
   const recentDnaValsRef = useRef<number[]>([]);
   const lastTickKeyRef = useRef<string>('');
   const warnedMilestonesRef = useRef<Set<string>>(new Set());
+
+  const clearAdvanceTimer = useCallback(() => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current !== null) {
+        window.clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Manage Backsound lifecycle cleanly (only plays if user explicitly turned BGM ON)
   useEffect(() => {
@@ -189,6 +214,7 @@ export const ExamArenaPage: React.FC = () => {
       } else {
         setNavDirection('next');
         const loadedQs: ActiveQuestion[] = res.questions || [];
+        questionsRef.current = loadedQs;
         setQuestions(loadedQs);
         setCurrentIdx((prev) => {
           const safeIdx = Math.min(prev, Math.max(0, loadedQs.length - 1));
@@ -321,7 +347,12 @@ export const ExamArenaPage: React.FC = () => {
 
         if (rem <= 0 && !autoAdvanceLockRef.current) {
           autoAdvanceLockRef.current = true;
-          loadState();
+          clearAdvanceTimer();
+          if (answerQueueRef.current.length > 0 || flushPromiseRef.current) {
+            void (flushPromiseRef.current || Promise.resolve(true)).finally(() => loadState());
+          } else {
+            loadState();
+          }
         } else if (!isSubUrgent && timeWarnBanner) {
           setTimeWarnBanner('');
         }
@@ -347,6 +378,15 @@ export const ExamArenaPage: React.FC = () => {
 
   const activeQuestion: ActiveQuestion | null =
     mode === 'flashcard' ? currentCard : viewPhase === 'ujian' ? questions[currentIdx] ?? null : null;
+
+  // Reset per-question timer baseline across ALL exam modes (fixes >1h responseMs error)
+  useEffect(() => {
+    cardStartMsRef.current = Date.now();
+  }, [activeQuestion?.itemId, viewPhase]);
+
+  useEffect(() => {
+    questionsRef.current = questions;
+  }, [questions]);
 
   // Keep flashFeedback synced when navigating Prev/Next in non-simulasi modes
   useEffect(() => {
@@ -505,17 +545,166 @@ export const ExamArenaPage: React.FC = () => {
     }
   }, []);
 
+  const flushAnswerQueue = useCallback(async (): Promise<boolean> => {
+    if (flushPromiseRef.current) {
+      return flushPromiseRef.current;
+    }
+
+    const runner = (async () => {
+      let okAll = true;
+      while (answerQueueRef.current.length > 0) {
+        const job = answerQueueRef.current[0];
+        let delivered = false;
+        let lastErr: any = null;
+
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            await apiFetch<any>(`/api/attempts/${attemptId}/answer`, {
+              method: 'POST',
+              attemptNonce,
+              body: JSON.stringify({
+                itemId: job.itemId,
+                selectedDisplayKey: job.displayKey,
+                ...(job.sliderValue !== undefined ? { sliderValue: job.sliderValue } : {}),
+                responseMs: job.responseMs,
+              }),
+            });
+            delivered = true;
+            break;
+          } catch (e: any) {
+            lastErr = e;
+            const isTransient = !e?.status || e.status >= 500;
+            if (attempt === 0 && isTransient) {
+              await new Promise((r) => window.setTimeout(r, 250));
+              continue;
+            }
+            break;
+          }
+        }
+
+        if (delivered) {
+          answerQueueRef.current.shift();
+          setSyncingCount(answerQueueRef.current.length);
+        } else if (
+          lastErr?.code === 'SUBTEST_EXPIRED' ||
+          lastErr?.code === 'QUESTION_EXPIRED' ||
+          lastErr?.code === 'ATTEMPT_CLOSED'
+        ) {
+          answerQueueRef.current = [];
+          setSyncingCount(0);
+          okAll = false;
+          await loadState();
+          break;
+        } else {
+          answerQueueRef.current.shift();
+          setSyncingCount(answerQueueRef.current.length);
+          okAll = false;
+          setError(lastErr?.message || 'Gagal mengirim jawaban');
+        }
+      }
+      return okAll;
+    })();
+
+    flushPromiseRef.current = runner;
+    try {
+      return await runner;
+    } finally {
+      flushPromiseRef.current = null;
+      setSyncingCount(answerQueueRef.current.length);
+    }
+  }, [attemptId, attemptNonce, loadState]);
+
   const submitAnswer = useCallback(
     async (displayKey: string, sliderValue?: number) => {
-      if (!activeQuestion || submitting) return;
+      if (!activeQuestion || finishing) return;
       const isProfileQ = activeQuestion.questionType === 'likert_dna' || activeQuestion.questionType === 'riasec_pair';
       if (mode === 'flashcard' && flashFeedback) return;
       if (mode !== 'simulasi_penuh' && !isProfileQ && activeQuestion.answered) return;
 
+      const cleanSlider =
+        sliderValue !== undefined && Number.isFinite(sliderValue)
+          ? Math.min(100, Math.max(0, Math.round(sliderValue)))
+          : undefined;
+      const responseMs = Math.min(3_600_000, Math.max(0, Math.round(Date.now() - cardStartMsRef.current)));
+
+      // Simulasi Penuh: zero-delay optimistic update + serialized background FIFO sync
+      if (mode === 'simulasi_penuh') {
+        if (viewPhase !== 'ujian') return;
+        clearAdvanceTimer();
+        setError('');
+        soundEngine.playClick();
+
+        if (activeQuestion.questionType === 'likert_dna' && cleanSlider !== undefined) {
+          const hist = [...recentDnaValsRef.current, cleanSlider].slice(-5);
+          recentDnaValsRef.current = hist;
+          setDnaRepeatWarn(hist.length >= 5 && hist.every((v) => v === cleanSlider));
+        }
+
+        const baseQs = questionsRef.current.length > 0 ? questionsRef.current : questions;
+        const nextQs = baseQs.map((q) =>
+          q.itemId === activeQuestion.itemId
+            ? {
+                ...q,
+                selectedDisplayKey: displayKey,
+                earnedScore: cleanSlider ?? q.earnedScore,
+                answered: true,
+              }
+            : q
+        );
+        questionsRef.current = nextQs;
+        setQuestions(nextQs);
+        if (!activeQuestion.answered) {
+          setAnsweredCount((c) => c + 1);
+        }
+
+        const existingQueued = answerQueueRef.current.find((j) => j.itemId === activeQuestion.itemId);
+        if (existingQueued) {
+          existingQueued.displayKey = displayKey;
+          existingQueued.sliderValue = cleanSlider;
+          existingQueued.responseMs = responseMs;
+        } else {
+          answerQueueRef.current.push({
+            itemId: activeQuestion.itemId,
+            displayKey,
+            sliderValue: cleanSlider,
+            responseMs,
+          });
+        }
+        setSyncingCount(answerQueueRef.current.length);
+        void flushAnswerQueue();
+
+        const allNowAnswered = nextQs.length > 0 && nextQs.every((q) => q.answered);
+        if (allNowAnswered) {
+          soundEngine.playSubtestComplete();
+          setShowSubtestDonePrompt(true);
+        } else {
+          const nextUnansweredIdx = nextQs.findIndex((q, idx) => idx > currentIdx && !q.answered);
+          const fallbackUnansweredIdx = nextQs.findIndex((q) => !q.answered);
+          const targetIdx =
+            nextUnansweredIdx !== -1
+              ? nextUnansweredIdx
+              : currentIdx < nextQs.length - 1
+              ? currentIdx + 1
+              : fallbackUnansweredIdx;
+          if (targetIdx !== -1 && targetIdx !== currentIdx) {
+            setNavDirection(targetIdx > currentIdx ? 'next' : 'prev');
+            const delayMs = activeQuestion.subCategory === 'komparasi_angka' ? 40 : 75;
+            advanceTimerRef.current = window.setTimeout(() => {
+              advanceTimerRef.current = null;
+              setCurrentIdx(targetIdx);
+            }, delayMs);
+          }
+        }
+        return;
+      }
+
+      // Flash Card & Practice Modes: instant optimistic highlight before server feedback arrives
+      if (submittingRef.current || submitting) return;
+      submittingRef.current = true;
       setSubmitting(true);
+      setPendingChoice({ itemId: activeQuestion.itemId, key: displayKey });
       setError('');
       soundEngine.playClick();
-      const responseMs = Math.max(0, Date.now() - cardStartMsRef.current);
 
       try {
         const res = await apiFetch<any>(`/api/attempts/${attemptId}/answer`, {
@@ -524,15 +713,15 @@ export const ExamArenaPage: React.FC = () => {
           body: JSON.stringify({
             itemId: activeQuestion.itemId,
             selectedDisplayKey: displayKey,
-            ...(sliderValue !== undefined ? { sliderValue } : {}),
+            ...(cleanSlider !== undefined ? { sliderValue: cleanSlider } : {}),
             responseMs,
           }),
         });
 
-        if (activeQuestion.questionType === 'likert_dna' && sliderValue !== undefined) {
-          const hist = [...recentDnaValsRef.current, sliderValue].slice(-5);
+        if (activeQuestion.questionType === 'likert_dna' && cleanSlider !== undefined) {
+          const hist = [...recentDnaValsRef.current, cleanSlider].slice(-5);
           recentDnaValsRef.current = hist;
-          setDnaRepeatWarn(hist.length >= 5 && hist.every((v) => v === sliderValue));
+          setDnaRepeatWarn(hist.length >= 5 && hist.every((v) => v === cleanSlider));
         }
 
         if (mode === 'flashcard') {
@@ -555,7 +744,7 @@ export const ExamArenaPage: React.FC = () => {
               ? {
                   ...prev,
                   selectedDisplayKey: displayKey,
-                  earnedScore: sliderValue ?? res.earnedScore ?? prev.earnedScore,
+                  earnedScore: cleanSlider ?? res.earnedScore ?? prev.earnedScore,
                   answered: true,
                   feedback: fb,
                 }
@@ -566,35 +755,6 @@ export const ExamArenaPage: React.FC = () => {
           setPoints((p) => p + (res.earnedPoints || 0));
           setAnsweredCount((c) => c + 1);
           triggerAnswerEffects(res.isCorrect, res.isProfileItem, res.earnedPoints || 0, res.streakCurrent || 0);
-        } else if (mode === 'simulasi_penuh') {
-          const nextQs = questions.map((q) =>
-            q.itemId === activeQuestion.itemId
-              ? { ...q, selectedDisplayKey: displayKey, earnedScore: sliderValue ?? q.earnedScore, answered: true }
-              : q
-          );
-          setQuestions(nextQs);
-          if (!activeQuestion.answered) {
-            setAnsweredCount((c) => c + 1);
-          }
-
-          const allNowAnswered = nextQs.length > 0 && nextQs.every((q) => q.answered);
-          if (allNowAnswered) {
-            soundEngine.playSubtestComplete();
-            setShowSubtestDonePrompt(true);
-          } else {
-            const nextUnansweredIdx = nextQs.findIndex((q, idx) => idx > currentIdx && !q.answered);
-            const fallbackUnansweredIdx = nextQs.findIndex((q) => !q.answered);
-            const targetIdx =
-              nextUnansweredIdx !== -1
-                ? nextUnansweredIdx
-                : currentIdx < nextQs.length - 1
-                ? currentIdx + 1
-                : fallbackUnansweredIdx;
-            if (targetIdx !== -1 && targetIdx !== currentIdx) {
-              setNavDirection(targetIdx > currentIdx ? 'next' : 'prev');
-              setTimeout(() => setCurrentIdx(targetIdx), 200);
-            }
-          }
         } else {
           // blitz_sprint / subtes_drill / review_salah
           const fb: QuestionFeedback = {
@@ -611,19 +771,21 @@ export const ExamArenaPage: React.FC = () => {
             streakCurrent: res.streakCurrent || 0,
             explanation: res.explanation || '',
           };
-          setQuestions((prev) =>
-            prev.map((q) =>
+          setQuestions((prev) => {
+            const next = prev.map((q) =>
               q.itemId === activeQuestion.itemId
                 ? {
                     ...q,
                     selectedDisplayKey: displayKey,
-                    earnedScore: sliderValue ?? res.earnedScore ?? q.earnedScore,
+                    earnedScore: cleanSlider ?? res.earnedScore ?? q.earnedScore,
                     answered: true,
                     feedback: fb,
                   }
                 : q
-            )
-          );
+            );
+            questionsRef.current = next;
+            return next;
+          });
           setFlashFeedback(fb);
           setStreak(res.streakCurrent || 0);
           if (!activeQuestion.answered) {
@@ -639,27 +801,35 @@ export const ExamArenaPage: React.FC = () => {
           setError(e.message || 'Gagal mengirim jawaban');
         }
       } finally {
+        setPendingChoice(null);
+        submittingRef.current = false;
         setSubmitting(false);
       }
     },
     [
       activeQuestion,
-      submitting,
+      finishing,
       mode,
       flashFeedback,
+      viewPhase,
+      clearAdvanceTimer,
+      questions,
+      flushAnswerQueue,
+      currentIdx,
+      submitting,
       attemptId,
       attemptNonce,
-      currentIdx,
-      questions,
       loadState,
       triggerAnswerEffects,
     ]
   );
 
   const handleNextSubtest = async () => {
+    clearAdvanceTimer();
     setSubmitting(true);
     setError('');
     try {
+      await flushAnswerQueue();
       const res = await apiFetch<{ completed: boolean }>(`/api/attempts/${attemptId}/next-subtest`, {
         method: 'POST',
         attemptNonce,
@@ -682,9 +852,11 @@ export const ExamArenaPage: React.FC = () => {
   };
 
   const handleFinishSession = async () => {
+    clearAdvanceTimer();
     setFinishing(true);
     setError('');
     try {
+      await flushAnswerQueue();
       await apiFetch(`/api/attempts/${attemptId}/finish`, {
         method: 'POST',
         attemptNonce,
@@ -699,6 +871,7 @@ export const ExamArenaPage: React.FC = () => {
   };
 
   const handleSkipQuestion = () => {
+    clearAdvanceTimer();
     if (mode === 'flashcard') {
       handleNextCard();
       return;
@@ -776,6 +949,7 @@ export const ExamArenaPage: React.FC = () => {
         if (mode === 'flashcard' && flashFeedback) {
           handleNextCard();
         } else if (mode !== 'flashcard' && currentIdx < questions.length - 1) {
+          clearAdvanceTimer();
           setNavDirection('next');
           setCurrentIdx((i) => i + 1);
         }
@@ -1261,6 +1435,11 @@ export const ExamArenaPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              {mode === 'simulasi_penuh' && syncingCount > 0 && (
+                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[11px] font-mono-num font-semibold text-[var(--accent-text)] whitespace-nowrap shrink-0">
+                  Menyimpan ({syncingCount})
+                </span>
+              )}
               <span className="px-2.5 py-1 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] font-mono-num font-bold text-[var(--text-primary)] shadow-[var(--shadow-sm)] whitespace-nowrap shrink-0">
                 <AnimatedNumber value={points} suffix=" pts" />
               </span>
@@ -1329,6 +1508,7 @@ export const ExamArenaPage: React.FC = () => {
                     key={q.itemId}
                     type="button"
                     onClick={() => {
+                      clearAdvanceTimer();
                       setNavDirection(idx >= currentIdx ? 'next' : 'prev');
                       setCurrentIdx(idx);
                       setShowNavGrid(false);
@@ -1423,9 +1603,9 @@ export const ExamArenaPage: React.FC = () => {
                       <button
                         key={preset.pct}
                         type="button"
-                        disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback))}
+                        disabled={(mode !== 'simulasi_penuh' && submitting) || (mode === 'flashcard' && Boolean(flashFeedback))}
                         onClick={() => setDnaSliderVal(preset.pct)}
-                        className={`py-2 px-1 rounded-[var(--radius-xs)] border text-center transition-colors duration-150 ${
+                        className={`py-2 px-1 rounded-[var(--radius-xs)] border text-center cursor-pointer touch-manipulation transition-colors duration-100 ${
                           dnaSliderVal === preset.pct
                             ? 'bg-[var(--surface-ink)] text-[var(--text-on-ink)] border-[var(--surface-ink)] font-bold'
                             : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
@@ -1449,11 +1629,11 @@ export const ExamArenaPage: React.FC = () => {
                     </span>
                     <button
                       type="button"
-                      disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback))}
+                      disabled={finishing || (mode !== 'simulasi_penuh' && submitting) || (mode === 'flashcard' && Boolean(flashFeedback))}
                       onClick={() => submitAnswer(dnaToBucketKey(dnaSliderVal), dnaSliderVal)}
-                      className="btn btn-primary btn-sm"
+                      className="btn btn-primary btn-sm touch-manipulation"
                     >
-                      {submitting ? 'Menyimpan...' : activeQuestion.answered ? 'Ubah & Simpan' : 'Simpan Jawaban'}
+                      {mode !== 'simulasi_penuh' && submitting ? 'Menyimpan...' : activeQuestion.answered ? 'Ubah & Simpan' : 'Simpan Jawaban'}
                     </button>
                   </div>
                 </div>
@@ -1469,8 +1649,10 @@ export const ExamArenaPage: React.FC = () => {
                       : 'grid grid-cols-1 gap-2.5'
                   }
                 >
-                  {activeQuestion.options.map((opt, optIdx) => {
-                    const isSelected = activeQuestion.selectedDisplayKey === opt.key;
+                  {activeQuestion.options.map((opt) => {
+                    const isPendingSelected =
+                      pendingChoice?.itemId === activeQuestion.itemId && pendingChoice.key === opt.key;
+                    const isSelected = activeQuestion.selectedDisplayKey === opt.key || isPendingSelected;
                     const isRevealedCorrect =
                       flashFeedback && !flashFeedback.isProfileItem && flashFeedback.correctDisplayKey === opt.key;
                     const isRevealedWrong =
@@ -1490,10 +1672,10 @@ export const ExamArenaPage: React.FC = () => {
                         : 'var(--myasn-blue)';
 
                     let cardStyle =
-                      'bg-[var(--surface-card)] border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] card-lift';
+                      'bg-[var(--surface-card)] border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] hover:border-[var(--accent-primary)]';
                     let badgeStyle =
                       'bg-[var(--surface-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)]';
-                    let motionCls = 'option-cascade-in';
+                    let motionCls = '';
 
                     if (isRevealedCorrect) {
                       cardStyle =
@@ -1519,16 +1701,20 @@ export const ExamArenaPage: React.FC = () => {
                       <button
                         key={opt.key}
                         type="button"
-                        disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback)) || scorableLockedInPractice}
+                        disabled={
+                          finishing ||
+                          (mode !== 'simulasi_penuh' && submitting) ||
+                          (mode === 'flashcard' && Boolean(flashFeedback)) ||
+                          scorableLockedInPractice
+                        }
                         onClick={() => submitAnswer(opt.key)}
-                        style={{ '--stagger-i': optIdx } as React.CSSProperties}
                         className={`${
                           hasSvgOpt
                             ? 'min-h-[120px] rounded-[var(--radius-md)] border p-3 sm:p-4 flex flex-col-reverse sm:flex-row items-center justify-center gap-2.5 sm:gap-3.5'
                             : isSpeedPair
                             ? 'min-h-[88px] sm:min-h-[104px] rounded-[var(--radius-md)] border p-4 sm:p-5 flex flex-col items-center justify-center gap-2 text-center'
                             : 'min-h-[54px] rounded-[var(--radius-md)] border p-3.5 sm:px-4 text-left flex items-center gap-3.5'
-                        } active:scale-[0.985] transition-[transform,background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] disabled:cursor-default ${cardStyle} ${motionCls}`}
+                        } cursor-pointer touch-manipulation select-none active:bg-[var(--accent-soft)] transition-[background-color,border-color,box-shadow] duration-100 ease-[var(--ease-out)] disabled:cursor-default ${cardStyle} ${motionCls}`}
                       >
                         {hasSvgOpt ? (
                           <>
@@ -1584,6 +1770,11 @@ export const ExamArenaPage: React.FC = () => {
                                 {opt.key}.
                               </span>
                               {opt.text}
+                              {isPendingSelected && (
+                                <span className="ml-2 inline-block px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-primary)] text-[var(--text-on-accent)] text-[10px] font-bold align-middle">
+                                  Menyimpan...
+                                </span>
+                              )}
                             </div>
                           </>
                         )}
@@ -1871,6 +2062,7 @@ export const ExamArenaPage: React.FC = () => {
                     type="button"
                     disabled={currentIdx === 0}
                     onClick={() => {
+                      clearAdvanceTimer();
                       setNavDirection('prev');
                       setCurrentIdx((i) => Math.max(0, i - 1));
                     }}
@@ -1901,6 +2093,7 @@ export const ExamArenaPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
+                        clearAdvanceTimer();
                         setNavDirection('next');
                         setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
                       }}

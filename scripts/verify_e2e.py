@@ -242,10 +242,15 @@ def main() -> None:
         st_inc, _, inc_res = cA.json("POST", f"/api/attempts/{sim_id}/next-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
         assert st_inc == 400 and inc_res.get("code") == "SUBTEST_INCOMPLETE", f"Expected 400 SUBTEST_INCOMPLETE, got {st_inc} {inc_res}"
 
-        # Answer all 20 items in Subtest 0, then advance sequentially -> returns to daftar_tes at Subtest 1!
-        for q in sim_state["questions"]:
-            st_sa, _, _ = cA.json("POST", f"/api/attempts/{sim_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": sim_nonce})
-            assert st_sa == 200
+        # Answer all 20 items in Subtest 0, including responseMs > 1h (7_200_000ms) & lowercase key resilience check, then advance sequentially -> returns to daftar_tes at Subtest 1!
+        for idx_q, q in enumerate(sim_state["questions"]):
+            payload_ans = {
+                "itemId": q["itemId"],
+                "selectedDisplayKey": "a" if idx_q == 0 else "A",
+                "responseMs": 7_200_000 if idx_q == 0 else 450,
+            }
+            st_sa, _, ans_sim = cA.json("POST", f"/api/attempts/{sim_id}/answer", payload_ans, headers={"X-Attempt-Nonce": sim_nonce})
+            assert st_sa == 200, f"Simulasi answer fail on idx {idx_q}: {st_sa} {ans_sim}"
         st_ns, _, ns_res = cA.json("POST", f"/api/attempts/{sim_id}/next-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
         assert st_ns == 200 and ns_res["viewPhase"] == "daftar_tes" and ns_res["currentSubtestIdx"] == 1
 
@@ -337,7 +342,10 @@ def main() -> None:
 
         guest.json("POST", f"/api/attempts/{g_id}/finish", {}, headers={"X-Attempt-Nonce": g_nonce})
         st_gr, _, g_res = guest.json("GET", f"/api/attempts/{g_id}/result?review=1")
-        assert st_gr == 200 and g_res["isGuest"] is True and g_res["attempt"]["answeredCount"] == 2 and len(g_res["reviewItems"]) >= 2
+        assert st_gr == 200 and g_res["isGuest"] is True and g_res["attempt"]["answeredCount"] == 2 and len(g_res["reviewItems"]) == 21
+        assert all("subtestId" in r and "subtestTitle" in r and "competencyTag" in r and "answered" in r for r in g_res["reviewItems"])
+        assert sum(1 for r in g_res["reviewItems"] if r["answered"]) == 2
+        assert sum(1 for r in g_res["reviewItems"] if not r["answered"]) == 19
 
         # Tripatha Flash Card check (4 sequential subtests = 168 items, populates RIASEC!)
         st_tf, _, tf_start = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "tripatha", "questionCount": 168})

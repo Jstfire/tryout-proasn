@@ -1,8 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 import type { MyAsnDetailReport, RiasecProfile, TalentDnaProfile } from '../lib/types';
+import {
+  classifyReviewStatus,
+  matchesStatusFilter,
+  resolveCompetencyGroup,
+  shortSubtestLabel,
+  type ReviewItem,
+  type ReviewItemStatus,
+  type ReviewStatusFilter,
+} from '../lib/reviewTaxonomy';
+import { Listbox } from '../components/Listbox';
 import {
   JpmGauge,
   NineBoxTalentMatrix,
@@ -12,7 +22,14 @@ import {
 import { MyAsnDetailKompetensi } from '../components/MyAsnDetailKompetensi';
 import { FiguralSvg } from '../components/FiguralSvg';
 import { AnimatedNumber, BurstConfetti } from '../components/MotionEffects';
-import { CheckCircleIcon, ShieldCheckIcon, XCircleIcon } from '../components/Icons';
+import {
+  AlertTriangleIcon,
+  CheckCircleIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ShieldCheckIcon,
+  XCircleIcon,
+} from '../components/Icons';
 
 const POTENSI_LABELS: Record<string, string> = {
   figural_matriks: 'Matriks Figural 3x3',
@@ -31,13 +48,190 @@ export const ResultReportPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'myasn' | 'pembahasan'>('myasn');
+  const [selectedSubtestId, setSelectedSubtestId] = useState<string>('all');
+  const [selectedCompetencyKey, setSelectedCompetencyKey] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<ReviewStatusFilter>('all');
+  const [visibleLimit, setVisibleLimit] = useState<number>(30);
+  const subtestStripRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setSelectedSubtestId('all');
+    setSelectedCompetencyKey('all');
+    setStatusFilter('all');
+    setVisibleLimit(30);
     apiFetch(`/api/attempts/${attemptId}/result?review=1`)
       .then((res) => setData(res))
       .catch((e) => setError(e.message || 'Gagal memuat laporan hasil'))
       .finally(() => setLoading(false));
   }, [attemptId]);
+
+  interface EnrichedReviewEntry {
+    item: ReviewItem;
+    globalNum: number;
+    subtestId: string;
+    subtestTitle: string;
+    subtestSortOrder: number;
+    compGroup: { key: string; label: string; detailBadge?: string };
+    status: ReviewItemStatus;
+  }
+
+  const enrichedReview = useMemo<EnrichedReviewEntry[]>(() => {
+    const raw: ReviewItem[] = data?.reviewItems || [];
+    return raw.map((item, idx) => ({
+      item,
+      globalNum: idx + 1,
+      subtestId: item.subtestId || item.sectionCode || 'umum',
+      subtestTitle: item.subtestTitle || item.subCategory.replace(/_/g, ' '),
+      subtestSortOrder: typeof item.subtestSortOrder === 'number' ? item.subtestSortOrder : idx,
+      compGroup: resolveCompetencyGroup(item),
+      status: classifyReviewStatus(item),
+    }));
+  }, [data?.reviewItems]);
+
+  const subtestTabs = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; title: string; shortTitle: string; sortOrder: number; total: number; wrong: number; unanswered: number }
+    >();
+    for (const entry of enrichedReview) {
+      let cur = map.get(entry.subtestId);
+      if (!cur) {
+        cur = {
+          id: entry.subtestId,
+          title: entry.subtestTitle,
+          shortTitle: shortSubtestLabel(entry.subtestTitle, entry.subtestId),
+          sortOrder: entry.subtestSortOrder,
+          total: 0,
+          wrong: 0,
+          unanswered: 0,
+        };
+        map.set(entry.subtestId, cur);
+      }
+      cur.total += 1;
+      if (entry.status === 'wrong') cur.wrong += 1;
+      if (entry.status === 'unanswered') cur.unanswered += 1;
+    }
+    return Array.from(map.values()).sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [enrichedReview]);
+
+  const itemsInSubtest = useMemo(() => {
+    if (selectedSubtestId === 'all') return enrichedReview;
+    return enrichedReview.filter((e) => e.subtestId === selectedSubtestId);
+  }, [enrichedReview, selectedSubtestId]);
+
+  const competencyOptions = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const entry of itemsInSubtest) {
+      const prev = counts.get(entry.compGroup.key);
+      if (prev) prev.count += 1;
+      else counts.set(entry.compGroup.key, { label: entry.compGroup.label, count: 1 });
+    }
+    return [
+      { value: 'all', label: 'Semua Kompetensi / Aspek', meta: `${itemsInSubtest.length} soal` },
+      ...Array.from(counts.entries()).map(([k, v]) => ({
+        value: k,
+        label: v.label,
+        meta: `${v.count} soal`,
+      })),
+    ];
+  }, [itemsInSubtest]);
+
+  const itemsInSubAndComp = useMemo(() => {
+    if (selectedCompetencyKey === 'all') return itemsInSubtest;
+    return itemsInSubtest.filter((e) => e.compGroup.key === selectedCompetencyKey);
+  }, [itemsInSubtest, selectedCompetencyKey]);
+
+  const statusCounts = useMemo(() => {
+    let wrong = 0;
+    let unanswered = 0;
+    let correct = 0;
+    let profile = 0;
+    for (const entry of itemsInSubAndComp) {
+      if (entry.status === 'wrong') wrong += 1;
+      else if (entry.status === 'unanswered') unanswered += 1;
+      else if (entry.status === 'correct') correct += 1;
+      else profile += 1;
+    }
+    return {
+      all: itemsInSubAndComp.length,
+      wrong,
+      unanswered,
+      wrong_or_unanswered: wrong + unanswered,
+      correct,
+      profile,
+    };
+  }, [itemsInSubAndComp]);
+
+  const filteredItems = useMemo(
+    () => itemsInSubAndComp.filter((e) => matchesStatusFilter(e.status, statusFilter)),
+    [itemsInSubAndComp, statusFilter]
+  );
+
+  const visibleItems = useMemo(() => filteredItems.slice(0, visibleLimit), [filteredItems, visibleLimit]);
+
+  const groupedVisible = useMemo(() => {
+    const subMap = new Map<
+      string,
+      {
+        subtestId: string;
+        subtestTitle: string;
+        subtestSortOrder: number;
+        totalInGroup: number;
+        compMap: Map<
+          string,
+          {
+            key: string;
+            label: string;
+            wrongCount: number;
+            unansweredCount: number;
+            correctCount: number;
+            items: EnrichedReviewEntry[];
+          }
+        >;
+      }
+    >();
+
+    for (const entry of visibleItems) {
+      let sGrp = subMap.get(entry.subtestId);
+      if (!sGrp) {
+        sGrp = {
+          subtestId: entry.subtestId,
+          subtestTitle: entry.subtestTitle,
+          subtestSortOrder: entry.subtestSortOrder,
+          totalInGroup: 0,
+          compMap: new Map(),
+        };
+        subMap.set(entry.subtestId, sGrp);
+      }
+      sGrp.totalInGroup += 1;
+
+      let cGrp = sGrp.compMap.get(entry.compGroup.key);
+      if (!cGrp) {
+        cGrp = {
+          key: entry.compGroup.key,
+          label: entry.compGroup.label,
+          wrongCount: 0,
+          unansweredCount: 0,
+          correctCount: 0,
+          items: [],
+        };
+        sGrp.compMap.set(entry.compGroup.key, cGrp);
+      }
+      cGrp.items.push(entry);
+      if (entry.status === 'wrong') cGrp.wrongCount += 1;
+      else if (entry.status === 'unanswered') cGrp.unansweredCount += 1;
+      else if (entry.status === 'correct') cGrp.correctCount += 1;
+    }
+
+    return Array.from(subMap.values())
+      .sort((a, b) => a.subtestSortOrder - b.subtestSortOrder)
+      .map((s) => ({
+        subtestId: s.subtestId,
+        subtestTitle: s.subtestTitle,
+        totalInGroup: s.totalInGroup,
+        competencies: Array.from(s.compMap.values()),
+      }));
+  }, [visibleItems]);
 
   if (loading) {
     return (
@@ -240,8 +434,8 @@ export const ResultReportPage: React.FC = () => {
           )}
 
           {att.scoreOverall !== null && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-5 surface-panel p-5 flex flex-col justify-between gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <div className="lg:col-span-5 surface-panel p-5 flex flex-col gap-4">
                 <JpmGauge percent={att.jpmPercent} category={att.jpmCategory} />
                 <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)] pt-3.5 border-t border-[var(--border-subtle)] text-center">
                   <div className="px-2">
@@ -310,7 +504,7 @@ export const ResultReportPage: React.FC = () => {
           )}
 
           {(riasec || talentDna) && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               {riasec && (
                 <div className="lg:col-span-6 surface-panel p-5 space-y-3.5">
                   <div className="flex items-center justify-between">
@@ -383,83 +577,354 @@ export const ResultReportPage: React.FC = () => {
           )}
         </div>
       ) : (
-        <div className="space-y-4 max-w-4xl enter-panel">
+        <div className="space-y-4 w-full enter-panel">
           {reviewItems.length === 0 ? (
             <div className="surface-panel p-8 text-center text-sm text-[var(--text-muted)]">
-              Belum ada soal yang terjawab pada sesi ini.
+              Belum ada butir soal yang tercatat pada sesi ini.
             </div>
           ) : (
-            reviewItems.map((it, idx) => (
-              <article key={it.questionId + idx} className="surface-panel p-4 sm:p-5 space-y-3">
-                <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
-                  <span className="font-mono-num font-bold text-[var(--text-primary)]">
-                    #{idx + 1} - {it.subCategory.replace('_', ' ')}
-                  </span>
-                  {it.questionType === 'riasec_pair' || it.questionType === 'likert_dna' ? (
-                    <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[var(--status-info-text)] font-semibold">
-                      Pilihan Anda: {it.selectedDisplayKey || '-'}
+            <>
+              {/* Filter Bar: Subtes + Kompetensi + Status Jawaban */}
+              <div className="surface-panel p-4 sm:p-5 space-y-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[var(--text-primary)]">
+                      Pembahasan per Subtes &amp; Kompetensi
                     </span>
-                  ) : it.isCorrect ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-success-soft)] text-[var(--status-success-text)] font-semibold">
-                      <CheckCircleIcon className="w-3.5 h-3.5" /> Benar ({it.selectedDisplayKey})
+                    <span className="font-mono-num text-[var(--text-muted)]">
+                      Menampilkan {filteredItems.length} dari {enrichedReview.length} butir
                     </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)] font-semibold">
-                      <XCircleIcon className="w-3.5 h-3.5" /> Anda: {it.selectedDisplayKey || '-'} | Kunci: {it.correctDisplayKey}
-                    </span>
+                  </div>
+
+                  {subtestTabs.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Geser subtes ke kiri"
+                        onClick={() => subtestStripRef.current?.scrollBy({ left: -220, behavior: 'smooth' })}
+                        className="hidden sm:inline-flex w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] items-center justify-center shrink-0"
+                      >
+                        <ChevronLeftIcon className="w-4 h-4" />
+                      </button>
+                      <div ref={subtestStripRef} className="flex gap-1.5 overflow-x-auto pb-1 snap-x flex-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSubtestId('all');
+                            setSelectedCompetencyKey('all');
+                            setVisibleLimit(30);
+                          }}
+                          className={`snap-start min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-semibold border shrink-0 transition-colors duration-150 ${
+                            selectedSubtestId === 'all'
+                              ? 'bg-[var(--surface-ink)] text-[var(--text-on-ink)] border-[var(--surface-ink)]'
+                              : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          Semua Subtes ({enrichedReview.length})
+                        </button>
+                        {subtestTabs.map((st) => {
+                          const active = selectedSubtestId === st.id;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedSubtestId(st.id);
+                                setSelectedCompetencyKey('all');
+                                setVisibleLimit(30);
+                              }}
+                              className={`snap-start min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-semibold border shrink-0 transition-colors duration-150 ${
+                                active
+                                  ? 'bg-[var(--surface-ink)] text-[var(--text-on-ink)] border-[var(--surface-ink)]'
+                                  : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {st.shortTitle} ({st.total})
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Geser subtes ke kanan"
+                        onClick={() => subtestStripRef.current?.scrollBy({ left: 220, behavior: 'smooth' })}
+                        className="hidden sm:inline-flex w-8 h-8 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] items-center justify-center shrink-0"
+                      >
+                        <ChevronRightIcon className="w-4 h-4" />
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                {it.svgSpec && (
-                  <FiguralSvg
-                    spec={it.svgSpec}
-                    className={it.svgSpec.kind === 'motif' ? 'w-32 h-32' : 'w-full max-w-lg'}
-                  />
-                )}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  <div className="md:col-span-4">
+                    <Listbox
+                      id="review-competency"
+                      label="Filter Kompetensi / Aspek"
+                      value={selectedCompetencyKey}
+                      options={competencyOptions}
+                      onChange={(nextVal) => {
+                        setSelectedCompetencyKey(nextVal);
+                        setVisibleLimit(30);
+                      }}
+                    />
+                  </div>
 
-                <p className="text-sm sm:text-base font-semibold text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
-                  {it.stem}
-                </p>
+                  <div className="md:col-span-8 space-y-1.5">
+                    <div className="text-xs font-semibold text-[var(--text-secondary)]">
+                      Filter Status Jawaban
+                    </div>
+                    <div role="group" aria-label="Filter status jawaban" className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: 'all', label: `Semua (${statusCounts.all})`, tone: 'ink' },
+                          { id: 'wrong', label: `Salah (${statusCounts.wrong})`, tone: 'danger' },
+                          { id: 'unanswered', label: `Belum Dijawab (${statusCounts.unanswered})`, tone: 'warning' },
+                          {
+                            id: 'wrong_or_unanswered',
+                            label: `Salah & Belum Dijawab (${statusCounts.wrong_or_unanswered})`,
+                            tone: 'accent',
+                          },
+                          { id: 'correct', label: `Benar (${statusCounts.correct})`, tone: 'success' },
+                        ] as const
+                      ).map((opt) => {
+                        const isActive = statusFilter === opt.id;
+                        let activeCls =
+                          'bg-[var(--surface-ink)] text-[var(--text-on-ink)] border-[var(--surface-ink)]';
+                        if (opt.tone === 'danger') {
+                          activeCls =
+                            'bg-[var(--status-danger)] text-white border-[var(--status-danger)]';
+                        } else if (opt.tone === 'warning') {
+                          activeCls =
+                            'bg-[var(--status-warning)] text-white border-[var(--status-warning)]';
+                        } else if (opt.tone === 'accent') {
+                          activeCls =
+                            'bg-[var(--accent-primary)] text-[var(--text-on-accent)] border-[var(--accent-primary)]';
+                        } else if (opt.tone === 'success') {
+                          activeCls =
+                            'bg-[var(--status-success)] text-white border-[var(--status-success)]';
+                        }
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={isActive}
+                            onClick={() => {
+                              setStatusFilter(opt.id);
+                              setVisibleLimit(30);
+                            }}
+                            className={`min-h-[36px] px-2.5 sm:px-3 py-1 rounded-[var(--radius-sm)] text-xs font-semibold border transition-colors duration-150 ${
+                              isActive
+                                ? activeCls
+                                : 'bg-[var(--surface-card)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
 
-                <div
-                  className={
-                    it.options.some((o: any) => o.svgSpec)
-                      ? 'grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs'
-                      : 'grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs'
-                  }
-                >
-                  {it.options.map((o: any) => (
-                    <div
-                      key={o.key}
-                      className={`p-2.5 rounded-[var(--radius-sm)] border ${
-                        o.key === it.correctDisplayKey
-                          ? 'bg-[var(--status-success-soft)] border-[var(--status-success-border)] font-semibold text-[var(--text-primary)]'
-                          : o.key === it.selectedDisplayKey
-                          ? 'bg-[var(--status-warning-soft)] border-[var(--status-warning-border)] font-semibold text-[var(--text-primary)]'
-                          : 'bg-[var(--surface-page)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {o.svgSpec ? (
-                        <div className="flex flex-col items-center gap-1">
-                          <FiguralSvg spec={o.svgSpec} className="w-20 h-20" />
-                          <span className="font-mono-num">{o.key}</span>
-                        </div>
-                      ) : (
-                        <span>
-                          <strong className="font-mono-num mr-1">{o.key}.</strong>
-                          {o.text}
+              {filteredItems.length === 0 ? (
+                <div className="surface-panel p-8 text-center space-y-3">
+                  <p className="text-sm font-medium text-[var(--text-secondary)]">
+                    Tidak ada soal yang cocok dengan kombinasi filter subtes, kompetensi, dan status jawaban yang dipilih.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSubtestId('all');
+                      setSelectedCompetencyKey('all');
+                      setStatusFilter('all');
+                      setVisibleLimit(30);
+                    }}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Reset Filter Pembahasan
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {groupedVisible.map((sGroup) => (
+                    <section key={sGroup.subtestId} className="space-y-3.5">
+                      <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                          {sGroup.subtestTitle}
+                        </h2>
+                        <span className="text-xs font-mono-num font-semibold text-[var(--accent-text)]">
+                          {sGroup.totalInGroup} butir ditampilkan
                         </span>
+                      </div>
+
+                      {sGroup.competencies.map((cGroup) => (
+                        <div key={`${sGroup.subtestId}:${cGroup.key}`} className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--myasn-blue-text)]">
+                              Kompetensi / Aspek: {cGroup.label} ({cGroup.items.length} soal)
+                            </h3>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-num text-[var(--text-muted)]">
+                              {cGroup.wrongCount > 0 && (
+                                <span className="text-[var(--status-danger-text)] font-semibold">
+                                  {cGroup.wrongCount} salah
+                                </span>
+                              )}
+                              {cGroup.unansweredCount > 0 && (
+                                <span className="text-[var(--status-warning-text)] font-semibold">
+                                  {cGroup.unansweredCount} belum dijawab
+                                </span>
+                              )}
+                              {cGroup.correctCount > 0 && (
+                                <span className="text-[var(--status-success-text)] font-semibold">
+                                  {cGroup.correctCount} benar
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="space-y-3">
+                            {cGroup.items.map(({ item: it, globalNum, compGroup, status }) => (
+                              <article
+                                key={it.questionId + '_' + globalNum}
+                                className="surface-panel p-4 sm:p-5 space-y-3"
+                              >
+                                <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono-num font-bold text-[var(--text-primary)]">
+                                      #{globalNum}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-secondary)]">
+                                      {compGroup.label}
+                                    </span>
+                                    {compGroup.detailBadge && (
+                                      <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue-soft)] text-[11px] font-semibold text-[var(--myasn-blue-text)]">
+                                        {compGroup.detailBadge}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {status === 'unanswered' ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-warning-soft)] border border-[var(--status-warning-border)] text-[var(--status-warning-text)] font-semibold">
+                                      <AlertTriangleIcon className="w-3.5 h-3.5" />
+                                      Belum Dijawab{it.correctDisplayKey ? ` | Kunci: ${it.correctDisplayKey}` : ''}
+                                    </span>
+                                  ) : status === 'profile' ? (
+                                    <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[var(--status-info-text)] font-semibold">
+                                      {it.questionType === 'likert_dna'
+                                        ? `Skor Kesesuaian: ${it.earnedScore}%`
+                                        : `Pilihan Anda: ${it.selectedDisplayKey || '-'}`}
+                                    </span>
+                                  ) : status === 'correct' ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-success-soft)] text-[var(--status-success-text)] font-semibold">
+                                      <CheckCircleIcon className="w-3.5 h-3.5" /> Benar ({it.selectedDisplayKey})
+                                      {it.questionType === 'sjt' && it.maxScore > 1
+                                        ? ` - Skor ${it.earnedScore}/${it.maxScore}`
+                                        : ''}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)] font-semibold">
+                                      <XCircleIcon className="w-3.5 h-3.5" /> Anda: {it.selectedDisplayKey || '-'}
+                                      {it.correctDisplayKey ? ` | Kunci: ${it.correctDisplayKey}` : ''}
+                                      {it.questionType === 'sjt' && it.maxScore > 1
+                                        ? ` - Skor ${it.earnedScore}/${it.maxScore}`
+                                        : ''}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {it.svgSpec && (
+                                  <FiguralSvg
+                                    spec={it.svgSpec}
+                                    className={it.svgSpec.kind === 'motif' ? 'w-32 h-32' : 'w-full max-w-lg'}
+                                  />
+                                )}
+
+                                <p className="text-sm sm:text-base font-semibold text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
+                                  {it.stem}
+                                </p>
+
+                                <div
+                                  className={
+                                    it.options.some((o: any) => o.svgSpec)
+                                      ? it.options.length === 6
+                                        ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs'
+                                        : 'grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs'
+                                      : 'grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs'
+                                  }
+                                >
+                                  {it.options.map((o: any) => {
+                                    const weight = it.displayOptionWeights?.[o.key];
+                                    return (
+                                      <div
+                                        key={o.key}
+                                        className={`p-2.5 rounded-[var(--radius-sm)] border flex items-start justify-between gap-2 ${
+                                          o.key === it.correctDisplayKey
+                                            ? 'bg-[var(--status-success-soft)] border-[var(--status-success-border)] font-semibold text-[var(--text-primary)]'
+                                            : o.key === it.selectedDisplayKey
+                                            ? 'bg-[var(--status-warning-soft)] border-[var(--status-warning-border)] font-semibold text-[var(--text-primary)]'
+                                            : 'bg-[var(--surface-page)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                                        }`}
+                                      >
+                                        <div className="flex-1 min-w-0">
+                                          {o.svgSpec ? (
+                                            <div className="flex flex-col items-center gap-1">
+                                              <FiguralSvg spec={o.svgSpec} className="w-20 h-20" />
+                                              <span className="font-mono-num">{o.key}</span>
+                                            </div>
+                                          ) : (
+                                            <span>
+                                              <strong className="font-mono-num mr-1">{o.key}.</strong>
+                                              {o.text}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {weight !== undefined && weight !== '-' && it.questionType === 'sjt' && (
+                                          <span className="text-[11px] font-mono-num text-[var(--text-muted)] shrink-0">
+                                            Bobot {String(weight)}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+
+                                <div className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                                  <span className="font-bold text-[var(--text-primary)]">Pembahasan: </span>
+                                  {it.explanation}
+                                </div>
+                              </article>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </section>
+                  ))}
+
+                  {filteredItems.length > visibleLimit && (
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit((v) => v + 30)}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        Tampilkan 30 Soal Berikutnya (sisa {filteredItems.length - visibleLimit})
+                      </button>
+                      {filteredItems.length - visibleLimit <= 90 && (
+                        <button
+                          type="button"
+                          onClick={() => setVisibleLimit(filteredItems.length)}
+                          className="btn btn-ink btn-sm"
+                        >
+                          Tampilkan Semua ({filteredItems.length})
+                        </button>
                       )}
                     </div>
-                  ))}
+                  )}
                 </div>
-
-                <div className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-                  <span className="font-bold text-[var(--text-primary)]">Pembahasan: </span>
-                  {it.explanation}
-                </div>
-              </article>
-            ))
+              )}
+            </>
           )}
         </div>
       )}
