@@ -244,12 +244,13 @@ export const ExamArenaPage: React.FC = () => {
   }, []);
 
   const isFlashPaused = mode === 'flashcard' && Boolean(flashFeedback || currentCard?.answered);
+  const isSimulasiBreak = mode === 'simulasi_penuh' && viewPhase !== 'ujian';
 
   useExamIntegrity({
     attemptId,
     attemptNonce,
     enabled: !loading && !finishing,
-    allowAppSwitch: isFlashPaused,
+    allowAppSwitch: isFlashPaused || isSimulasiBreak,
     onViolation: handleViolation,
   });
 

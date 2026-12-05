@@ -219,6 +219,12 @@ def main() -> None:
         assert st_dt == 200 and dt_state["viewPhase"] == "daftar_tes", f"Expected daftar_tes, got {dt_state}"
         assert dt_state["subtests"][0]["status"] == "pending_intro" and dt_state["subtests"][1]["status"] == "locked"
 
+        # Tab/app switches during Daftar Tes / Instruksi break must be safely ignored
+        st_brk, _, brk_res = cA.json("POST", f"/api/attempts/{sim_id}/integrity-event", {"eventType": "tab_switch"}, headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_brk == 200 and brk_res.get("ignored") is True and brk_res["violationCount"] == 0, (
+            f"Simulasi break tab_switch must be ignored, got {brk_res}"
+        )
+
         st_jump, _, _ = cA.json("POST", f"/api/attempts/{sim_id}/open-instruksi", {"subtestIdx": 2}, headers={"X-Attempt-Nonce": sim_nonce})
         assert st_jump == 403, f"Expected 403 SUBTEST_LOCKED on subtest jump, got {st_jump}"
 
@@ -251,14 +257,21 @@ def main() -> None:
             }
             st_sa, _, ans_sim = cA.json("POST", f"/api/attempts/{sim_id}/answer", payload_ans, headers={"X-Attempt-Nonce": sim_nonce})
             assert st_sa == 200, f"Simulasi answer fail on idx {idx_q}: {st_sa} {ans_sim}"
+
+        # 3 tab switches during ACTIVE subtest (ujian) -> flagged
+        for _ in range(3):
+            st_i, _, ires = cA.json("POST", f"/api/attempts/{sim_id}/integrity-event", {"eventType": "tab_switch"}, headers={"X-Attempt-Nonce": sim_nonce})
+            assert st_i == 200 and not ires.get("ignored")
+        assert ires["integrityStatus"] == "flagged", f"Expected flagged after 3 switches, got {ires}"
+
         st_ns, _, ns_res = cA.json("POST", f"/api/attempts/{sim_id}/next-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
         assert st_ns == 200 and ns_res["viewPhase"] == "daftar_tes" and ns_res["currentSubtestIdx"] == 1
 
-        # 3 tab switches -> flagged
-        for _ in range(3):
-            st_i, _, ires = cA.json("POST", f"/api/attempts/{sim_id}/integrity-event", {"eventType": "tab_switch"}, headers={"X-Attempt-Nonce": sim_nonce})
-            assert st_i == 200
-        assert ires["integrityStatus"] == "flagged", f"Expected flagged after 3 switches, got {ires}"
+        # Tab switch while back on Daftar Tes break after completing Subtest 0 -> safely ignored
+        st_brk2, _, brk2_res = cA.json("POST", f"/api/attempts/{sim_id}/integrity-event", {"eventType": "window_blur"}, headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_brk2 == 200 and brk2_res.get("ignored") is True and brk2_res["violationCount"] == 3, (
+            f"Daftar Tes window_blur break must be ignored, got {brk2_res}"
+        )
 
         # IDOR check by User B -> 403
         st_idor, _, _ = cB.json("GET", f"/api/attempts/{sim_id}/result")

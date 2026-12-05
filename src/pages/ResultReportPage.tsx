@@ -340,6 +340,19 @@ export const ResultReportPage: React.FC = () => {
             </Link>
           </div>
         )}
+
+        {!isGuest && att.integrityStatus === 'flagged' ? (
+          <div
+            role="status"
+            className="rounded-[var(--radius-sm)] border border-[var(--status-danger-border)] bg-[var(--status-danger-soft)]/70 px-3.5 py-2.5 text-xs text-[var(--status-danger-text)] leading-relaxed"
+          >
+            <span className="font-bold">Status Integritas: Flagged.</span> Sesi ini mendeteksi 3+ kali perpindahan tab/aplikasi saat subtes aktif berlangsung, sehingga tidak dimasukkan ke Papan Peringkat dan XP. Anda tetap dapat meninjau Rapor MyASN dan Pembahasan Soal secara lengkap.
+          </div>
+        ) : !isGuest && att.scoreOverall === null ? (
+          <div className="pt-3 border-t border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] leading-relaxed">
+            <span className="font-semibold text-[var(--text-primary)]">Catatan Papan Peringkat:</span> Sesi ini hanya memuat instrumen profil non-skor (Tripatha Karier / Talent DNA), sehingga tidak masuk Papan Peringkat bernilai namun tetap tercatat di Profil MyASN dan Profil Publik Anda.
+          </div>
+        ) : null}
       </header>
 
       <div role="tablist" aria-label="Tampilan laporan hasil" className="segmented-track grid grid-cols-2 w-full sm:w-fit sm:inline-flex">

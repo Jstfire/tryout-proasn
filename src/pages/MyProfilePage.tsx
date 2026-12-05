@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { apiFetch } from '../lib/api';
+import { apiFetch, saveAttemptNonce } from '../lib/api';
 import { PRESET_AVATARS, PresetAvatarSvg, UserAvatar } from '../components/PresetAvatars';
 import { Listbox } from '../components/Listbox';
 import {
@@ -53,10 +53,12 @@ const JENJANG_OPTIONS = [
 
 export const MyProfilePage: React.FC = () => {
   const { user, setUserDirect, loading: authLoading } = useAuth();
+  const nav = useNavigate();
   const [tab, setTab] = useState<ProfileTab>('akumulasi');
   const [attemptId, setAttemptId] = useState<string>('');
   const [profileData, setProfileData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [launchingMode, setLaunchingMode] = useState<string>('');
 
   const [showEdit, setShowEdit] = useState(false);
   const [editName, setEditName] = useState('');
@@ -71,6 +73,23 @@ export const MyProfilePage: React.FC = () => {
   const handleTabChange = (nextTab: ProfileTab) => {
     setTab(nextTab);
     setAttemptId('');
+  };
+
+  const launchQuickMode = async (mode: 'review_salah' | 'flashcard' | 'blitz_sprint') => {
+    setLaunchingMode(mode);
+    setMsg('');
+    try {
+      const res = await apiFetch<{ attemptId: string; sessionNonce: string }>('/api/attempts/start', {
+        method: 'POST',
+        body: JSON.stringify({ mode }),
+      });
+      saveAttemptNonce(res.attemptId, res.sessionNonce);
+      nav(`/AsesmenProASN/exam/${res.attemptId}`);
+    } catch (e: any) {
+      setMsg(e.message || 'Gagal memulai sesi latihan');
+    } finally {
+      setLaunchingMode('');
+    }
   };
 
   const loadProfile = useCallback(async () => {
@@ -289,6 +308,8 @@ export const MyProfilePage: React.FC = () => {
   const blitzStat = byMode?.blitz_sprint;
   const drillStat = byMode?.subtes_drill;
   const reviewStat = byMode?.review_salah;
+  const weakSpotCount: number = profileData?.weakSpotCount ?? 0;
+  const latestSimId: string = simAttempts[0]?.id || '';
 
   const summaryCards: Array<{
     tabId: ProfileTab;
@@ -332,7 +353,10 @@ export const MyProfilePage: React.FC = () => {
       tabId: 'review',
       title: 'Review Salah',
       value: `${reviewStat?.sessions ?? 0}x`,
-      subtext: `${reviewStat?.totalAnswered ?? 0} soal diulang`,
+      subtext:
+        (reviewStat?.sessions ?? 0) === 0 && weakSpotCount > 0
+          ? `${weakSpotCount} soal siap direview`
+          : `${reviewStat?.totalAnswered ?? 0} soal diulang`,
     },
   ];
 
@@ -453,22 +477,113 @@ export const MyProfilePage: React.FC = () => {
           Menyusun profil MyASN...
         </div>
       ) : !report ? (
-        <div className="surface-panel p-8 text-center space-y-3">
-          <div className="font-display font-bold text-lg text-[var(--text-primary)]">
-            Belum Ada Data Asesmen untuk Kategori Ini
+        tab === 'review' ? (
+          <div className="surface-panel p-8 text-center space-y-3">
+            <div className="font-display font-bold text-lg text-[var(--text-primary)]">
+              {weakSpotCount > 0
+                ? 'Belum Ada Sesi Review Salah yang Diselesaikan'
+                : 'Belum Ada Soal Salah atau Bookmark'}
+            </div>
+            <p className="text-sm text-[var(--text-secondary)] max-w-2xl mx-auto leading-relaxed">
+              {weakSpotCount > 0
+                ? `Anda sudah memiliki ${weakSpotCount} butir soal salah / bookmark dari sesi sebelumnya (termasuk Simulasi Penuh, Flash Card, atau Blitz) yang siap diulang. Tab ini akan terisi rapor setelah Anda menyelesaikan sesi latihan Review Salah.`
+                : 'Belum ada butir soal salah atau bookmark yang terkumpul dari sesi latihan Anda untuk diulang pada mode Review Salah.'}
+            </p>
+            <div className="flex flex-wrap justify-center gap-3 pt-1">
+              {weakSpotCount > 0 ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={launchingMode === 'review_salah'}
+                    onClick={() => launchQuickMode('review_salah')}
+                    className="btn btn-primary btn-sm"
+                  >
+                    {launchingMode === 'review_salah'
+                      ? 'Menyiapkan Soal...'
+                      : `Mulai Review Salah (${Math.min(40, weakSpotCount)} Soal)`}
+                  </button>
+                  {latestSimId ? (
+                    <Link to={`/AsesmenProASN/hasil/${latestSimId}`} className="btn btn-secondary btn-sm">
+                      Lihat Pembahasan Simulasi Terakhir
+                    </Link>
+                  ) : (
+                    <Link to="/AsesmenProASN/simulasi" className="btn btn-secondary btn-sm">
+                      Buka Simulasi Penuh
+                    </Link>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Link to="/AsesmenProASN/simulasi" className="btn btn-primary btn-sm">
+                    Mulai Simulasi Penuh
+                  </Link>
+                  <Link to="/AsesmenProASN/subtes" className="btn btn-secondary btn-sm">
+                    Buka Drill &amp; Blitz
+                  </Link>
+                </>
+              )}
+            </div>
           </div>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah untuk mengisi laporan MyASN Anda.
-          </p>
-          <div className="flex flex-wrap justify-center gap-3 pt-1">
-            <Link to="/AsesmenProASN/simulasi" className="btn btn-primary btn-sm">
-              Mulai Simulasi Penuh
-            </Link>
-            <Link to="/AsesmenProASN/subtes" className="btn btn-secondary btn-sm">
-              Buka Drill & Blitz
-            </Link>
+        ) : (
+          <div className="surface-panel p-8 text-center space-y-3">
+            <div className="font-display font-bold text-lg text-[var(--text-primary)]">
+              {tab === 'simulasi'
+                ? 'Belum Ada Sesi Simulasi Penuh'
+                : tab === 'flashcard'
+                ? 'Belum Ada Sesi Flash Card'
+                : tab === 'blitz'
+                ? 'Belum Ada Sesi Blitz Sprint'
+                : tab === 'drill'
+                ? 'Belum Ada Sesi Drill Subtes'
+                : 'Belum Ada Data Asesmen untuk Kategori Ini'}
+            </div>
+            <p className="text-sm text-[var(--text-secondary)] max-w-2xl mx-auto leading-relaxed">
+              {tab === 'simulasi'
+                ? 'Selesaikan satu paket Simulasi Penuh 16 subtes standar BKN untuk menampilkan rapor simulasi di tab ini.'
+                : tab === 'flashcard'
+                ? 'Mulai Flash Card Kilat (20 detik/soal lintas subtes) untuk melatih refleks cepat sekaligus menyimpan histori di tab ini.'
+                : tab === 'blitz'
+                ? 'Selesaikan sesi Blitz Sprint 25 soal cepat untuk memetakan akurasi lintas konteks di tab ini.'
+                : tab === 'drill'
+                ? 'Pilih salah satu subtes atau instrumen Tripatha / Talent DNA pada menu Drill Subtes untuk mengisi tab ini.'
+                : 'Selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah untuk mengisi laporan MyASN Anda.'}
+            </p>
+            <div className="flex flex-wrap justify-center gap-3 pt-1">
+              {tab === 'flashcard' ? (
+                <button
+                  type="button"
+                  disabled={launchingMode === 'flashcard'}
+                  onClick={() => launchQuickMode('flashcard')}
+                  className="btn btn-primary btn-sm"
+                >
+                  {launchingMode === 'flashcard' ? 'Menyiapkan...' : 'Mulai Flash Card Kilat'}
+                </button>
+              ) : tab === 'blitz' ? (
+                <button
+                  type="button"
+                  disabled={launchingMode === 'blitz_sprint'}
+                  onClick={() => launchQuickMode('blitz_sprint')}
+                  className="btn btn-primary btn-sm"
+                >
+                  {launchingMode === 'blitz_sprint' ? 'Menyiapkan...' : 'Mulai Blitz Sprint'}
+                </button>
+              ) : tab === 'drill' ? (
+                <Link to="/AsesmenProASN/subtes" className="btn btn-primary btn-sm">
+                  Buka Drill Subtes
+                </Link>
+              ) : (
+                <>
+                  <Link to="/AsesmenProASN/simulasi" className="btn btn-primary btn-sm">
+                    Mulai Simulasi Penuh
+                  </Link>
+                  <Link to="/AsesmenProASN/subtes" className="btn btn-secondary btn-sm">
+                    Buka Drill &amp; Blitz
+                  </Link>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        )
       ) : (
         <div className="space-y-5 enter-panel">
           {selectedAttempt && (

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { AppVariables, AttemptRow, Env, UserRow } from '../types';
 import { getQuestionBank } from '../lib/question_cache';
 import { computeMyAsnReport, type ScoredAnswerRow } from '../lib/scoring';
-import { storeRpc, type StoredAttempt } from '../store_do';
+import { storeRpc, type StoredAttempt, type UserProgressMap } from '../store_do';
 import { sanitizeUser } from './auth';
 
 export const profileMeRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -206,9 +206,10 @@ profileMeRoutes.get('/me', async (c) => {
   const attemptId = c.req.query('attemptId') || undefined;
   const user = auth.user;
 
-  const [bank, doRes] = await Promise.all([
+  const [bank, doRes, progressRes] = await Promise.all([
     getQuestionBank(c.env.DB),
     storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listUserAttempts', { userId: user.id }),
+    storeRpc<{ progress: UserProgressMap }>(c.env, 'getUserProgress', { userId: user.id }),
   ]);
 
   const subtestTitles: Record<string, string> = {
@@ -227,6 +228,18 @@ profileMeRoutes.get('/me', async (c) => {
 
   const completedDo = doRes.attempts.filter((a) => a.status === 'completed');
   const seenAttIds = new Set(completedDo.map((a) => a.id));
+
+  const weakIds = new Set<string>();
+  for (const [qid, entry] of Object.entries(progressRes.progress || {})) {
+    if (entry.wrong > 0 || entry.bm === 1) weakIds.add(qid);
+  }
+  for (const a of completedDo) {
+    for (const it of a.items || []) {
+      if (it.answered_at !== null && it.is_correct === 0) {
+        weakIds.add(it.question_id);
+      }
+    }
+  }
 
   let d1Attempts: AttemptRow[] = [];
   try {
@@ -348,6 +361,7 @@ profileMeRoutes.get('/me', async (c) => {
     recentAttempts: slimModeAttempts.slice(0, 20),
     subtestTitles,
     selectedAttemptId: selectedAttemptMeta?.id ?? null,
+    weakSpotCount: weakIds.size,
     report,
   });
 });

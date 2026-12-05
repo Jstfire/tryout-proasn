@@ -453,10 +453,18 @@ export async function handleOfflineApi<T = any>(
       }
       userSetStats[a.set_id] = cur;
     }
-    let weakSpotCount = 0;
-    for (const entry of Object.values(progress)) {
-      if (entry.wrong > 0 || entry.bm === 1) weakSpotCount += 1;
+    const weakSet = new Set<string>();
+    for (const [qid, entry] of Object.entries(progress)) {
+      if (entry.wrong > 0 || entry.bm === 1) weakSet.add(qid);
     }
+    for (const a of attempts) {
+      if (a.status === 'completed') {
+        for (const it of a.items || []) {
+          if (it.answered_at !== null && it.is_correct === 0) weakSet.add(it.question_id);
+        }
+      }
+    }
+    const weakSpotCount = weakSet.size;
     return {
       ok: true,
       sets: bank.sets,
@@ -623,9 +631,27 @@ export async function handleOfflineApi<T = any>(
         });
       }
     } else {
-      const progress = await getOfflineProgress();
-      const weakEntries = Object.entries(progress)
-        .filter(([, v]) => v.wrong > 0 || v.bm === 1)
+      const [progress, pastAttempts] = await Promise.all([getOfflineProgress(), listOfflineAttempts()]);
+      const weakMap = new Map<string, { wrong: number; bm: number; updatedAt: number }>();
+      for (const [qid, v] of Object.entries(progress)) {
+        if (v.wrong > 0 || v.bm === 1) weakMap.set(qid, { wrong: v.wrong, bm: v.bm, updatedAt: v.updatedAt });
+      }
+      for (const a of pastAttempts) {
+        if (a.status !== 'completed') continue;
+        for (const it of a.items || []) {
+          if (it.answered_at !== null && it.is_correct === 0) {
+            const prev = weakMap.get(it.question_id);
+            if (!prev || prev.wrong === 0) {
+              weakMap.set(it.question_id, {
+                wrong: Math.max(1, prev?.wrong ?? 0),
+                bm: prev?.bm ?? 0,
+                updatedAt: Math.max(prev?.updatedAt ?? 0, a.finished_at ?? a.started_at),
+              });
+            }
+          }
+        }
+      }
+      const weakEntries = Array.from(weakMap.entries())
         .sort((a, b) => b[1].wrong - a[1].wrong || b[1].updatedAt - a[1].updatedAt)
         .slice(0, 40);
       const weakQuestions: OfflineQuestion[] = [];
@@ -1174,9 +1200,11 @@ export async function handleOfflineApi<T = any>(
       if (attempt.status !== 'active') return { ok: true, integrityStatus: attempt.integrity_status } as T;
       const body = parseJsonBody<{ eventType?: string; detail?: string }>(options);
       const eventType = body.eventType || 'tab_switch';
-      if (attempt.mode === 'flashcard' && (eventType === 'tab_switch' || eventType === 'window_blur')) {
-        const curItem = attempt.items[attempt.current_item_idx];
-        if (curItem && curItem.answered_at !== null) {
+      if (eventType === 'tab_switch' || eventType === 'window_blur') {
+        const curItem = attempt.mode === 'flashcard' ? attempt.items[attempt.current_item_idx] : null;
+        const flashAnswered = attempt.mode === 'flashcard' && Boolean(curItem && curItem.answered_at !== null);
+        const simulasiBreak = attempt.mode === 'simulasi_penuh' && attempt.view_phase !== 'ujian';
+        if (flashAnswered || simulasiBreak) {
           return {
             ok: true,
             ignored: true,
@@ -1460,6 +1488,17 @@ export async function handleOfflineApi<T = any>(
       }
     }
 
+    const offlineProgress = await getOfflineProgress();
+    const offlineWeakSet = new Set<string>();
+    for (const [qid, entry] of Object.entries(offlineProgress)) {
+      if (entry.wrong > 0 || entry.bm === 1) offlineWeakSet.add(qid);
+    }
+    for (const a of allCompleted) {
+      for (const it of a.items || []) {
+        if (it.answered_at !== null && it.is_correct === 0) offlineWeakSet.add(it.question_id);
+      }
+    }
+
     return {
       ok: true,
       tab,
@@ -1491,6 +1530,7 @@ export async function handleOfflineApi<T = any>(
       recentAttempts: modeAtts.slice(0, 20).map(toSlim),
       subtestTitles,
       selectedAttemptId: selectedMeta?.id ?? null,
+      weakSpotCount: offlineWeakSet.size,
       report,
       offlineLocal: true,
     } as T;

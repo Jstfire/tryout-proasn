@@ -408,18 +408,28 @@ examRoutes.get('/sets', async (c) => {
       storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listUserAttempts', { userId: auth.user.id }),
       storeRpc<{ progress: UserProgressMap }>(c.env, 'getUserProgress', { userId: auth.user.id }),
     ]);
+    const weakSet = new Set<string>();
+    for (const [qid, entry] of Object.entries(progress)) {
+      if (entry.wrong > 0 || entry.bm === 1) weakSet.add(qid);
+    }
     for (const a of attempts) {
-      if (a.mode !== 'simulasi_penuh' || a.status !== 'completed' || !a.set_id) continue;
-      const cur = userSetStats[a.set_id] || { attempts: 0, bestScore: null };
-      cur.attempts += 1;
-      if (a.score_overall !== null) {
-        cur.bestScore = cur.bestScore === null ? a.score_overall : Math.max(cur.bestScore, a.score_overall);
+      if (a.mode === 'simulasi_penuh' && a.status === 'completed' && a.set_id) {
+        const cur = userSetStats[a.set_id] || { attempts: 0, bestScore: null };
+        cur.attempts += 1;
+        if (a.score_overall !== null) {
+          cur.bestScore = cur.bestScore === null ? a.score_overall : Math.max(cur.bestScore, a.score_overall);
+        }
+        userSetStats[a.set_id] = cur;
       }
-      userSetStats[a.set_id] = cur;
+      if (a.status === 'completed') {
+        for (const it of a.items || []) {
+          if (it.answered_at !== null && it.is_correct === 0) {
+            weakSet.add(it.question_id);
+          }
+        }
+      }
     }
-    for (const entry of Object.values(progress)) {
-      if (entry.wrong > 0 || entry.bm === 1) weakCount += 1;
-    }
+    weakCount = weakSet.size;
 
     // Merge legacy D1 stats for pre-DO accounts if DO had none yet
     try {
@@ -669,12 +679,33 @@ examRoutes.post('/attempts/start', async (c) => {
       });
     }
   } else {
-    // review_salah
-    const { progress } = await storeRpc<{ progress: UserProgressMap }>(c.env, 'getUserProgress', {
-      userId: auth.user!.id,
-    });
-    const weakEntries = Object.entries(progress)
-      .filter(([, v]) => v.wrong > 0 || v.bm === 1)
+    // review_salah (combines persistent user progress + wrong items from completed attempts)
+    const [{ progress }, { attempts: pastAttempts }] = await Promise.all([
+      storeRpc<{ progress: UserProgressMap }>(c.env, 'getUserProgress', { userId: auth.user!.id }),
+      storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listUserAttempts', { userId: auth.user!.id }),
+    ]);
+    const weakMap = new Map<string, { wrong: number; bm: number; updatedAt: number }>();
+    for (const [qid, v] of Object.entries(progress)) {
+      if (v.wrong > 0 || v.bm === 1) {
+        weakMap.set(qid, { wrong: v.wrong, bm: v.bm, updatedAt: v.updatedAt });
+      }
+    }
+    for (const a of pastAttempts) {
+      if (a.status !== 'completed') continue;
+      for (const it of a.items || []) {
+        if (it.answered_at !== null && it.is_correct === 0) {
+          const prev = weakMap.get(it.question_id);
+          if (!prev || prev.wrong === 0) {
+            weakMap.set(it.question_id, {
+              wrong: Math.max(1, prev?.wrong ?? 0),
+              bm: prev?.bm ?? 0,
+              updatedAt: Math.max(prev?.updatedAt ?? 0, a.finished_at ?? a.started_at),
+            });
+          }
+        }
+      }
+    }
+    const weakEntries = Array.from(weakMap.entries())
       .sort((a, b) => b[1].wrong - a[1].wrong || b[1].updatedAt - a[1].updatedAt)
       .slice(0, 40);
 
@@ -1167,7 +1198,7 @@ examRoutes.post('/attempts/:id/answer', async (c) => {
 
   await storeRpc(c.env, 'saveAttempt', { attempt });
 
-  if (attempt.user_id && isCorrect !== null && !wasAnswered) {
+  if (attempt.user_id && isCorrect !== null && (!wasAnswered || (attempt.mode === 'simulasi_penuh' && isCorrect === 0))) {
     const progressTask = storeRpc(c.env, 'recordQuestionProgress', {
       userId: attempt.user_id,
       questionId: q.id,
@@ -1306,9 +1337,11 @@ examRoutes.post('/attempts/:id/integrity-event', async (c) => {
   if (!parsed.success) return c.json({ ok: false, error: 'Event integritas tidak valid' }, 400);
 
   const { eventType, detail } = parsed.data;
-  if (attempt.mode === 'flashcard' && (eventType === 'tab_switch' || eventType === 'window_blur')) {
-    const curItem = attempt.items[attempt.current_item_idx];
-    if (curItem && curItem.answered_at !== null) {
+  if (eventType === 'tab_switch' || eventType === 'window_blur') {
+    const curItem = attempt.mode === 'flashcard' ? attempt.items[attempt.current_item_idx] : null;
+    const flashAnswered = attempt.mode === 'flashcard' && Boolean(curItem && curItem.answered_at !== null);
+    const simulasiBreak = attempt.mode === 'simulasi_penuh' && attempt.view_phase !== 'ujian';
+    if (flashAnswered || simulasiBreak) {
       return c.json({
         ok: true,
         ignored: true,
@@ -1674,7 +1707,16 @@ examRoutes.post('/attempts/sync-offline', async (c) => {
   }));
 
   const vCount = data.violationCount ?? 0;
-  const integrityStatus = vCount >= 3 ? 'flagged' : vCount > 0 ? 'warned' : 'clean';
+  const integrityStatus =
+    data.mode === 'simulasi_penuh'
+      ? vCount >= 3
+        ? 'flagged'
+        : vCount >= 1
+        ? 'warning'
+        : 'clean'
+      : vCount >= 5
+      ? 'warning'
+      : 'clean';
   const draftAttempt: StoredAttempt = {
     id: data.clientAttemptId,
     user_id: user.id,
