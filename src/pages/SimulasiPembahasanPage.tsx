@@ -128,7 +128,7 @@ export const SimulasiPembahasanPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2.5 w-full md:w-auto shrink-0">
           <Link to="/AsesmenProASN/simulasi" className="btn btn-secondary btn-sm">
             Ganti Paket
           </Link>
@@ -136,9 +136,16 @@ export const SimulasiPembahasanPage: React.FC = () => {
             type="button"
             disabled={startingExam}
             onClick={startRandomizedExam}
-            className="btn btn-primary btn-sm"
+            className="btn btn-primary btn-sm whitespace-nowrap"
           >
-            {startingExam ? 'Menyiapkan...' : 'Mulai Kerjakan (Acak)'}
+            {startingExam ? (
+              'Menyiapkan...'
+            ) : (
+              <>
+                <span className="sm:hidden">Mulai Kerjakan</span>
+                <span className="hidden sm:inline">Mulai Kerjakan (Acak)</span>
+              </>
+            )}
             <ChevronRightIcon className="w-4 h-4" />
           </button>
         </div>

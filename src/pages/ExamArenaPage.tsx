@@ -1003,9 +1003,9 @@ export const ExamArenaPage: React.FC = () => {
                 Kerjakan subtes secara berurutan dimulai dari tombol merah aktif. Subtes hijau telah selesai dan subtes abu-abu masih terkunci.
               </p>
             </div>
-            <div className="text-right shrink-0">
+            <div className="pt-2.5 border-t border-[var(--border-subtle)] sm:border-t-0 sm:pt-0 flex sm:block items-center justify-between sm:text-right shrink-0">
               <div className="text-xs text-[var(--text-muted)]">Progres Total</div>
-              <div className="font-mono-num font-extrabold text-lg text-[var(--text-primary)]">
+              <div className="font-mono-num font-extrabold text-base sm:text-lg text-[var(--text-primary)]">
                 {subtests.filter((s) => s.status === 'completed' || s.status === 'expired').length} / {subtests.length} Subtes
               </div>
             </div>
@@ -1025,13 +1025,17 @@ export const ExamArenaPage: React.FC = () => {
                       st.subtest_id === 'talent_dna'
                         ? 'DNA'
                         : `SUB TES ${st.subtest_idx + 1}`;
+                    const mobileBadge =
+                      st.subtest_id === 'talent_dna'
+                        ? 'DNA'
+                        : `S${st.subtest_idx + 1}`;
                     return (
                       <button
                         key={st.subtest_idx}
                         type="button"
                         disabled={!isCurrent || submitting}
                         onClick={openCurrentSubtestInstruksi}
-                        className={`w-full text-left p-3 rounded-[var(--radius-sm)] border flex items-center justify-between gap-3 transition-[transform,border-color,background-color] duration-150 ${
+                        className={`w-full text-left p-3 rounded-[var(--radius-sm)] border flex items-center justify-between gap-2.5 sm:gap-3 transition-[transform,border-color,background-color] duration-150 ${
                           isDone
                             ? 'bg-[var(--status-success-soft)]/50 border-[var(--status-success-border)] cursor-default'
                             : isCurrent
@@ -1039,9 +1043,9 @@ export const ExamArenaPage: React.FC = () => {
                             : 'bg-[var(--surface-page)] border-[var(--border-subtle)] opacity-65 cursor-not-allowed'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                           <span
-                            className={`px-2.5 py-2 rounded-[var(--radius-xs)] text-[11px] font-mono-num font-extrabold shrink-0 min-w-[82px] text-center ${
+                            className={`px-2 sm:px-2.5 py-2 rounded-[var(--radius-xs)] text-[11px] font-mono-num font-extrabold shrink-0 min-w-[46px] sm:min-w-[82px] text-center ${
                               isDone
                                 ? 'bg-[var(--status-success)] text-white'
                                 : isCurrent
@@ -1049,18 +1053,19 @@ export const ExamArenaPage: React.FC = () => {
                                 : 'bg-[var(--surface-subtle)] text-[var(--text-muted)] border border-[var(--border-subtle)]'
                             }`}
                           >
-                            {shortBadge}
+                            <span className="sm:hidden">{mobileBadge}</span>
+                            <span className="hidden sm:inline">{shortBadge}</span>
                           </span>
                           <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                            <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)] leading-snug line-clamp-2">
                               {st.title.includes(':') ? st.title.split(':')[1].trim() : st.title}
                             </div>
-                            <div className="text-[11px] font-mono-num text-[var(--text-secondary)] flex items-center gap-2 mt-0.5">
-                              <span>Soal: {st.question_count}</span>
+                            <div className="text-[11px] font-mono-num text-[var(--text-secondary)] flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                              <span className="whitespace-nowrap">{st.question_count} soal</span>
                               <span>|</span>
-                              <span>Waktu: {formatMinutesLabel(st.duration_sec)}</span>
+                              <span className="whitespace-nowrap">{formatMinutesLabel(st.duration_sec)}</span>
                               {isDone && (
-                                <span className="font-bold text-[var(--status-success-text)]">
+                                <span className="font-bold text-[var(--status-success-text)] whitespace-nowrap">
                                   - {st.status === 'expired' ? 'Waktu Habis' : 'Selesai'}
                                 </span>
                               )}
@@ -1132,7 +1137,7 @@ export const ExamArenaPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
               <span className="text-xs text-[var(--text-muted)]">
                 Timer {formatMinutesLabel(activeSubtest.duration_sec)} dimulai saat klik Lanjutkan.
               </span>
@@ -1140,7 +1145,7 @@ export const ExamArenaPage: React.FC = () => {
                 type="button"
                 disabled={submitting}
                 onClick={startCurrentSubtest}
-                className="btn btn-primary"
+                className="btn btn-primary w-full sm:w-auto"
               >
                 <PlayIcon className="w-4 h-4" />
                 {submitting ? 'Memulai Subtes...' : 'Lanjutkan & Mulai Timer'}
@@ -1164,12 +1169,18 @@ export const ExamArenaPage: React.FC = () => {
                   {showInstructions ? 'Tutup Instruksi' : 'Buka Instruksi'}
                 </button>
               )}
-              <span className="font-mono-num font-bold text-[var(--text-primary)]">
+              <span
+                className={
+                  mode === 'flashcard'
+                    ? 'hidden sm:inline font-mono-num font-bold text-[var(--text-primary)]'
+                    : 'font-mono-num font-bold text-[var(--text-primary)]'
+                }
+              >
                 {mode === 'flashcard'
                   ? `Kartu ${(currentCard?.itemOrder ?? 0) + 1} (Terjawab ${answeredCount})`
                   : `Soal ${currentIdx + 1} dari ${questions.length}`}
               </span>
-              <span className="text-[var(--text-muted)]">|</span>
+              {mode !== 'flashcard' && <span className="text-[var(--text-muted)]">|</span>}
               <span className="font-medium text-[var(--text-secondary)] uppercase tracking-wide text-[11px]">
                 {activeQuestion.subCategory.replace('_', ' ')}
               </span>
@@ -1191,23 +1202,23 @@ export const ExamArenaPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-1 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] font-mono-num font-bold text-[var(--text-primary)] shadow-[var(--shadow-sm)]">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="px-2.5 py-1 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] font-mono-num font-bold text-[var(--text-primary)] shadow-[var(--shadow-sm)] whitespace-nowrap shrink-0">
                 <AnimatedNumber value={points} suffix=" pts" />
               </span>
               {mode !== 'simulasi_penuh' && (
                 <button
                   type="button"
                   onClick={() => setShowInstructions((v) => !v)}
-                  className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)] whitespace-nowrap shrink-0"
                 >
-                  {showInstructions ? 'Tutup Instruksi' : 'Buka Instruksi'}
+                  {showInstructions ? 'Tutup Instruksi' : 'Instruksi'}
                 </button>
               )}
               <button
                 type="button"
                 onClick={toggleBookmark}
-                className={`min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold transition-colors duration-150 ${
+                className={`min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 ${
                   activeQuestion.isBookmarked
                     ? 'bg-[var(--status-warning-soft)] border-[var(--status-warning-border)] text-[var(--status-warning-text)]'
                     : 'bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
@@ -1220,13 +1231,13 @@ export const ExamArenaPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowNavGrid((v) => !v)}
-                  className={`min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-bold transition-colors duration-150 ${
+                  className={`min-h-[36px] px-2.5 sm:px-3 py-1 rounded-[var(--radius-sm)] text-xs font-bold transition-colors duration-150 whitespace-nowrap shrink-0 ${
                     mode === 'simulasi_penuh'
                       ? 'bg-[var(--myasn-blue)] text-white hover:opacity-95'
                       : 'bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'
                   }`}
                 >
-                  {showNavGrid ? 'Tutup Navigasi' : 'Lihat Navigasi'}
+                  {showNavGrid ? 'Tutup Nav' : 'Navigasi'}
                 </button>
               )}
             </div>
@@ -1605,8 +1616,8 @@ export const ExamArenaPage: React.FC = () => {
                     {flashFeedback.explanation}
                   </div>
 
-                  {/* Inline Quick Advance inside Feedback Card */}
-                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  {/* Inline Quick Advance inside Feedback Card (desktop/tablet; mobile uses sticky bottom bar) */}
+                  <div className="hidden sm:flex flex-wrap items-center justify-end gap-2 pt-1">
                     {mode === 'flashcard' ? (
                       <button type="button" onClick={handleNextCard} className="btn btn-primary btn-sm">
                         Kartu Berikutnya <ChevronRightIcon className="w-4 h-4" />
@@ -1655,7 +1666,7 @@ export const ExamArenaPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="subtest-done-title"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div className="bg-[var(--surface-card)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 text-center space-y-4 modal-dialog">
             <CheckCircleIcon className="w-11 h-11 text-[var(--accent-primary)] mx-auto" />
@@ -1694,7 +1705,7 @@ export const ExamArenaPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="subtest-confirm-title"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div className="bg-[var(--surface-card)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 text-center space-y-4 modal-dialog">
             <h2 id="subtest-confirm-title" className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -1730,7 +1741,7 @@ export const ExamArenaPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="finish-modal-title"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div className="bg-[var(--surface-card)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 space-y-4 modal-dialog">
             <h2 id="finish-modal-title" className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -1776,14 +1787,14 @@ export const ExamArenaPage: React.FC = () => {
                   type="button"
                   onClick={handleFinishSession}
                   disabled={finishing}
-                  className="btn btn-secondary btn-sm"
+                  className="hidden sm:inline-flex btn btn-secondary btn-sm"
                 >
                   {finishing ? 'Menyimpan...' : `Akhiri (${answeredCount} soal)`}
                 </button>
                 <button
                   type="button"
                   onClick={handleNextCard}
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-primary btn-sm w-full sm:w-auto"
                 >
                   {flashFeedback ? 'Kartu Berikutnya' : 'Lewati Kartu'}
                   <ChevronRightIcon className="w-4 h-4" />
@@ -1791,7 +1802,7 @@ export const ExamArenaPage: React.FC = () => {
               </>
             ) : mode === 'simulasi_penuh' ? (
               <>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   <button
                     type="button"
                     disabled={currentIdx === 0}
@@ -1799,26 +1810,26 @@ export const ExamArenaPage: React.FC = () => {
                       setNavDirection('prev');
                       setCurrentIdx((i) => Math.max(0, i - 1));
                     }}
-                    className="btn btn-secondary btn-sm"
+                    className="btn btn-secondary btn-sm px-2.5 sm:px-3.5"
                   >
                     Sebelumnya
                   </button>
                   <button
                     type="button"
                     onClick={handleSkipQuestion}
-                    className="btn btn-secondary btn-sm"
+                    className="btn btn-secondary btn-sm px-2.5 sm:px-3.5"
                   >
                     Lewatkan
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   {allInSubAnswered ? (
                     <button
                       type="button"
                       disabled={submitting}
                       onClick={() => setShowSubtestFinalConfirm(true)}
-                      className="btn btn-primary btn-sm"
+                      className="btn btn-primary btn-sm px-2.5 sm:px-3.5"
                     >
                       Selesai Subtes <ChevronRightIcon className="w-4 h-4" />
                     </button>
@@ -1829,13 +1840,13 @@ export const ExamArenaPage: React.FC = () => {
                         setNavDirection('next');
                         setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
                       }}
-                      className="btn btn-ink btn-sm"
+                      className="btn btn-ink btn-sm px-2.5 sm:px-3.5"
                     >
-                      Soal Berikutnya <ChevronRightIcon className="w-4 h-4" />
+                      Berikutnya <ChevronRightIcon className="w-4 h-4" />
                     </button>
                   ) : (
-                    <span className="text-xs font-medium text-[var(--text-muted)]">
-                      Jawab semua ({answeredInSub}/{questions.length}) untuk lanjut
+                    <span className="text-[11px] sm:text-xs font-medium text-[var(--text-muted)] text-right">
+                      {answeredInSub}/{questions.length} terjawab
                     </span>
                   )}
                 </div>

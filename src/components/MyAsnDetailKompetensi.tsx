@@ -340,11 +340,11 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
     return m;
   }, [normalizedMansoskul]);
 
-  const tabItems: Array<{ id: 'mansoskul' | 'potensi' | 'literasi' | 'tripatha'; label: string }> = [
-    { id: 'mansoskul', label: 'Manajerial & Sosiokultural' },
-    { id: 'potensi', label: 'Potensi' },
-    { id: 'literasi', label: 'Literasi Digital' },
-    { id: 'tripatha', label: 'Tripatha Karier' },
+  const tabItems: Array<{ id: 'mansoskul' | 'potensi' | 'literasi' | 'tripatha'; label: string; shortLabel: string }> = [
+    { id: 'mansoskul', label: 'Manajerial & Sosiokultural', shortLabel: 'Mansoskul' },
+    { id: 'potensi', label: 'Potensi', shortLabel: 'Potensi' },
+    { id: 'literasi', label: 'Literasi Digital', shortLabel: 'Literasi Digital' },
+    { id: 'tripatha', label: 'Tripatha Karier', shortLabel: 'Tripatha Karier' },
   ];
 
   return (
@@ -373,7 +373,7 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
       <div
         role="tablist"
         aria-label="Kategori Detail Kompetensi MyASN"
-        className="flex overflow-x-auto sm:grid sm:grid-cols-4 border-b border-[var(--border-subtle)] bg-[var(--surface-card)]"
+        className="grid grid-cols-2 sm:grid-cols-4 border-b border-[var(--border-subtle)] bg-[var(--surface-card)]"
       >
         {tabItems.map((t) => {
           const isActive = activeTab === t.id;
@@ -388,9 +388,10 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                 borderBottomColor: isActive ? 'var(--myasn-pink)' : 'transparent',
                 color: isActive ? 'var(--myasn-pink)' : 'var(--text-secondary)',
               }}
-              className="py-3 px-3.5 sm:px-2 text-center text-xs sm:text-sm font-semibold border-b-2 transition-colors duration-150 whitespace-nowrap shrink-0 sm:truncate"
+              className="py-2.5 sm:py-3 px-2 text-center text-xs sm:text-sm font-semibold border-b-2 transition-colors duration-150"
             >
-              {t.label}
+              <span className="sm:hidden">{t.shortLabel}</span>
+              <span className="hidden sm:inline">{t.label}</span>
             </button>
           );
         })}
@@ -406,31 +407,48 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
             <span className="text-xs text-[var(--text-muted)]">Format rekap admin SIMTA</span>
           </div>
 
-          <div className="overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)]">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[var(--surface-subtle)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                  <th className="py-2.5 px-3 font-bold">NO</th>
-                  <th className="py-2.5 px-3 font-bold">INTEGRITAS</th>
-                  <th className="py-2.5 px-3 font-bold">KERJASAMA</th>
-                  <th className="py-2.5 px-3 font-bold">KOMUNIKASI</th>
-                  <th className="py-2.5 px-3 font-bold">ORIENTASI PADA HASIL</th>
-                  <th className="py-2.5 px-3 font-bold">PELAYANAN PUBLIK</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="border-b border-[var(--border-subtle)] font-mono-num text-[var(--text-primary)]">
-                  <td className="py-2.5 px-3 font-bold">1</td>
-                  <td className="py-2.5 px-3">{formatFourDecimals(simtaMap.get('integritas') ?? null)}</td>
-                  <td className="py-2.5 px-3">{formatFourDecimals(simtaMap.get('kerjasama') ?? null)}</td>
-                  <td className="py-2.5 px-3">{formatFourDecimals(simtaMap.get('komunikasi') ?? null)}</td>
-                  <td className="py-2.5 px-3">{formatFourDecimals(simtaMap.get('orientasi_hasil') ?? null)}</td>
-                  <td className="py-2.5 px-3">{formatFourDecimals(simtaMap.get('pelayanan_publik') ?? null)}</td>
-                </tr>
-              </tbody>
-            </table>
+          <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] overflow-hidden">
+            <div className="md:hidden divide-y divide-[var(--border-subtle)] text-xs px-3">
+              {[
+                { k: 'Integritas', v: formatFourDecimals(simtaMap.get('integritas') ?? null) },
+                { k: 'Kerjasama', v: formatFourDecimals(simtaMap.get('kerjasama') ?? null) },
+                { k: 'Komunikasi', v: formatFourDecimals(simtaMap.get('komunikasi') ?? null) },
+                { k: 'Orientasi pada Hasil', v: formatFourDecimals(simtaMap.get('orientasi_hasil') ?? null) },
+                { k: 'Pelayanan Publik', v: formatFourDecimals(simtaMap.get('pelayanan_publik') ?? null) },
+              ].map((row) => (
+                <div key={row.k} className="py-2 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--text-primary)]">{row.k}</span>
+                  <span className="font-mono-num text-[var(--text-secondary)]">{row.v}</span>
+                </div>
+              ))}
+            </div>
 
-            <div className="divide-y divide-[var(--border-subtle)] text-xs px-3 sm:px-4">
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[var(--surface-subtle)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                    <th className="py-2.5 px-3 font-bold">NO</th>
+                    <th className="py-2.5 px-3 font-bold">INTEGRITAS</th>
+                    <th className="py-2.5 px-3 font-bold">KERJASAMA</th>
+                    <th className="py-2.5 px-3 font-bold">KOMUNIKASI</th>
+                    <th className="py-2.5 px-3 font-bold">ORIENTASI PADA HASIL</th>
+                    <th className="py-2.5 px-3 font-bold">PELAYANAN PUBLIK</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="border-b border-[var(--border-subtle)] font-mono-num text-[var(--text-primary)]">
+                    <td className="py-2.5 px-3 font-bold">1</td>
+                    <td className="py-2.5 px-3">{formatFourDecimals(simtaMap.get('integritas') ?? null)}</td>
+                    <td className="py-2.5 px-3">{formatFourDecimals(simtaMap.get('kerjasama') ?? null)}</td>
+                    <td className="py-2.5 px-3">{formatFourDecimals(simtaMap.get('komunikasi') ?? null)}</td>
+                    <td className="py-2.5 px-3">{formatFourDecimals(simtaMap.get('orientasi_hasil') ?? null)}</td>
+                    <td className="py-2.5 px-3">{formatFourDecimals(simtaMap.get('pelayanan_publik') ?? null)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="divide-y divide-[var(--border-subtle)] text-xs px-3 sm:px-4 border-t border-[var(--border-subtle)] md:border-t-0">
               {[
                 { k: 'Pengembangan Diri Dan Orla', v: formatFourDecimals(simtaMap.get('pengembangan_diri') ?? null) },
                 { k: 'Mengelola Perubahan', v: formatFourDecimals(simtaMap.get('mengelola_perubahan') ?? null) },
@@ -578,7 +596,7 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
 
             {/* Right 50%: 2x4 Aspect Tiles + 3-Row Summary Box */}
             <div className="lg:col-span-6 surface-panel p-4 flex flex-col justify-between gap-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
                 {potensiData.aspects.map((asp, idx) => (
                   <div
                     key={asp.key}
@@ -586,9 +604,9 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                       backgroundColor: 'var(--myasn-blue-soft)',
                       '--stagger-i': idx,
                     } as React.CSSProperties}
-                    className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] px-3 py-3 text-center flex flex-col justify-center card-lift stagger-item"
+                    className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] px-2 sm:px-3 py-2.5 sm:py-3 text-center flex flex-col justify-center card-lift stagger-item"
                   >
-                    <div className="text-[10.5px] font-bold tracking-wide leading-tight text-[var(--myasn-blue-text)]">
+                    <div className="text-[10px] sm:text-[10.5px] font-bold tracking-wide leading-tight text-[var(--myasn-blue-text)] min-h-[26px] flex items-center justify-center">
                       {asp.tileLabel}
                     </div>
                     <div className="mt-1.5 flex items-baseline justify-center gap-1">

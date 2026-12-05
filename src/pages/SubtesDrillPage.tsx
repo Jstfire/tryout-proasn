@@ -167,12 +167,18 @@ export const SubtesDrillPage: React.FC = () => {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div
+                      className={
+                        st.is_scorable === 1
+                          ? 'grid grid-cols-2 sm:flex items-center gap-2 shrink-0'
+                          : 'flex items-center gap-2 shrink-0'
+                      }
+                    >
                       <button
                         type="button"
                         disabled={launching === `drill_${st.id}`}
                         onClick={() => startMode('subtes_drill', st.id, Math.min(20, st.question_count), `drill_${st.id}`)}
-                        className="btn btn-ink btn-sm"
+                        className={`btn btn-ink btn-sm ${st.is_scorable === 1 ? '' : 'w-full sm:w-auto'}`}
                       >
                         Drill {Math.min(20, st.question_count)} Soal
                       </button>

@@ -78,7 +78,7 @@ export const AudioControlPopover: React.FC = () => {
         <div
           role="dialog"
           aria-label="Pengaturan Audio Arena"
-          className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-[var(--shadow-modal)] p-4 space-y-3.5 z-50 modal-dialog"
+          className="fixed left-3 right-3 top-[64px] w-auto max-h-[calc(100dvh-84px)] overflow-y-auto sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 sm:max-h-[80dvh] rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-[var(--shadow-modal)] p-4 space-y-3.5 z-50 modal-dialog"
         >
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
             <div className="flex items-center gap-2">

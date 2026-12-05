@@ -67,7 +67,7 @@ export const HubPage: React.FC = () => {
             <p className="text-[var(--text-secondary)] text-base sm:text-lg leading-relaxed max-w-[58ch]">
               Portal tryout independen untuk menguji kecepatan adaptasi antar-subtes, memetakan profil kompetensi ala MyASN, dan melatih ketahanan konsentrasi sebelum asesmen resmi.
             </p>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
               <Link to="/AsesmenProASN" className="btn btn-primary">
                 Masuk Asesmen ProASN
                 <ChevronRightIcon className="w-4 h-4" />
@@ -77,18 +77,18 @@ export const HubPage: React.FC = () => {
               </Link>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 pt-4 border-t border-[var(--border-subtle)] text-xs sm:text-sm">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-4 border-t border-[var(--border-subtle)] text-xs sm:text-sm">
               <div>
-                <div className="text-[var(--text-muted)]">Total Bank Unik</div>
+                <div className="text-[11px] sm:text-xs text-[var(--text-muted)]">Bank Unik</div>
                 <div className="font-mono-num font-bold text-[var(--text-primary)] mt-0.5">3.105 Soal</div>
               </div>
               <div>
-                <div className="text-[var(--text-muted)]">Timer Per Subtes</div>
-                <div className="font-mono-num font-bold text-[var(--text-primary)] mt-0.5">16 Subtes / 152m</div>
+                <div className="text-[11px] sm:text-xs text-[var(--text-muted)]">Timer Subtes</div>
+                <div className="font-mono-num font-bold text-[var(--text-primary)] mt-0.5">16 / 152m</div>
               </div>
               <div>
-                <div className="text-[var(--text-muted)]">Biaya Akses</div>
-                <div className="font-mono-num font-bold text-[var(--accent-text)] mt-0.5">Gratis (Mode Guest / Akun)</div>
+                <div className="text-[11px] sm:text-xs text-[var(--text-muted)]">Biaya Akses</div>
+                <div className="font-mono-num font-bold text-[var(--accent-text)] mt-0.5">Gratis (Guest / Akun)</div>
               </div>
             </div>
           </div>

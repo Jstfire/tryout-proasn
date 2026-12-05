@@ -112,8 +112,9 @@ export const SimulasiHubPage: React.FC = () => {
                       <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed max-w-2xl">
                         {s.description}
                       </p>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono-num text-[var(--text-muted)]">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono-num text-[var(--text-muted)]">
                         <span>{s.total_questions} butir</span>
+                        <span>|</span>
                         <span>152 menit / 16 subtes</span>
                         {st && (
                           <span className="text-[var(--accent-text)] font-semibold">
@@ -159,7 +160,43 @@ export const SimulasiHubPage: React.FC = () => {
         </div>
 
         <div className="surface-panel overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+            {subtests.map((st, idx) => (
+              <div key={st.id} className="p-3.5 space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="mt-0.5 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[11px] font-mono-num font-bold text-[var(--text-secondary)] shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-xs text-[var(--text-primary)] leading-snug">{st.title}</div>
+                      <div className="text-[11px] text-[var(--text-muted)] mt-0.5">{st.section_title}</div>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 px-2 py-0.5 rounded-[var(--radius-xs)] text-[10px] font-semibold ${
+                      st.is_scorable === 1
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {st.is_scorable === 1 ? 'Skor' : 'Profil'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 pl-8 text-[11px] font-mono-num text-[var(--text-secondary)]">
+                  <span>{st.question_count} soal</span>
+                  <span>|</span>
+                  <span>{formatMinutesLabel(st.duration_sec)}</span>
+                </div>
+              </div>
+            ))}
+            <div className="p-3.5 bg-[var(--surface-subtle)] flex items-center justify-between gap-2 text-xs font-semibold text-[var(--text-primary)]">
+              <span>Total 16 Subtes</span>
+              <span className="font-mono-num">621 soal | 152 mnt</span>
+            </div>
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                 <tr>

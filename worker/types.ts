@@ -35,6 +35,7 @@ export interface AuthContext {
   user: UserRow | null;
   guestTokenHash: string | null;
   rawGuestToken: string | null;
+  rawSessionToken?: string | null;
 }
 
 export interface QuestionRow {

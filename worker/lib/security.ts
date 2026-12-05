@@ -122,7 +122,9 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
   return out;
 }
 
-export const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 365; // 365 days
+// 400 days is the maximum browser cookie lifetime under RFC 6265bis; server sessions never expire (expires_at = 0)
+export const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 400; // 400 days
+export const PERMANENT_SESSION_EXPIRES_AT = 0;
 
 export function serializeCookie(
   name: string,

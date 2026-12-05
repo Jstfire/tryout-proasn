@@ -148,7 +148,7 @@ export const ResultReportPage: React.FC = () => {
         )}
       </header>
 
-      <div role="tablist" aria-label="Tampilan laporan hasil" className="segmented-track">
+      <div role="tablist" aria-label="Tampilan laporan hasil" className="segmented-track grid grid-cols-2 w-full sm:w-fit sm:inline-flex">
         <button
           type="button"
           role="tab"
@@ -179,7 +179,7 @@ export const ResultReportPage: React.FC = () => {
                 </h2>
                 <span className="text-xs text-[var(--text-muted)]">Integrasi MyASN dalam 2x24 jam pada tes resmi</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
                 <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-page)] p-3 space-y-1">
                   <div className="text-[var(--text-muted)] font-semibold">Tes Potensi</div>
                   <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
@@ -216,7 +216,7 @@ export const ResultReportPage: React.FC = () => {
                     Kode Dominan R/I/A/S/E/C
                   </div>
                 </div>
-                <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-page)] p-3 space-y-1">
+                <div className="col-span-2 lg:col-span-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-page)] p-3 space-y-1">
                   <div className="text-[var(--text-muted)] font-semibold">Hasil Talent DNA</div>
                   <div className="font-mono-num text-base font-bold text-[var(--text-primary)]">
                     {talentDna ? `${talentDna.totalTalentsMeasured} Talenta` : '-'}

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
@@ -15,13 +16,13 @@ import { UploadIcon, UserIcon } from '../components/Icons';
 
 type ProfileTab = 'akumulasi' | 'simulasi' | 'flashcard' | 'blitz' | 'drill' | 'review';
 
-const PROFILE_TABS: Array<{ id: ProfileTab; label: string }> = [
-  { id: 'akumulasi', label: 'Akumulasi Total' },
-  { id: 'simulasi', label: 'Simulasi Penuh' },
-  { id: 'flashcard', label: 'Flash Card' },
-  { id: 'blitz', label: 'Blitz Sprint' },
-  { id: 'drill', label: 'Drill Subtes' },
-  { id: 'review', label: 'Review Salah' },
+const PROFILE_TABS: Array<{ id: ProfileTab; label: string; shortLabel: string }> = [
+  { id: 'akumulasi', label: 'Akumulasi Total', shortLabel: 'Akumulasi' },
+  { id: 'simulasi', label: 'Simulasi Penuh', shortLabel: 'Simulasi' },
+  { id: 'flashcard', label: 'Flash Card', shortLabel: 'Flash Card' },
+  { id: 'blitz', label: 'Blitz Sprint', shortLabel: 'Blitz' },
+  { id: 'drill', label: 'Drill Subtes', shortLabel: 'Drill' },
+  { id: 'review', label: 'Review Salah', shortLabel: 'Review' },
 ];
 
 const MODE_LABELS: Record<string, string> = {
@@ -364,7 +365,7 @@ export const MyProfilePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2.5 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap w-full md:w-auto gap-2.5 shrink-0">
             <Link to={`/AsesmenProASN/profil/${user.username}`} className="btn btn-secondary btn-sm">
               Tampilan Publik
             </Link>
@@ -384,7 +385,7 @@ export const MyProfilePage: React.FC = () => {
         <div
           role="tablist"
           aria-label="Kategori rapor MyASN"
-          className="segmented-track w-fit max-w-full flex-nowrap overflow-x-auto"
+          className="segmented-track grid grid-cols-3 md:inline-flex w-full md:w-fit"
         >
           {PROFILE_TABS.map((t) => (
             <button
@@ -393,9 +394,10 @@ export const MyProfilePage: React.FC = () => {
               role="tab"
               aria-selected={tab === t.id}
               onClick={() => handleTabChange(t.id)}
-              className="segmented-tab whitespace-nowrap shrink-0"
+              className="segmented-tab whitespace-nowrap text-center px-2 sm:px-3"
             >
-              {t.label}
+              <span className="md:hidden">{t.shortLabel}</span>
+              <span className="hidden md:inline">{t.label}</span>
             </button>
           ))}
         </div>
@@ -663,7 +665,36 @@ export const MyProfilePage: React.FC = () => {
               {recentAttempts.length} sesi terbaru
             </span>
           </div>
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+            {recentAttempts.map((a) => (
+              <div key={`m-${a.id}`} className="p-3.5 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-xs text-[var(--text-primary)]">
+                      {MODE_LABELS[a.mode] || a.mode}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] truncate">{formatAttemptScope(a)}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono-num font-bold text-xs text-[var(--accent-text)]">
+                      {a.score_overall !== null && a.score_overall !== undefined ? `${a.score_overall}%` : 'Profil'}
+                    </div>
+                    <div className="text-[11px] font-mono-num text-[var(--text-muted)]">{a.points_total} pts</div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-mono-num text-[var(--text-muted)]">
+                    {a.finished_at ? new Date(a.finished_at).toLocaleDateString('id-ID') : '-'} | {a.answered_count}/{a.total_questions} soal
+                  </span>
+                  <Link to={`/AsesmenProASN/hasil/${a.id}`} className="font-semibold text-[var(--accent-text)] hover:underline">
+                    Buka Rapor
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                 <tr>
@@ -713,146 +744,154 @@ export const MyProfilePage: React.FC = () => {
         </section>
       )}
 
-      {showEdit && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="edit-profile-title"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-        >
-          <div className="bg-[var(--surface-card)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] shadow-[var(--shadow-modal)] max-w-2xl w-full p-6 sm:p-7 space-y-5 my-8 modal-dialog">
-            <div className="flex items-center justify-between">
-              <h2 id="edit-profile-title" className="font-display text-xl font-bold text-[var(--text-primary)]">
-                Edit Profil & Avatar
-              </h2>
-              <button type="button" onClick={() => setShowEdit(false)} className="btn btn-ghost btn-sm">
-                Tutup
-              </button>
-            </div>
-
-            {msg && (
-              <div className="rounded-[var(--radius-sm)] bg-[var(--accent-soft)] border border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-semibold text-[var(--accent-text)]">
-                {msg}
+      {showEdit &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-profile-title"
+            className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div className="bg-[var(--surface-card)] rounded-t-[var(--radius-lg)] sm:rounded-[var(--radius-lg)] border border-[var(--border-subtle)] shadow-[var(--shadow-modal)] max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden modal-dialog">
+              <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-[var(--border-subtle)] shrink-0">
+                <h2 id="edit-profile-title" className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
+                  Edit Profil & Avatar
+                </h2>
+                <button type="button" onClick={() => setShowEdit(false)} className="btn btn-ghost btn-sm">
+                  Tutup
+                </button>
               </div>
-            )}
 
-            <div className="space-y-3 border-b border-[var(--border-subtle)] pb-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                  Pilih Avatar Preset atau Unggah Foto Sendiri
-                </span>
-                <label className="btn btn-ink btn-sm cursor-pointer">
-                  <UploadIcon className="w-4 h-4" />
-                  {uploading ? 'Mengunggah ke Drive...' : 'Upload Foto (Max 2MB)'}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="hidden"
-                    onChange={uploadCustomAvatar}
-                    disabled={uploading}
-                  />
-                </label>
-              </div>
-              <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-                {PRESET_AVATARS.map((av) => {
-                  const active = user.avatarType === 'preset' && user.avatarValue === av.id;
-                  return (
-                    <button
-                      key={av.id}
-                      type="button"
-                      disabled={saving}
-                      onClick={() => selectPresetAvatar(av.id)}
-                      title={av.label}
-                      className={`p-1.5 rounded-[var(--radius-md)] border-2 transition-[border-color,background-color] duration-150 flex flex-col items-center ${
-                        active
-                          ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]'
-                          : 'border-transparent hover:border-[var(--border-strong)]'
-                      }`}
-                    >
-                      <PresetAvatarSvg id={av.id} className="w-11 h-11" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+              <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-5">
+                {msg && (
+                  <div className="rounded-[var(--radius-sm)] bg-[var(--accent-soft)] border border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-semibold text-[var(--accent-text)]">
+                    {msg}
+                  </div>
+                )}
 
-            <form onSubmit={saveProfileInfo} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label htmlFor="edit-name" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
-                    Nama Lengkap
-                  </label>
-                  <input
-                    id="edit-name"
-                    type="text"
-                    required
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="field-input"
-                  />
+                <div className="space-y-3 border-b border-[var(--border-subtle)] pb-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                      Pilih Avatar Preset atau Unggah Foto Sendiri
+                    </span>
+                    <label className="btn btn-ink btn-sm cursor-pointer w-full sm:w-auto">
+                      <UploadIcon className="w-4 h-4" />
+                      {uploading ? 'Mengunggah ke Drive...' : 'Upload Foto (Max 2MB)'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={uploadCustomAvatar}
+                        disabled={uploading}
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                    {PRESET_AVATARS.map((av) => {
+                      const active = user.avatarType === 'preset' && user.avatarValue === av.id;
+                      return (
+                        <button
+                          key={av.id}
+                          type="button"
+                          disabled={saving}
+                          onClick={() => selectPresetAvatar(av.id)}
+                          title={av.label}
+                          className={`p-1.5 rounded-[var(--radius-md)] border-2 transition-[border-color,background-color] duration-150 flex flex-col items-center ${
+                            active
+                              ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]'
+                              : 'border-transparent hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          <PresetAvatarSvg id={av.id} className="w-11 h-11" />
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <Listbox
-                  id="edit-jenjang"
-                  label="Jenjang Target"
-                  value={editJenjang}
-                  options={JENJANG_OPTIONS}
-                  onChange={setEditJenjang}
-                />
+
+                <form id="edit-profile-form" onSubmit={saveProfileInfo} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label htmlFor="edit-name" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                        Nama Lengkap
+                      </label>
+                      <input
+                        id="edit-name"
+                        type="text"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className="field-input"
+                      />
+                    </div>
+                    <Listbox
+                      id="edit-jenjang"
+                      label="Jenjang Target"
+                      value={editJenjang}
+                      options={JENJANG_OPTIONS}
+                      onChange={setEditJenjang}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label htmlFor="edit-instansi" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                        Instansi
+                      </label>
+                      <input
+                        id="edit-instansi"
+                        type="text"
+                        value={editInstansi}
+                        onChange={(e) => setEditInstansi(e.target.value)}
+                        className="field-input"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="edit-jabatan" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                        Jabatan
+                      </label>
+                      <input
+                        id="edit-jabatan"
+                        type="text"
+                        value={editJabatan}
+                        onChange={(e) => setEditJabatan(e.target.value)}
+                        className="field-input"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="edit-bio" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                      Bio Singkat
+                    </label>
+                    <textarea
+                      id="edit-bio"
+                      rows={2}
+                      maxLength={240}
+                      value={editBio}
+                      onChange={(e) => setEditBio(e.target.value)}
+                      className="field-input min-h-[76px]"
+                    />
+                  </div>
+                </form>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label htmlFor="edit-instansi" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
-                    Instansi
-                  </label>
-                  <input
-                    id="edit-instansi"
-                    type="text"
-                    value={editInstansi}
-                    onChange={(e) => setEditInstansi(e.target.value)}
-                    className="field-input"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="edit-jabatan" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
-                    Jabatan
-                  </label>
-                  <input
-                    id="edit-jabatan"
-                    type="text"
-                    value={editJabatan}
-                    onChange={(e) => setEditJabatan(e.target.value)}
-                    className="field-input"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="edit-bio" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
-                  Bio Singkat
-                </label>
-                <textarea
-                  id="edit-bio"
-                  rows={2}
-                  maxLength={240}
-                  value={editBio}
-                  onChange={(e) => setEditBio(e.target.value)}
-                  className="field-input min-h-[76px]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2.5 pt-2">
+              <div
+                style={{ paddingBottom: 'calc(0.875rem + env(safe-area-inset-bottom, 0px))' }}
+                className="px-5 sm:px-6 py-3.5 border-t border-[var(--border-subtle)] bg-[var(--surface-card)] grid grid-cols-2 sm:flex sm:justify-end gap-2.5 shrink-0"
+              >
                 <button type="button" onClick={() => setShowEdit(false)} className="btn btn-secondary btn-sm">
                   Batal
                 </button>
-                <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+                <button type="submit" form="edit-profile-form" disabled={saving} className="btn btn-primary btn-sm">
                   {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

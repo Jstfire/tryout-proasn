@@ -86,11 +86,23 @@ def main() -> None:
     assert st == 200 and hdata["questionsLoaded"] == 3105, f"Health fail: {st} {hdata}"
     assert hdrs.get("x-content-type-options") == "nosniff", "Missing nosniff"
     assert hdrs.get("x-frame-options") == "DENY", "Missing X-Frame-Options"
-    for pwa_path in ["/site.webmanifest", "/sw.js", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png"]:
-        st_pw, hdr_pw, _ = guest.req("GET", pwa_path)
+    for pwa_path in [
+        "/site.webmanifest",
+        "/sw.js",
+        "/icons/icon-192.png",
+        "/icons/icon-512.png",
+        "/icons/icon-maskable-512.png",
+        "/fonts/plus-jakarta-sans-latin.woff2",
+        "/fonts/bricolage-grotesque-latin.woff2",
+        "/fonts/jetbrains-mono-latin.woff2",
+    ]:
+        st_pw, hdr_pw, body_pw = guest.req("GET", pwa_path)
         assert st_pw == 200, f"PWA asset {pwa_path} returned {st_pw}"
         if pwa_path == "/sw.js":
             assert hdr_pw.get("service-worker-allowed") == "/", f"Missing Service-Worker-Allowed on /sw.js: {hdr_pw}"
+            assert b"/fonts/plus-jakarta-sans-latin.woff2" in body_pw, "SW missing precached self-hosted fonts"
+        if pwa_path.endswith(".woff2"):
+            assert body_pw[:4] == b"wOF2", f"Invalid WOFF2 bytes for {pwa_path}"
     st_ob, _, ob_res = guest.json("GET", "/api/offline-bank")
     assert st_ob == 200 and ob_res["totalQuestions"] == 3105 and len(ob_res["sets"]) == 5 and len(ob_res["subtests"]) == 16, (
         f"Offline bank fail: {st_ob}"
@@ -116,10 +128,40 @@ def main() -> None:
         "email": f"{uA}@example.com",
         "password": "Password123!",
     })
-    assert st == 201 and regA["user"]["username"] == uA, f"Reg A fail: {st} {regA}"
-    assert "Max-Age=31536000" in hdr_reg.get("set-cookie", "") and "Expires=" in hdr_reg.get("set-cookie", ""), (
-        f"Expected 365-day persistent session cookie, got {hdr_reg.get('set-cookie')}"
+    assert st == 201 and regA["user"]["username"] == uA and regA.get("sessionToken"), f"Reg A fail: {st} {regA}"
+    assert "Max-Age=34560000" in hdr_reg.get("set-cookie", "") and "Expires=" in hdr_reg.get("set-cookie", ""), (
+        f"Expected 400-day persistent session cookie, got {hdr_reg.get('set-cookie')}"
     )
+
+    # Permanent session restore + explicit logout revocation test via dedicated throwaway account
+    uPerm = f"qa_perm_{ts % 10000}"
+    cPerm = Client()
+    st_pr, _, regP = cPerm.json("POST", "/api/auth/register", {
+        "name": "Perm Session QA",
+        "username": uPerm,
+        "email": f"{uPerm}@example.com",
+        "password": "Password123!",
+    })
+    assert st_pr == 201 and regP.get("sessionToken"), f"Reg Perm fail: {st_pr}"
+    perm_tok = regP["sessionToken"]
+    cRestored = Client()
+    st_me_none, _, me_none = cRestored.json("GET", "/api/auth/me")
+    assert st_me_none == 200 and me_none["user"] is None
+    st_rs, hdr_rs, rs_res = cRestored.json("POST", "/api/auth/restore-session", {"sessionToken": perm_tok})
+    assert st_rs == 200 and rs_res["user"]["username"] == uPerm and "Max-Age=34560000" in hdr_rs.get("set-cookie", ""), (
+        f"Restore session fail: {st_rs} {rs_res}"
+    )
+    st_me_ok, _, me_ok = cRestored.json("GET", "/api/auth/me")
+    assert st_me_ok == 200 and me_ok["user"]["username"] == uPerm
+    st_lo, _, _ = cRestored.json("POST", "/api/auth/logout", {"sessionToken": perm_tok})
+    assert st_lo == 200
+    st_rs_dead, _, _ = Client().json("POST", "/api/auth/restore-session", {"sessionToken": perm_tok})
+    assert st_rs_dead == 401, f"Revoked session token must fail 401 after logout, got {st_rs_dead}"
+    cPermRe = Client()
+    st_pl, _, _ = cPermRe.json("POST", "/api/auth/login", {"identifier": uPerm, "password": "Password123!"})
+    assert st_pl == 200
+    st_pdel, _, _ = cPermRe.json("DELETE", "/api/auth/me")
+    assert st_pdel == 200
 
     st, _, regB = cB.json("POST", "/api/auth/register", {
         "name": "Bima Peer QA",

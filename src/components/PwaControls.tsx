@@ -157,7 +157,7 @@ export const OfflineReadyCard: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0">
           {(canInstall || isIosInstallable) && !isStandalone && <InstallAppButton />}
           {isOnline && (
             <button

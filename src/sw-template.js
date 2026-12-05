@@ -1,6 +1,5 @@
 const CACHE_VERSION = '__CACHE_VERSION__';
 const STATIC_CACHE = `proasn-pwa-static-${CACHE_VERSION}`;
-const FONT_CACHE = 'proasn-pwa-fonts-v1';
 const PRECACHE_URLS = __PRECACHE_URLS__;
 
 const STATIC_EXT_RE = /\.(js|css|svg|png|webp|jpg|jpeg|ico|woff2?|webmanifest|json|txt)$/i;
@@ -27,7 +26,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith('proasn-pwa-') && k !== STATIC_CACHE && k !== FONT_CACHE)
+            .filter((k) => k.startsWith('proasn-pwa-') && k !== STATIC_CACHE)
             .map((k) => caches.delete(k))
         )
       )
@@ -46,24 +45,6 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-
-  // Google Fonts: stale-while-revalidate
-  if (url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com') {
-    event.respondWith(
-      caches.open(FONT_CACHE).then(async (cache) => {
-        const cached = await cache.match(req);
-        const netPromise = fetch(req)
-          .then((res) => {
-            if (res && res.ok) cache.put(req, res.clone());
-            return res;
-          })
-          .catch(() => cached);
-        return cached || netPromise;
-      })
-    );
-    return;
-  }
-
   if (url.origin !== self.location.origin) return;
 
   // Never intercept API or Service Worker endpoints in SW; apiFetch handles offline IndexedDB routing directly
@@ -108,6 +89,7 @@ self.addEventListener('fetch', (event) => {
   // Same-origin static assets: cache-first, fallback to network + populate cache
   if (
     url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/fonts/') ||
     url.pathname.startsWith('/icons/') ||
     url.pathname.startsWith('/brand/') ||
     STATIC_EXT_RE.test(url.pathname)

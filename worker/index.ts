@@ -2,10 +2,12 @@ import { Hono } from 'hono';
 import type { AppVariables, Env, UserRow } from './types';
 import {
   BLOCKED_SCAN_PATTERNS,
+  PERMANENT_SESSION_EXPIRES_AT,
   SECURITY_HEADERS,
   SESSION_MAX_AGE_SEC,
   getClientIp,
   getSessionSecret,
+  hmacSign,
   hmacVerify,
   isAllowedOrigin,
   isHttpsRequest,
@@ -61,6 +63,7 @@ app.use('/api/*', async (c, next) => {
   const cookies = parseCookies(c.req.header('cookie'));
 
   let user: UserRow | null = null;
+  let activeRawSession: string | null = null;
   const rawSession = cookies['tryout_session'];
   const secureCookie = isHttpsRequest(c.req.raw);
   if (rawSession) {
@@ -69,6 +72,9 @@ app.use('/api/*', async (c, next) => {
       () => ({ user: null, renewed: false })
     );
     user = doSess.user;
+    if (user) {
+      activeRawSession = rawSession;
+    }
 
     if (user && doSess.renewed) {
       c.header(
@@ -91,18 +97,18 @@ app.use('/api/*', async (c, next) => {
           .bind(tokenHash)
           .first<{ user_id: string; expires_at: number }>();
 
-        if (sess && sess.expires_at > Date.now()) {
+        if (sess && (sess.expires_at === 0 || sess.expires_at > Date.now())) {
           const d1User = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
             .bind(sess.user_id)
             .first<UserRow>();
           if (d1User) {
             user = d1User;
-            const nextExp = Date.now() + SESSION_MAX_AGE_SEC * 1000;
+            activeRawSession = rawSession;
             await storeRpc(c.env, 'upsertUser', { user: d1User }).catch(() => {});
             await storeRpc(c.env, 'createSession', {
               tokenHash,
               userId: d1User.id,
-              expiresAt: nextExp,
+              expiresAt: PERMANENT_SESSION_EXPIRES_AT,
             }).catch(() => {});
             c.header(
               'Set-Cookie',
@@ -122,42 +128,68 @@ app.use('/api/*', async (c, next) => {
     }
   }
 
-  // Backup signed auth cookie recovery if session token was rotated/evicted while account still exists
+  // Backup signed auth cookie recovery if session token was evicted while account still active and not logged out
   if (!user && cookies['tryout_auth_sig']) {
     const verifiedSig = await hmacVerify(cookies['tryout_auth_sig'], getSessionSecret(c.env));
     if (verifiedSig) {
       try {
-        const parsedSig = JSON.parse(verifiedSig) as { uid?: string; exp?: number };
-        if (parsedSig.uid && parsedSig.exp && parsedSig.exp > Date.now()) {
-          let found = (await storeRpc<{ user: UserRow | null }>(c.env, 'getUserById', { id: parsedSig.uid })).user;
-          if (!found) {
-            try {
-              found = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
-                .bind(parsedSig.uid)
-                .first<UserRow>();
-              if (found) await storeRpc(c.env, 'upsertUser', { user: found }).catch(() => {});
-            } catch {
-              found = null;
-            }
+        const parsedSig = JSON.parse(verifiedSig) as { uid?: string; th?: string; perm?: number; exp?: number };
+        const notExpired = parsedSig.perm === 1 || (typeof parsedSig.exp === 'number' && parsedSig.exp > Date.now());
+        if (parsedSig.uid && notExpired) {
+          let isRevoked = false;
+          if (parsedSig.th) {
+            const revRes = await storeRpc<{ revoked: boolean }>(c.env, 'isTokenRevoked', { tokenHash: parsedSig.th }).catch(
+              () => ({ revoked: false })
+            );
+            isRevoked = Boolean(revRes.revoked);
           }
-          if (found) {
-            user = found;
-            const nextToken = randomId(32);
-            const nextHash = await sha256Hex(nextToken);
-            const nextExp = Date.now() + SESSION_MAX_AGE_SEC * 1000;
-            await storeRpc(c.env, 'createSession', { tokenHash: nextHash, userId: found.id, expiresAt: nextExp }).catch(
-              () => {}
-            );
-            c.header(
-              'Set-Cookie',
-              serializeCookie('tryout_session', nextToken, {
-                maxAge: SESSION_MAX_AGE_SEC,
-                httpOnly: true,
-                secure: secureCookie,
-                sameSite: 'Lax',
-              }),
-              { append: true }
-            );
+          if (!isRevoked) {
+            let found = (await storeRpc<{ user: UserRow | null }>(c.env, 'getUserById', { id: parsedSig.uid })).user;
+            if (!found) {
+              try {
+                found = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
+                  .bind(parsedSig.uid)
+                  .first<UserRow>();
+                if (found) await storeRpc(c.env, 'upsertUser', { user: found }).catch(() => {});
+              } catch {
+                found = null;
+              }
+            }
+            if (found) {
+              user = found;
+              const nextToken = randomId(32);
+              const nextHash = await sha256Hex(nextToken);
+              activeRawSession = nextToken;
+              await storeRpc(c.env, 'createSession', {
+                tokenHash: nextHash,
+                userId: found.id,
+                expiresAt: PERMANENT_SESSION_EXPIRES_AT,
+              }).catch(() => {});
+              c.header(
+                'Set-Cookie',
+                serializeCookie('tryout_session', nextToken, {
+                  maxAge: SESSION_MAX_AGE_SEC,
+                  httpOnly: true,
+                  secure: secureCookie,
+                  sameSite: 'Lax',
+                }),
+                { append: true }
+              );
+              const nextSig = await hmacSign(
+                JSON.stringify({ uid: found.id, th: nextHash, perm: 1 }),
+                getSessionSecret(c.env)
+              );
+              c.header(
+                'Set-Cookie',
+                serializeCookie('tryout_auth_sig', nextSig, {
+                  maxAge: SESSION_MAX_AGE_SEC,
+                  httpOnly: true,
+                  secure: secureCookie,
+                  sameSite: 'Lax',
+                }),
+                { append: true }
+              );
+            }
           }
         }
       } catch {
@@ -180,7 +212,7 @@ app.use('/api/*', async (c, next) => {
     }
   }
 
-  c.set('auth', { user, guestTokenHash, rawGuestToken });
+  c.set('auth', { user, guestTokenHash, rawGuestToken, rawSessionToken: activeRawSession });
   await next();
 });
 

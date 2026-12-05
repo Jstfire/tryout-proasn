@@ -184,10 +184,10 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
       ? Math.round(((compContrib ?? 0) + (potContrib ?? 0)) * 10) / 10
       : null;
 
-  const perfOptions: Array<{ tier: 0 | 1 | 2; label: string }> = [
-    { tier: 0, label: 'Di Bawah Ekspektasi' },
-    { tier: 1, label: 'Sesuai Ekspektasi' },
-    { tier: 2, label: 'Di Atas Ekspektasi' },
+  const perfOptions: Array<{ tier: 0 | 1 | 2; label: string; shortLabel: string }> = [
+    { tier: 0, label: 'Di Bawah Ekspektasi', shortLabel: 'Di Bawah' },
+    { tier: 1, label: 'Sesuai Ekspektasi', shortLabel: 'Sesuai' },
+    { tier: 2, label: 'Di Atas Ekspektasi', shortLabel: 'Di Atas' },
   ];
 
   return (
@@ -214,9 +214,10 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
               aria-checked={perfTier === opt.tier}
               aria-selected={perfTier === opt.tier}
               onClick={() => setPerfTier(opt.tier)}
-              className="segmented-tab text-[11px] sm:text-xs px-2 text-center truncate"
+              className="segmented-tab text-[11px] sm:text-xs px-1.5 sm:px-2 text-center"
             >
-              {opt.label}
+              <span className="sm:hidden">{opt.shortLabel}</span>
+              <span className="hidden sm:inline">{opt.label}</span>
             </button>
           ))}
         </div>
@@ -265,11 +266,11 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-[11px]">
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2 text-[11px]">
           <div className="rounded-[var(--radius-xs)] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-2 space-y-0.5">
-            <div className="flex items-center justify-between gap-1">
-              <span className="font-semibold text-[var(--text-primary)]">Kompetensi (40%)</span>
-              <span className="font-mono-num font-bold text-[var(--accent-text)]">
+            <div className="flex items-start justify-between gap-1.5">
+              <span className="font-semibold text-[var(--text-primary)] leading-tight">Kompetensi (40%)</span>
+              <span className="font-mono-num font-bold text-[var(--accent-text)] shrink-0">
                 {compContrib !== null ? `${compContrib}/40` : '-/40'}
               </span>
             </div>
@@ -277,9 +278,9 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
           </div>
 
           <div className="rounded-[var(--radius-xs)] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-2 space-y-0.5">
-            <div className="flex items-center justify-between gap-1">
-              <span className="font-semibold text-[var(--text-primary)]">Potensi (25%)</span>
-              <span className="font-mono-num font-bold text-[var(--accent-text)]">
+            <div className="flex items-start justify-between gap-1.5">
+              <span className="font-semibold text-[var(--text-primary)] leading-tight">Potensi (25%)</span>
+              <span className="font-mono-num font-bold text-[var(--accent-text)] shrink-0">
                 {potContrib !== null ? `${potContrib}/25` : '-/25'}
               </span>
             </div>
@@ -287,17 +288,17 @@ export const NineBoxTalentMatrix: React.FC<NineBoxTalentMatrixProps> = ({
           </div>
 
           <div className="rounded-[var(--radius-xs)] border border-[var(--border-subtle)] bg-[var(--surface-page)] px-2.5 py-2 space-y-0.5">
-            <div className="flex items-center justify-between gap-1">
-              <span className="font-semibold text-[var(--text-secondary)]">Kualifikasi (20%)</span>
-              <span className="font-mono-num text-[var(--text-muted)]">MyASN</span>
+            <div className="flex items-start justify-between gap-1.5">
+              <span className="font-semibold text-[var(--text-secondary)] leading-tight">Kualifikasi (20%)</span>
+              <span className="font-mono-num text-[var(--text-muted)] shrink-0">MyASN</span>
             </div>
             <div className="text-[10px] text-[var(--text-muted)]">Data Profil Talenta (non-tes)</div>
           </div>
 
           <div className="rounded-[var(--radius-xs)] border border-[var(--border-subtle)] bg-[var(--surface-page)] px-2.5 py-2 space-y-0.5">
-            <div className="flex items-center justify-between gap-1">
-              <span className="font-semibold text-[var(--text-secondary)]">Integritas &amp; Moralitas (15%)</span>
-              <span className="font-mono-num text-[var(--text-muted)]">MyASN</span>
+            <div className="flex items-start justify-between gap-1.5">
+              <span className="font-semibold text-[var(--text-secondary)] leading-tight">Integritas &amp; Moral (15%)</span>
+              <span className="font-mono-num text-[var(--text-muted)] shrink-0">MyASN</span>
             </div>
             <div className="text-[10px] text-[var(--text-muted)]">Data Profil Talenta (non-tes)</div>
           </div>

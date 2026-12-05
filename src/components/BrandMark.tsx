@@ -65,12 +65,12 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({
 }) => {
   const isRev = variant === 'reversed';
   return (
-    <span className="inline-flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
+    <span className="inline-flex items-center gap-1.5 sm:gap-2.5 min-w-0">
       <BrandMark className={markClassName} variant={variant} decorative />
       {!compact && (
         <span className="leading-none text-left min-w-0">
           <span
-            className={`block font-display font-bold tracking-tight text-sm sm:text-[17px] truncate ${
+            className={`block font-display font-bold tracking-tight text-[13px] min-[360px]:text-sm sm:text-[17px] truncate ${
               isRev ? 'text-white' : 'text-[var(--text-primary)]'
             }`}
           >

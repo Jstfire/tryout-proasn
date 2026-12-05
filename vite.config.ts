@@ -42,6 +42,7 @@ function proasnPwaSwPlugin(): Plugin {
           ...discovered.filter(
             (u) =>
               u.startsWith('/assets/') ||
+              u.startsWith('/fonts/') ||
               u.startsWith('/icons/') ||
               u.startsWith('/brand/') ||
               u === '/theme-init.js' ||

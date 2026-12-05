@@ -249,37 +249,39 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
       </aside>
 
       {/* Main Workspace Column */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-[100dvh] bg-arena-canvas pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
+      <div className="flex-1 min-w-0 flex flex-col min-h-[100dvh] bg-arena-canvas pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-0">
         {/* Mobile Compact Top Header */}
         <header
           style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-          className="md:hidden sticky top-0 z-40 nav-elevated backdrop-blur-md border-b border-[var(--border-subtle)] px-4 h-14 flex items-center justify-between gap-2"
+          className="md:hidden sticky top-0 z-40 nav-elevated backdrop-blur-md border-b border-[var(--border-subtle)]"
         >
-          <Link to="/AsesmenProASN" aria-label="Beranda ProASN Arena">
-            <BrandLockup markClassName="w-7 h-7" />
-          </Link>
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <Link
-              to="/AsesmenProASN/profil"
-              className="flex items-center gap-1.5 min-h-[40px] px-1.5 py-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)]"
-              aria-label="Buka profil MyASN"
-            >
-              <UserAvatar
-                avatarType={user.avatarType}
-                avatarValue={user.avatarValue}
-                name={user.name}
-                sizeClass="w-7 h-7"
-              />
+          <div className="h-14 px-3 sm:px-4 flex items-center justify-between gap-2">
+            <Link to="/AsesmenProASN" aria-label="Beranda ProASN Arena" className="min-w-0 shrink">
+              <BrandLockup markClassName="w-7 h-7" />
             </Link>
-            <button
-              type="button"
-              onClick={() => logout()}
-              aria-label="Keluar"
-              className="w-10 h-10 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] flex items-center justify-center"
-            >
-              <LogOutIcon className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <ThemeToggle />
+              <Link
+                to="/AsesmenProASN/profil"
+                className="w-10 h-10 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] flex items-center justify-center hover:bg-[var(--surface-subtle)] transition-colors duration-150"
+                aria-label="Buka profil MyASN"
+              >
+                <UserAvatar
+                  avatarType={user.avatarType}
+                  avatarValue={user.avatarValue}
+                  name={user.name}
+                  sizeClass="w-7 h-7"
+                />
+              </Link>
+              <button
+                type="button"
+                onClick={() => logout()}
+                aria-label="Keluar"
+                className="w-10 h-10 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--status-danger-text)] hover:bg-[var(--status-danger-soft)] flex items-center justify-center transition-colors duration-150"
+              >
+                <LogOutIcon className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </header>
 

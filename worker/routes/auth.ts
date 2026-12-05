@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppVariables, Env, UserRow } from '../types';
 import {
+  PERMANENT_SESSION_EXPIRES_AT,
   SESSION_MAX_AGE_SEC,
   base64UrlEncode,
   checkRateLimit,
@@ -72,13 +73,7 @@ export function sanitizeUser(u: UserRow) {
   };
 }
 
-async function createSessionForUser(c: any, userId: string): Promise<void> {
-  const rawToken = randomId(32);
-  const tokenHash = await sha256Hex(rawToken);
-  const now = Date.now();
-  const expiresAt = now + SESSION_MAX_AGE_SEC * 1000; // 365 days persistent
-  await storeRpc(c.env, 'createSession', { tokenHash, userId, expiresAt });
-
+async function emitSessionCookies(c: any, userId: string, rawToken: string, tokenHash: string): Promise<void> {
   const secure = isHttpsRequest(c.req.raw);
   c.header(
     'Set-Cookie',
@@ -91,8 +86,8 @@ async function createSessionForUser(c: any, userId: string): Promise<void> {
     { append: true }
   );
 
-  // HMAC-signed persistent auth backup cookie so session recovers cleanly across restarts
-  const sigToken = await hmacSign(JSON.stringify({ uid: userId, exp: expiresAt }), getSessionSecret(c.env));
+  // Permanent HMAC-signed auth backup cookie (revoked only on explicit logout)
+  const sigToken = await hmacSign(JSON.stringify({ uid: userId, th: tokenHash, perm: 1 }), getSessionSecret(c.env));
   c.header(
     'Set-Cookie',
     serializeCookie('tryout_auth_sig', sigToken, {
@@ -105,7 +100,15 @@ async function createSessionForUser(c: any, userId: string): Promise<void> {
   );
 }
 
-authRoutes.get('/me', (c) => {
+async function createSessionForUser(c: any, userId: string): Promise<string> {
+  const rawToken = randomId(32);
+  const tokenHash = await sha256Hex(rawToken);
+  await storeRpc(c.env, 'createSession', { tokenHash, userId, expiresAt: PERMANENT_SESSION_EXPIRES_AT });
+  await emitSessionCookies(c, userId, rawToken, tokenHash);
+  return rawToken;
+}
+
+authRoutes.get('/me', async (c) => {
   const auth = c.get('auth');
   const googleConfigured = Boolean(c.env.GOOGLE_LOGIN_CLIENT_ID && c.env.GOOGLE_LOGIN_CLIENT_SECRET);
   if (!auth.user) {
@@ -116,11 +119,56 @@ authRoutes.get('/me', (c) => {
       googleOAuthConfigured: googleConfigured,
     });
   }
+  if (auth.rawSessionToken) {
+    const th = await sha256Hex(auth.rawSessionToken);
+    await emitSessionCookies(c, auth.user.id, auth.rawSessionToken, th);
+  }
   return c.json({
     ok: true,
     user: sanitizeUser(auth.user),
+    sessionToken: auth.rawSessionToken || undefined,
     isGuest: false,
     googleOAuthConfigured: googleConfigured,
+  });
+});
+
+const RestoreSessionSchema = z.object({
+  sessionToken: z.string().min(32).max(128),
+});
+
+authRoutes.post('/restore-session', async (c) => {
+  const ip = c.get('clientIp');
+  const rl = await checkRateLimit(c.env, `restore:${ip}`, 60, 15 * 60 * 1000);
+  if (!rl.allowed) {
+    return c.json({ ok: false, error: 'Terlalu banyak percobaan pemulihan sesi.' }, 429);
+  }
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: 'Payload JSON tidak valid' }, 400);
+  }
+
+  const parsed = RestoreSessionSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ ok: false, error: 'Token sesi tidak valid' }, 400);
+  }
+
+  const rawToken = parsed.data.sessionToken;
+  const tokenHash = await sha256Hex(rawToken);
+  const doSess = await storeRpc<{ user: UserRow | null }>(c.env, 'getSession', { tokenHash }).catch(() => ({
+    user: null,
+  }));
+  if (!doSess.user) {
+    return c.json({ ok: false, error: 'Sesi sudah keluar atau tidak valid' }, 401);
+  }
+
+  await emitSessionCookies(c, doSess.user.id, rawToken, tokenHash);
+  return c.json({
+    ok: true,
+    user: sanitizeUser(doSess.user),
+    sessionToken: rawToken,
   });
 });
 
@@ -193,8 +241,8 @@ authRoutes.post('/register', async (c) => {
 
   await storeRpc(c.env, 'upsertUser', { user: newUser });
 
-  await createSessionForUser(c, newUser.id);
-  return c.json({ ok: true, user: sanitizeUser(newUser) }, 201);
+  const sessionToken = await createSessionForUser(c, newUser.id);
+  return c.json({ ok: true, user: sanitizeUser(newUser), sessionToken }, 201);
 });
 
 authRoutes.post('/login', async (c) => {
@@ -240,15 +288,35 @@ authRoutes.post('/login', async (c) => {
     return c.json({ ok: false, error: 'Username/email atau kata sandi salah' }, 401);
   }
 
-  await createSessionForUser(c, user.id);
-  return c.json({ ok: true, user: sanitizeUser(user) });
+  const sessionToken = await createSessionForUser(c, user.id);
+  return c.json({ ok: true, user: sanitizeUser(user), sessionToken });
 });
 
 authRoutes.post('/logout', async (c) => {
   const cookies = parseCookies(c.req.header('cookie'));
-  const rawToken = cookies['tryout_session'];
-  if (rawToken) {
-    const tokenHash = await sha256Hex(rawToken);
+  const body = await c.req.json().catch(() => null);
+  const hashesToRevoke = new Set<string>();
+
+  const cookieToken = cookies['tryout_session'];
+  if (cookieToken) {
+    hashesToRevoke.add(await sha256Hex(cookieToken));
+  }
+  if (body && typeof body.sessionToken === 'string' && body.sessionToken.length >= 16) {
+    hashesToRevoke.add(await sha256Hex(body.sessionToken));
+  }
+  if (cookies['tryout_auth_sig']) {
+    const verifiedSig = await hmacVerify(cookies['tryout_auth_sig'], getSessionSecret(c.env));
+    if (verifiedSig) {
+      try {
+        const parsedSig = JSON.parse(verifiedSig) as { th?: string };
+        if (parsedSig.th) hashesToRevoke.add(parsedSig.th);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  for (const tokenHash of hashesToRevoke) {
     await storeRpc(c.env, 'deleteSession', { tokenHash }).catch(() => {});
     try {
       await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();

@@ -79,7 +79,7 @@ export const ProAsnHomePage: React.FC = () => {
             <p className="text-[var(--text-secondary)] text-sm sm:text-base leading-relaxed max-w-[60ch]">
               Latih Matriks Gambar 3x3 6 pilihan, kecepatan 150 komparasi angka, studi kasus Mansoskul 3 opsi, Literasi Digital 4 pilar, Tripatha 48-48-60-12, serta slider Talent DNA dengan timer server, lalu lihat rapor ala MyASN.
             </p>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1">
               <Link to="/AsesmenProASN/simulasi" className="btn btn-primary">
                 Mulai Simulasi Penuh
                 <ChevronRightIcon className="w-4 h-4" />
@@ -232,12 +232,12 @@ export const ProAsnHomePage: React.FC = () => {
                 152 menit terbagi ke 15 subtes CAT BKN (531 soal) + modul slider Talent DNA (90 pernyataan) dengan timer server independen dan urutan soal acak. Pembahasan keluar setelah selesai, atau buka Pembahasan Langsung.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
               <Link to="/AsesmenProASN/simulasi" className="btn btn-primary btn-sm">
                 Pilih Paket Simulasi
                 <ChevronRightIcon className="w-4 h-4" />
               </Link>
-              <Link to="/AsesmenProASN/simulasi/set_1/pembahasan" className="btn btn-ghost btn-sm">
+              <Link to="/AsesmenProASN/simulasi/set_1/pembahasan" className="btn btn-secondary btn-sm">
                 Pembahasan Paket A
               </Link>
             </div>
@@ -284,7 +284,7 @@ export const ProAsnHomePage: React.FC = () => {
               type="button"
               disabled={launching === 'blitz_sprint'}
               onClick={() => quickStart('blitz_sprint')}
-              className="btn btn-secondary btn-sm shrink-0"
+              className="btn btn-secondary btn-sm w-full sm:w-auto shrink-0"
             >
               {launching === 'blitz_sprint' ? 'Memulai...' : 'Mulai Blitz Sprint'}
             </button>
@@ -300,7 +300,7 @@ export const ProAsnHomePage: React.FC = () => {
                 Latih subtes spesifik atau lengkapi Tripatha Karier (168 butir) dan Talent DNA (90 butir) secara mandiri.
               </p>
             </div>
-            <Link to="/AsesmenProASN/subtes" className="btn btn-secondary btn-sm shrink-0">
+            <Link to="/AsesmenProASN/subtes" className="btn btn-secondary btn-sm w-full sm:w-auto shrink-0">
               Pilih Subtes
             </Link>
           </div>
@@ -322,12 +322,12 @@ export const ProAsnHomePage: React.FC = () => {
                 type="button"
                 disabled={launching === 'review_salah' || weakCount === 0}
                 onClick={() => quickStart('review_salah')}
-                className="btn btn-secondary btn-sm shrink-0"
+                className="btn btn-secondary btn-sm w-full sm:w-auto shrink-0"
               >
                 {weakCount === 0 ? 'Belum Ada Soal Salah' : `Review ${weakCount} Soal`}
               </button>
             ) : (
-              <Link to="/AsesmenProASN/login" className="btn btn-secondary btn-sm shrink-0">
+              <Link to="/AsesmenProASN/login" className="btn btn-secondary btn-sm w-full sm:w-auto shrink-0">
                 Masuk untuk Akses
               </Link>
             )}

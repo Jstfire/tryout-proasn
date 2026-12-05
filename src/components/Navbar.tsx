@@ -25,9 +25,9 @@ export const Navbar: React.FC = () => {
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
         className="sticky top-0 z-40 nav-elevated backdrop-blur-md border-b border-[var(--border-subtle)]"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-2.5 min-[360px]:px-3 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-1.5 sm:gap-4">
           {/* Left: Brand Lockup */}
-          <Link to="/AsesmenProASN" aria-label="Beranda ProASN Arena" className="shrink-0">
+          <Link to="/AsesmenProASN" aria-label="Beranda ProASN Arena" className="min-w-0 shrink">
             <BrandLockup markClassName="w-7 h-7 sm:w-8 sm:h-8" />
           </Link>
 
@@ -74,16 +74,16 @@ export const Navbar: React.FC = () => {
           </nav>
 
           {/* Right: Theme Toggle + Install CTA (Desktop) + Crisp Auth Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 min-[360px]:gap-1.5 sm:gap-2 shrink-0">
             <ThemeToggle />
             <InstallAppButton compact className="hidden lg:inline-flex" />
             <span aria-hidden="true" className="hidden lg:block h-5 w-px bg-[var(--border-subtle)] mx-0.5" />
             <span className="inline-flex md:hidden lg:inline-flex">
-              <Link to="/AsesmenProASN/register" className="btn btn-ghost btn-sm">
+              <Link to="/AsesmenProASN/register" className="btn btn-ghost btn-sm px-2 min-[360px]:px-2.5 sm:px-3.5 min-h-[38px]">
                 Daftar
               </Link>
             </span>
-            <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm">
+            <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm px-2 min-[360px]:px-2.5 sm:px-3.5 min-h-[38px]">
               Masuk
             </Link>
           </div>

@@ -12,6 +12,7 @@
     "run_worker_first": [
       "/*",
       "!/assets/*",
+      "!/fonts/*",
       "!/brand/*",
       "!/icons/*",
       "!/sw.js",

@@ -20,11 +20,11 @@ export const LoginPage: React.FC = () => {
     setError('');
     setLoading(true);
     try {
-      const res = await apiFetch<{ user: UserProfile }>('/api/auth/login', {
+      const res = await apiFetch<{ user: UserProfile; sessionToken?: string }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ identifier, password }),
       });
-      setUserDirect(res.user);
+      setUserDirect(res.user, res.sessionToken);
       nav('/AsesmenProASN');
     } catch (err: any) {
       setError(err.message || 'Gagal masuk akun');
@@ -135,11 +135,11 @@ export const RegisterPage: React.FC = () => {
     setError('');
     setLoading(true);
     try {
-      const res = await apiFetch<{ user: UserProfile }>('/api/auth/register', {
+      const res = await apiFetch<{ user: UserProfile; sessionToken?: string }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({ name, username, email, password }),
       });
-      setUserDirect(res.user);
+      setUserDirect(res.user, res.sessionToken);
       nav('/AsesmenProASN/profil');
     } catch (err: any) {
       setError(err.message || 'Gagal mendaftar');

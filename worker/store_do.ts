@@ -141,6 +141,11 @@ export class ProAsnStoreDO implements DurableObject {
         updated_at INTEGER NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS revoked_tokens_do (
+        token_hash TEXT PRIMARY KEY,
+        revoked_at INTEGER NOT NULL
+      );
+
       DELETE FROM sessions_do WHERE user_id IN (SELECT id FROM users_do WHERE username_lower LIKE 'qa_live_%');
       DELETE FROM attempts_do WHERE user_id IN (SELECT id FROM users_do WHERE username_lower LIKE 'qa_live_%');
       DELETE FROM uqp_do WHERE user_id IN (SELECT id FROM users_do WHERE username_lower LIKE 'qa_live_%');
@@ -300,12 +305,13 @@ export class ProAsnStoreDO implements DurableObject {
       }
 
       case 'createSession': {
-        const { tokenHash, userId, expiresAt } = data as { tokenHash: string; userId: string; expiresAt: number };
+        const { tokenHash, userId, expiresAt } = data as { tokenHash: string; userId: string; expiresAt?: number };
+        const exp = typeof expiresAt === 'number' ? expiresAt : 0;
         this.sql.exec(
           'INSERT OR REPLACE INTO sessions_do (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
           tokenHash,
           userId,
-          expiresAt
+          exp
         );
         return Response.json({ ok: true });
       }
@@ -317,22 +323,20 @@ export class ProAsnStoreDO implements DurableObject {
           tokenHash
         );
         const now = Date.now();
-        if (!sess || sess.expires_at <= now) {
+        if (!sess || (sess.expires_at > 0 && sess.expires_at <= now)) {
           return Response.json({ ok: true, userId: null, user: null, renewed: false });
         }
         let renewed = false;
-        let expiresAt = sess.expires_at;
-        // Sliding renewal: whenever more than 24h has elapsed, push expiry back out to 365 days
-        if (sess.expires_at - now < 1000 * 60 * 60 * 24 * 364) {
-          expiresAt = now + 1000 * 60 * 60 * 24 * 365;
-          this.sql.exec('UPDATE sessions_do SET expires_at = ? WHERE token_hash = ?', expiresAt, tokenHash);
+        // Upgrade any legacy timestamped session to permanent (expires_at = 0) until explicit logout
+        if (sess.expires_at !== 0) {
+          this.sql.exec('UPDATE sessions_do SET expires_at = 0 WHERE token_hash = ?', tokenHash);
           renewed = true;
         }
         const uRow = this.firstRow<{ data_json: string }>('SELECT data_json FROM users_do WHERE id = ?', sess.user_id);
         return Response.json({
           ok: true,
           userId: sess.user_id,
-          expiresAt,
+          expiresAt: 0,
           renewed,
           user: uRow ? (JSON.parse(uRow.data_json) as UserRow) : null,
         });
@@ -340,8 +344,25 @@ export class ProAsnStoreDO implements DurableObject {
 
       case 'deleteSession': {
         const tokenHash = String(data.tokenHash || '');
-        this.sql.exec('DELETE FROM sessions_do WHERE token_hash = ?', tokenHash);
+        if (tokenHash) {
+          this.sql.exec('DELETE FROM sessions_do WHERE token_hash = ?', tokenHash);
+          this.sql.exec(
+            'INSERT OR REPLACE INTO revoked_tokens_do (token_hash, revoked_at) VALUES (?, ?)',
+            tokenHash,
+            Date.now()
+          );
+        }
         return Response.json({ ok: true });
+      }
+
+      case 'isTokenRevoked': {
+        const tokenHash = String(data.tokenHash || '');
+        if (!tokenHash) return Response.json({ ok: true, revoked: false });
+        const row = this.firstRow<{ token_hash: string }>(
+          'SELECT token_hash FROM revoked_tokens_do WHERE token_hash = ?',
+          tokenHash
+        );
+        return Response.json({ ok: true, revoked: Boolean(row) });
       }
 
       case 'saveAttempt': {

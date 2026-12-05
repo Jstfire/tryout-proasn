@@ -13,13 +13,13 @@ interface SubtestOption {
   sectionCode: string;
 }
 
-const LEADERBOARD_TABS: Array<{ id: LeaderboardTab; label: string }> = [
-  { id: 'akumulasi', label: 'Akumulasi Total' },
-  { id: 'simulasi', label: 'Simulasi Penuh' },
-  { id: 'flashcard', label: 'Flash Card' },
-  { id: 'blitz', label: 'Blitz Sprint' },
-  { id: 'drill', label: 'Drill Subtes' },
-  { id: 'review', label: 'Review Salah' },
+const LEADERBOARD_TABS: Array<{ id: LeaderboardTab; label: string; shortLabel: string }> = [
+  { id: 'akumulasi', label: 'Akumulasi Total', shortLabel: 'Akumulasi' },
+  { id: 'simulasi', label: 'Simulasi Penuh', shortLabel: 'Simulasi' },
+  { id: 'flashcard', label: 'Flash Card', shortLabel: 'Flash Card' },
+  { id: 'blitz', label: 'Blitz Sprint', shortLabel: 'Blitz' },
+  { id: 'drill', label: 'Drill Subtes', shortLabel: 'Drill' },
+  { id: 'review', label: 'Review Salah', shortLabel: 'Review' },
 ];
 
 function formatModeSummary(mc?: Record<string, number>): string {
@@ -120,7 +120,7 @@ export const LeaderboardPage: React.FC = () => {
         <div
           role="tablist"
           aria-label="Kategori papan peringkat"
-          className="segmented-track w-fit max-w-full flex-nowrap overflow-x-auto shrink-0"
+          className="segmented-track grid grid-cols-3 md:inline-flex w-full md:w-fit shrink-0"
         >
           {LEADERBOARD_TABS.map((t) => (
             <button
@@ -129,9 +129,10 @@ export const LeaderboardPage: React.FC = () => {
               role="tab"
               aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
-              className="segmented-tab whitespace-nowrap shrink-0"
+              className="segmented-tab whitespace-nowrap text-center px-2 sm:px-3"
             >
-              {t.label}
+              <span className="md:hidden">{t.shortLabel}</span>
+              <span className="hidden md:inline">{t.label}</span>
             </button>
           ))}
         </div>
@@ -139,14 +140,14 @@ export const LeaderboardPage: React.FC = () => {
 
       {tab === 'simulasi' && (
         <div className="surface-panel p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-semibold text-[var(--text-muted)] mr-1">Paket:</span>
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5">
+            <span className="col-span-3 sm:col-span-1 text-xs font-semibold text-[var(--text-muted)] mr-1">Paket:</span>
             {['all', 'set_1', 'set_2', 'set_3', 'set_4', 'set_5'].map((s, idx) => (
               <button
                 key={s}
                 type="button"
                 onClick={() => setSetId(s)}
-                className={`min-h-[34px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-semibold transition-colors duration-150 ${
+                className={`min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-semibold transition-colors duration-150 ${
                   setId === s
                     ? 'bg-[var(--accent-primary)] text-[var(--text-on-accent)]'
                     : 'bg-[var(--surface-page)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)]'
@@ -157,7 +158,7 @@ export const LeaderboardPage: React.FC = () => {
             ))}
           </div>
 
-          <div className="segmented-track w-fit">
+          <div className="segmented-track grid grid-cols-2 w-full sm:w-fit sm:inline-flex">
             <button
               type="button"
               role="tab"
@@ -185,7 +186,7 @@ export const LeaderboardPage: React.FC = () => {
           <div className="text-xs font-medium text-[var(--text-secondary)]">
             Blitz Sprint menguji 25 soal cepat lintas 5 subtes utama dalam batas waktu ketat.
           </div>
-          <div className="segmented-track w-fit shrink-0">
+          <div className="segmented-track grid grid-cols-2 w-full sm:w-fit sm:inline-flex shrink-0">
             <button
               type="button"
               role="tab"
@@ -289,7 +290,37 @@ export const LeaderboardPage: React.FC = () => {
           </div>
 
           <div className="surface-panel overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+              {entries.map((e) => (
+                <Link
+                  key={`m-${e.userId}-${e.attemptId || e.rank}`}
+                  to={`/AsesmenProASN/profil/${e.username}`}
+                  className="p-3.5 flex items-start justify-between gap-3 interactive-row"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="mt-0.5 min-w-[2rem] px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-center text-xs font-mono-num font-bold text-[var(--text-primary)] shrink-0">
+                      #{e.rank}
+                    </span>
+                    <UserAvatar avatarType={e.avatarType} avatarValue={e.avatarValue} name={e.name} sizeClass="w-8 h-8" />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-xs text-[var(--text-primary)] truncate">{e.name}</div>
+                      <div className="text-[11px] text-[var(--text-muted)] truncate">
+                        @{e.username}{e.instansi ? ` - ${e.instansi}` : ''}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                        {renderEntryDetail(e, tab, view)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono-num font-bold text-sm text-[var(--accent-text)]">{e.score}%</div>
+                    <div className="font-mono-num text-[11px] font-semibold text-[var(--text-primary)]">{e.points} pts</div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                   <tr>

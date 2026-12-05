@@ -120,9 +120,12 @@ class GameSoundEngine {
       if (savedTrack && savedTrack in PATTERNS) {
         this.bgmTrack = savedTrack;
       }
-      const savedVol = Number(localStorage.getItem('proasn_master_vol'));
-      if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1) {
-        this.volume = savedVol;
+      const rawVol = localStorage.getItem('proasn_master_vol');
+      if (rawVol !== null && rawVol !== '') {
+        const savedVol = Number(rawVol);
+        if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1) {
+          this.volume = savedVol;
+        }
       }
     } catch {
       this.sfxMuted = false;
