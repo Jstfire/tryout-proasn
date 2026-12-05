@@ -258,11 +258,18 @@ def main() -> None:
             st_sa, _, ans_sim = cA.json("POST", f"/api/attempts/{sim_id}/answer", payload_ans, headers={"X-Attempt-Nonce": sim_nonce})
             assert st_sa == 200, f"Simulasi answer fail on idx {idx_q}: {st_sa} {ans_sim}"
 
-        # 3 tab switches during ACTIVE subtest (ujian) -> flagged
+        # 3 tab switches during ACTIVE subtest (ujian) -> flagged + full integrityEvents list
         for _ in range(3):
-            st_i, _, ires = cA.json("POST", f"/api/attempts/{sim_id}/integrity-event", {"eventType": "tab_switch"}, headers={"X-Attempt-Nonce": sim_nonce})
+            st_i, _, ires = cA.json("POST", f"/api/attempts/{sim_id}/integrity-event", {"eventType": "tab_switch", "detail": "Subtes aktif: Tes I"}, headers={"X-Attempt-Nonce": sim_nonce})
             assert st_i == 200 and not ires.get("ignored")
         assert ires["integrityStatus"] == "flagged", f"Expected flagged after 3 switches, got {ires}"
+        assert isinstance(ires.get("integrityEvents"), list) and len(ires["integrityEvents"]) == 3, (
+            f"Expected 3 integrityEvents on flagged response, got {ires}"
+        )
+        assert all(ev.get("eventType") == "tab_switch" and ev.get("createdAt") for ev in ires["integrityEvents"])
+
+        _, _, sim_after_flag = cA.json("GET", f"/api/attempts/{sim_id}/state", headers={"X-Attempt-Nonce": sim_nonce})
+        assert len(sim_after_flag.get("integrityEvents", [])) == 3, f"State missing integrityEvents: {sim_after_flag}"
 
         st_ns, _, ns_res = cA.json("POST", f"/api/attempts/{sim_id}/next-subtest", {}, headers={"X-Attempt-Nonce": sim_nonce})
         assert st_ns == 200 and ns_res["viewPhase"] == "daftar_tes" and ns_res["currentSubtestIdx"] == 1
@@ -288,6 +295,18 @@ def main() -> None:
         assert st_ob_blk == 403 and ob_blk_res.get("code") == "ACTIVE_EXAM_BLOCK", (
             f"Expected 403 ACTIVE_EXAM_BLOCK on /api/offline-bank, got {st_ob_blk} {ob_blk_res}"
         )
+
+        # Finish flagged Simulasi Penuh -> verify integrityEvents on result & private Profile, but EXCLUDED from Leaderboard
+        st_sim_fin, _, _ = cA.json("POST", f"/api/attempts/{sim_id}/finish", {}, headers={"X-Attempt-Nonce": sim_nonce})
+        assert st_sim_fin == 200
+        st_sim_res, _, sim_res = cA.json("GET", f"/api/attempts/{sim_id}/result")
+        assert st_sim_res == 200 and sim_res["attempt"]["integrityStatus"] == "flagged"
+        assert len(sim_res["attempt"].get("integrityEvents", [])) == 3
+        st_prof_sim, _, prof_sim = cA.json("GET", "/api/profile/me?tab=simulasi")
+        assert st_prof_sim == 200 and prof_sim["simulasiAttempts"][0]["integrity_status"] == "flagged"
+        assert len(prof_sim["simulasiAttempts"][0].get("integrity_events", [])) == 3
+        _, _, lb_sim_chk = cB.json("GET", "/api/leaderboard?tab=simulasi")
+        assert not any(e["username"] == uA for e in lb_sim_chk.get("entries", [])), "Flagged simulasi must NOT appear on leaderboard!"
 
         # User B opens /sets & direct pembahasan for set_2 -> verify exact 16 subtest counts + options
         st_sets, _, sets_res = cB.json("GET", "/api/sets")

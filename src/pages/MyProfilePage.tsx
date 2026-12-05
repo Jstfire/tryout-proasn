@@ -12,6 +12,7 @@ import {
   TalentDnaClusterBars,
 } from '../components/MyAsnCharts';
 import { MyAsnDetailKompetensi } from '../components/MyAsnDetailKompetensi';
+import { IntegrityFlagNotice } from '../components/IntegrityNotice';
 import { UploadIcon, UserIcon } from '../components/Icons';
 
 type ProfileTab = 'akumulasi' | 'simulasi' | 'flashcard' | 'blitz' | 'drill' | 'review';
@@ -611,6 +612,14 @@ export const MyProfilePage: React.FC = () => {
             </div>
           )}
 
+          {selectedAttempt?.integrity_status === 'flagged' && (
+            <IntegrityFlagNotice
+              integrityStatus={selectedAttempt.integrity_status}
+              violationCount={selectedAttempt.violation_count || 0}
+              events={selectedAttempt.integrity_events || []}
+            />
+          )}
+
           {report.detail && (
             <MyAsnDetailKompetensi
               detail={report.detail}
@@ -782,8 +791,13 @@ export const MyProfilePage: React.FC = () => {
               <div key={`m-${a.id}`} className="p-3.5 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-semibold text-xs text-[var(--text-primary)]">
-                      {MODE_LABELS[a.mode] || a.mode}
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-xs text-[var(--text-primary)]">
+                      <span>{MODE_LABELS[a.mode] || a.mode}</span>
+                      {a.integrity_status === 'flagged' && (
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[10px] font-bold text-[var(--status-danger-text)]">
+                          Flagged (Privat)
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-[var(--text-secondary)] truncate">{formatAttemptScope(a)}</div>
                   </div>
@@ -823,7 +837,12 @@ export const MyProfilePage: React.FC = () => {
                 {recentAttempts.map((a) => (
                   <tr key={a.id} className="interactive-row transition-colors duration-100">
                     <td className="py-2.5 px-4 font-semibold text-[var(--text-primary)] whitespace-nowrap">
-                      {MODE_LABELS[a.mode] || a.mode}
+                      <span>{MODE_LABELS[a.mode] || a.mode}</span>
+                      {a.integrity_status === 'flagged' && (
+                        <span className="ml-2 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[10px] font-bold text-[var(--status-danger-text)] align-middle">
+                          Flagged (Privat)
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-xs text-[var(--text-secondary)]">
                       {formatAttemptScope(a)}

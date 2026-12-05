@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { apiFetch } from './api';
+import type { IntegrityEventItem } from './types';
 
 export interface IntegrityHookOptions {
   attemptId: string;
   attemptNonce: string;
   enabled: boolean;
   allowAppSwitch?: boolean;
-  onViolation: (count: number, status: string, message: string) => void;
+  contextLabel?: string;
+  onViolation: (count: number, status: string, message: string, events?: IntegrityEventItem[]) => void;
 }
 
 export function useExamIntegrity({
@@ -14,6 +16,7 @@ export function useExamIntegrity({
   attemptNonce,
   enabled,
   allowAppSwitch = false,
+  contextLabel,
   onViolation,
 }: IntegrityHookOptions) {
   const lastReportRef = useRef<number>(0);
@@ -23,22 +26,31 @@ export function useExamIntegrity({
 
     const sendEvent = async (
       eventType: 'tab_switch' | 'window_blur' | 'copy_attempt' | 'devtools_shortcut',
-      msg: string
+      msg: string,
+      extraDetail?: string
     ) => {
       const now = Date.now();
       if (now - lastReportRef.current < 1500) return;
       lastReportRef.current = now;
+      const rawDetail = contextLabel
+        ? extraDetail
+          ? `${extraDetail} - ${contextLabel}`
+          : `Subtes aktif: ${contextLabel}`
+        : extraDetail;
+      const detail = rawDetail ? rawDetail.slice(0, 180) : undefined;
       try {
-        const res = await apiFetch<{ violationCount: number; integrityStatus: string; ignored?: boolean }>(
-          `/api/attempts/${attemptId}/integrity-event`,
-          {
-            method: 'POST',
-            attemptNonce,
-            body: JSON.stringify({ eventType }),
-          }
-        );
+        const res = await apiFetch<{
+          violationCount: number;
+          integrityStatus: string;
+          ignored?: boolean;
+          integrityEvents?: IntegrityEventItem[];
+        }>(`/api/attempts/${attemptId}/integrity-event`, {
+          method: 'POST',
+          attemptNonce,
+          body: JSON.stringify({ eventType, ...(detail ? { detail } : {}) }),
+        });
         if (!res.ignored) {
-          onViolation(res.violationCount, res.integrityStatus, msg);
+          onViolation(res.violationCount, res.integrityStatus, msg, res.integrityEvents);
         }
       } catch {
         // ignore network hiccup on telemetry
@@ -59,7 +71,7 @@ export function useExamIntegrity({
 
     const onCopyOrCut = (e: ClipboardEvent) => {
       e.preventDefault();
-      sendEvent('copy_attempt', 'Penyalinan teks soal dinonaktifkan demi integritas tryout.');
+      sendEvent('copy_attempt', 'Penyalinan teks soal dinonaktifkan demi integritas tryout.', 'Perintah Copy/Cut');
     };
 
     const onContext = (e: MouseEvent) => {
@@ -74,7 +86,12 @@ export function useExamIntegrity({
         (ctrlOrMeta && ['U', 'u', 'C', 'c', 'X', 'x'].includes(e.key));
       if (isDevShortcut) {
         e.preventDefault();
-        sendEvent('devtools_shortcut', 'Pintasan inspeksi/salin diblokir selama sesi aktif.');
+        const combo = `${ctrlOrMeta ? 'Ctrl+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.key.toUpperCase()}`;
+        sendEvent(
+          'devtools_shortcut',
+          'Pintasan inspeksi/salin diblokir selama sesi aktif.',
+          `Pintasan: ${combo}`
+        );
       }
     };
 
@@ -95,5 +112,5 @@ export function useExamIntegrity({
       document.removeEventListener('contextmenu', onContext);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [attemptId, attemptNonce, enabled, allowAppSwitch, onViolation]);
+  }, [attemptId, attemptNonce, enabled, allowAppSwitch, contextLabel, onViolation]);
 }

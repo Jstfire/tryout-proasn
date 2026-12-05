@@ -3,7 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, formatDurationClock, formatMinutesLabel, getStoredNonce } from '../lib/api';
 import { soundEngine } from '../lib/sound';
 import { useExamIntegrity } from '../lib/anticheat';
-import type { ActiveQuestion, QuestionFeedback } from '../lib/types';
+import type { ActiveQuestion, IntegrityEventItem, QuestionFeedback } from '../lib/types';
+import { IntegrityFlagNotice } from '../components/IntegrityNotice';
 import { FiguralSvg } from '../components/FiguralSvg';
 import { BrandMark } from '../components/BrandMark';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -83,7 +84,9 @@ export const ExamArenaPage: React.FC = () => {
   const [points, setPoints] = useState(0);
   const [integrityStatus, setIntegrityStatus] = useState('clean');
   const [violationCount, setViolationCount] = useState(0);
+  const [integrityEvents, setIntegrityEvents] = useState<IntegrityEventItem[]>([]);
   const [integrityBanner, setIntegrityBanner] = useState('');
+  const [showFlaggedModal, setShowFlaggedModal] = useState(false);
 
   const [remainingSec, setRemainingSec] = useState(0);
   const [serverSkewMs, setServerSkewMs] = useState(0);
@@ -116,6 +119,7 @@ export const ExamArenaPage: React.FC = () => {
   });
 
   const lastSubIdxRef = useRef<number | null>(null);
+  const flaggedModalShownRef = useRef(false);
   const cardStartMsRef = useRef<number>(Date.now());
   const autoAdvanceLockRef = useRef(false);
   const submittingRef = useRef(false);
@@ -176,6 +180,10 @@ export const ExamArenaPage: React.FC = () => {
       setPoints(res.pointsTotal || 0);
       setIntegrityStatus(res.integrityStatus || 'clean');
       setViolationCount(res.violationCount || 0);
+      setIntegrityEvents(Array.isArray(res.integrityEvents) ? res.integrityEvents : []);
+      if (res.mode === 'simulasi_penuh' && res.integrityStatus === 'flagged') {
+        flaggedModalShownRef.current = true;
+      }
 
       const skew = (res.serverNow || Date.now()) - Date.now();
       setServerSkewMs(skew);
@@ -236,12 +244,37 @@ export const ExamArenaPage: React.FC = () => {
     loadState();
   }, [loadState]);
 
-  const handleViolation = useCallback((cnt: number, status: string, msg: string) => {
-    setViolationCount(cnt);
-    setIntegrityStatus(status);
-    setIntegrityBanner(`${msg} (Peringatan #${cnt})`);
-    setTimeout(() => setIntegrityBanner(''), 5000);
-  }, []);
+  const handleViolation = useCallback(
+    (cnt: number, status: string, msg: string, events?: IntegrityEventItem[]) => {
+      setViolationCount(cnt);
+      setIntegrityStatus(status);
+      if (Array.isArray(events)) {
+        setIntegrityEvents(events);
+      }
+      if (mode === 'simulasi_penuh') {
+        if (status === 'flagged') {
+          if (!flaggedModalShownRef.current) {
+            flaggedModalShownRef.current = true;
+            setShowFlaggedModal(true);
+          }
+          setIntegrityBanner(
+            `${msg} (Pelanggaran #${cnt} - sesi berstatus Flagged, hasil tidak masuk Papan Peringkat)`
+          );
+          setTimeout(() => setIntegrityBanner(''), 6000);
+        } else {
+          const remChance = Math.max(0, 3 - cnt);
+          setIntegrityBanner(
+            `${msg} (Peringatan #${cnt}/3 - ${remChance} kesempatan lagi sebelum sesi berstatus Flagged dan hasil tidak masuk Papan Peringkat)`
+          );
+          setTimeout(() => setIntegrityBanner(''), 7000);
+        }
+        return;
+      }
+      setIntegrityBanner(`${msg} (Peringatan #${cnt})`);
+      setTimeout(() => setIntegrityBanner(''), 5000);
+    },
+    [mode]
+  );
 
   const isFlashPaused = mode === 'flashcard' && Boolean(flashFeedback || currentCard?.answered);
   const isSimulasiBreak = mode === 'simulasi_penuh' && viewPhase !== 'ujian';
@@ -251,6 +284,7 @@ export const ExamArenaPage: React.FC = () => {
     attemptNonce,
     enabled: !loading && !finishing,
     allowAppSwitch: isFlashPaused || isSimulasiBreak,
+    contextLabel: activeSubtest?.title,
     onViolation: handleViolation,
   });
 
@@ -916,12 +950,21 @@ export const ExamArenaPage: React.FC = () => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (showFlaggedModal) setShowFlaggedModal(false);
         if (showFinishConfirm) setShowFinishConfirm(false);
         if (showSubtestDonePrompt) setShowSubtestDonePrompt(false);
         if (showSubtestFinalConfirm) setShowSubtestFinalConfirm(false);
         return;
       }
-      if (!activeQuestion || loading || finishing || showFinishConfirm || showSubtestDonePrompt || showSubtestFinalConfirm) {
+      if (
+        !activeQuestion ||
+        loading ||
+        finishing ||
+        showFlaggedModal ||
+        showFinishConfirm ||
+        showSubtestDonePrompt ||
+        showSubtestFinalConfirm
+      ) {
         return;
       }
       if (activeQuestion.questionType === 'likert_dna') return;
@@ -962,6 +1005,7 @@ export const ExamArenaPage: React.FC = () => {
     activeQuestion,
     loading,
     finishing,
+    showFlaggedModal,
     showFinishConfirm,
     showSubtestDonePrompt,
     showSubtestFinalConfirm,
@@ -1202,6 +1246,15 @@ export const ExamArenaPage: React.FC = () => {
             <span>{integrityBanner}</span>
           </div>
         )}
+
+        {mode === 'simulasi_penuh' && integrityStatus === 'flagged' && (
+          <IntegrityFlagNotice
+            integrityStatus={integrityStatus}
+            violationCount={violationCount}
+            events={integrityEvents}
+            compact
+          />
+        )}
       </div>
 
       {/* VIEW 1 (Official BKN Simulasi Penuh): Halaman Daftar Tes Berurutan */}
@@ -1405,34 +1458,45 @@ export const ExamArenaPage: React.FC = () => {
                   ? `${SECTION_SHORT_LABELS[activeQuestion.sectionCode] || activeQuestion.sectionCode} - ${activeQuestion.subCategory.replace(/_/g, ' ')}`
                   : activeQuestion.subCategory.replace(/_/g, ' ')}
               </span>
-              <span
-                title={
-                  isFlashPaused
-                    ? 'Soal ini sudah terjawab. Timer jeda dan Anda bebas berpindah aplikasi sebelum menekan Kartu Berikutnya.'
-                    : mode === 'flashcard'
-                    ? 'Jangan berpindah tab atau aplikasi saat sedang menjawab soal. Setelah terjawab, Anda bebas berpindah aplikasi.'
-                    : 'Status pengawasan integritas server'
-                }
-                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]"
-              >
+              {mode === 'simulasi_penuh' && integrityStatus === 'flagged' ? (
+                <button
+                  type="button"
+                  onClick={() => setShowFlaggedModal(true)}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[11px] font-bold text-[var(--status-danger-text)] hover:opacity-90 cursor-pointer touch-manipulation"
+                >
+                  <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[var(--status-danger)]" />
+                  Flagged ({violationCount}) - Lihat Alasan
+                </button>
+              ) : (
                 <span
-                  aria-hidden="true"
-                  className={`w-2 h-2 rounded-full ${
+                  title={
                     isFlashPaused
-                      ? 'bg-[var(--status-success)]'
-                      : integrityStatus === 'flagged'
-                      ? 'bg-[var(--status-danger)]'
-                      : integrityStatus === 'warning'
-                      ? 'bg-[var(--status-warning)]'
-                      : 'bg-[var(--status-success)]'
-                  }`}
-                />
-                {isFlashPaused
-                  ? 'Jeda aman (boleh pindah app)'
-                  : integrityStatus === 'clean'
-                  ? 'Integritas bersih'
-                  : `Peringatan ${violationCount}`}
-              </span>
+                      ? 'Soal ini sudah terjawab. Timer jeda dan Anda bebas berpindah aplikasi sebelum menekan Kartu Berikutnya.'
+                      : mode === 'flashcard'
+                      ? 'Jangan berpindah tab atau aplikasi saat sedang menjawab soal. Setelah terjawab, Anda bebas berpindah aplikasi.'
+                      : 'Status pengawasan integritas server'
+                  }
+                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`w-2 h-2 rounded-full ${
+                      isFlashPaused
+                        ? 'bg-[var(--status-success)]'
+                        : integrityStatus === 'flagged'
+                        ? 'bg-[var(--status-danger)]'
+                        : integrityStatus === 'warning'
+                        ? 'bg-[var(--status-warning)]'
+                        : 'bg-[var(--status-success)]'
+                    }`}
+                  />
+                  {isFlashPaused
+                    ? 'Jeda aman (boleh pindah app)'
+                    : integrityStatus === 'clean'
+                    ? 'Integritas bersih'
+                    : `Peringatan ${violationCount}`}
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -1914,6 +1978,39 @@ export const ExamArenaPage: React.FC = () => {
             </section>
           </div>
         </main>
+      )}
+
+      {/* BKN Simulasi Integrity Flagged Alert Modal */}
+      {showFlaggedModal && mode === 'simulasi_penuh' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="flagged-modal-title"
+          className="fixed inset-0 z-[75] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-[var(--surface-card)] rounded-[var(--radius-lg)] border border-[var(--status-danger-border)] shadow-[var(--shadow-modal)] max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden modal-dialog">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+              <IntegrityFlagNotice
+                titleId="flagged-modal-title"
+                integrityStatus="flagged"
+                violationCount={violationCount}
+                events={integrityEvents}
+              />
+            </div>
+            <div className="px-4 sm:px-5 py-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-subtle)] shrink-0">
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Anda tetap dapat menyelesaikan simulasi untuk mendapatkan Rapor MyASN &amp; Pembahasan pribadi.
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowFlaggedModal(false)}
+                className="btn btn-primary btn-sm shrink-0"
+              >
+                Saya Mengerti, Lanjutkan Simulasi
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* BKN Simulasi Modal 1: All Questions in Subtest Answered (Slide 12) */}

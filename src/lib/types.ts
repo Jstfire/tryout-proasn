@@ -95,6 +95,13 @@ export interface ActiveQuestion {
   feedback?: QuestionFeedback | null;
 }
 
+export interface IntegrityEventItem {
+  id: string;
+  eventType: string;
+  detail: string | null;
+  createdAt: number;
+}
+
 export interface RiasecDim {
   code: string;
   name: string;

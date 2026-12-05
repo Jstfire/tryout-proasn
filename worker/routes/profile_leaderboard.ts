@@ -61,6 +61,7 @@ function toLegacyAttemptSummary(a: StoredAttempt) {
     streak_best: a.streak_best,
     integrity_status: a.integrity_status,
     violation_count: a.violation_count,
+    integrity_events: a.integrity_events || [],
     started_at: a.started_at,
     finished_at: a.finished_at,
     riasec: a.riasec,
@@ -85,6 +86,16 @@ function toSlimAttempt(a: AttemptSummary) {
     points_total: a.points_total,
     streak_best: a.streak_best,
     integrity_status: a.integrity_status,
+    violation_count: a.violation_count || 0,
+    integrity_events:
+      a.integrity_status === 'flagged' || (a.violation_count || 0) > 0
+        ? (a.integrity_events || []).slice(-50).map((ev) => ({
+            id: ev.id,
+            eventType: ev.event_type,
+            detail: ev.detail ?? null,
+            createdAt: ev.created_at,
+          }))
+        : [],
     finished_at: a.finished_at,
   };
 }
@@ -275,6 +286,7 @@ profileMeRoutes.get('/me', async (c) => {
       streak_best: a.streak_best,
       integrity_status: a.integrity_status,
       violation_count: a.violation_count,
+      integrity_events: [] as StoredAttempt['integrity_events'],
       started_at: a.started_at,
       finished_at: a.finished_at,
       riasec: a.riasec_json ? JSON.parse(a.riasec_json) : null,

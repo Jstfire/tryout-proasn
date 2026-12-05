@@ -200,6 +200,15 @@ function buildItemFeedback(q: OfflineQuestion, it: OfflineAttemptItem, streakCur
   };
 }
 
+function serializeOfflineIntegrityEvents(events: OfflineAttempt['integrity_events'] | undefined) {
+  return (events || []).slice(-50).map((ev) => ({
+    id: ev.id,
+    eventType: ev.event_type,
+    detail: ev.detail ?? null,
+    createdAt: ev.created_at,
+  }));
+}
+
 function indexBank(bank: OfflineBankData) {
   const byId = new Map<string, OfflineQuestion>();
   const bySet = new Map<string, OfflineQuestion[]>();
@@ -853,6 +862,7 @@ export async function handleOfflineApi<T = any>(
           currentItemIdx: attempt.current_item_idx,
           violationCount: attempt.violation_count,
           integrityStatus: attempt.integrity_status,
+          integrityEvents: serializeOfflineIntegrityEvents(attempt.integrity_events),
           activeSubtest: flashActiveSub,
           subtests: attempt.subtests,
           currentCard: {
@@ -920,6 +930,7 @@ export async function handleOfflineApi<T = any>(
         totalQuestions: attempt.total_questions,
         violationCount: attempt.violation_count,
         integrityStatus: attempt.integrity_status,
+        integrityEvents: serializeOfflineIntegrityEvents(attempt.integrity_events),
         activeSubtest: activeSub,
         subtests: attempt.subtests,
         questions,
@@ -1210,6 +1221,7 @@ export async function handleOfflineApi<T = any>(
             ignored: true,
             violationCount: attempt.violation_count,
             integrityStatus: attempt.integrity_status,
+            integrityEvents: serializeOfflineIntegrityEvents(attempt.integrity_events),
           } as T;
         }
       }
@@ -1232,6 +1244,7 @@ export async function handleOfflineApi<T = any>(
         ok: true,
         violationCount: attempt.violation_count,
         integrityStatus: attempt.integrity_status,
+        integrityEvents: serializeOfflineIntegrityEvents(attempt.integrity_events),
       } as T;
     }
 
@@ -1334,6 +1347,7 @@ export async function handleOfflineApi<T = any>(
           detail: attempt.detail,
           violationCount: attempt.violation_count,
           integrityStatus: attempt.integrity_status,
+          integrityEvents: serializeOfflineIntegrityEvents(attempt.integrity_events),
           startedAt: attempt.started_at,
           finishedAt: attempt.finished_at,
         },
@@ -1435,6 +1449,11 @@ export async function handleOfflineApi<T = any>(
       points_total: a.points_total,
       streak_best: a.streak_best,
       integrity_status: a.integrity_status,
+      violation_count: a.violation_count || 0,
+      integrity_events:
+        a.integrity_status === 'flagged' || (a.violation_count || 0) > 0
+          ? serializeOfflineIntegrityEvents(a.integrity_events)
+          : [],
       finished_at: a.finished_at,
     });
 

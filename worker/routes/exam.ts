@@ -227,6 +227,15 @@ function buildItemFeedback(q: QuestionRow, it: StoredAttemptItem, streakCurrent:
   };
 }
 
+function serializeIntegrityEvents(events: StoredAttempt['integrity_events'] | undefined) {
+  return (events || []).slice(-50).map((ev) => ({
+    id: ev.id,
+    eventType: ev.event_type,
+    detail: ev.detail ?? null,
+    createdAt: ev.created_at,
+  }));
+}
+
 async function resolveOwnerCondition(
   c: Context<{ Bindings: Env; Variables: AppVariables }>,
   createGuestIfMissing = false
@@ -931,6 +940,7 @@ examRoutes.get('/attempts/:id/state', async (c) => {
       currentItemIdx: attempt.current_item_idx,
       violationCount: attempt.violation_count,
       integrityStatus: attempt.integrity_status,
+      integrityEvents: serializeIntegrityEvents(attempt.integrity_events),
       activeSubtest: flashActiveSub,
       subtests: attempt.subtests,
       currentCard: {
@@ -999,6 +1009,7 @@ examRoutes.get('/attempts/:id/state', async (c) => {
     totalQuestions: attempt.total_questions,
     violationCount: attempt.violation_count,
     integrityStatus: attempt.integrity_status,
+    integrityEvents: serializeIntegrityEvents(attempt.integrity_events),
     activeSubtest: activeSub,
     subtests: attempt.subtests,
     questions,
@@ -1347,6 +1358,7 @@ examRoutes.post('/attempts/:id/integrity-event', async (c) => {
         ignored: true,
         violationCount: attempt.violation_count,
         integrityStatus: attempt.integrity_status,
+        integrityEvents: serializeIntegrityEvents(attempt.integrity_events),
       });
     }
   }
@@ -1371,6 +1383,7 @@ examRoutes.post('/attempts/:id/integrity-event', async (c) => {
     ok: true,
     violationCount: attempt.violation_count,
     integrityStatus: attempt.integrity_status,
+    integrityEvents: serializeIntegrityEvents(attempt.integrity_events),
   });
 });
 
@@ -1482,6 +1495,7 @@ examRoutes.get('/attempts/:id/result', async (c) => {
       detail: attempt.detail,
       violationCount: attempt.violation_count,
       integrityStatus: attempt.integrity_status,
+      integrityEvents: serializeIntegrityEvents(attempt.integrity_events),
       startedAt: attempt.started_at,
       finishedAt: attempt.finished_at,
     },
