@@ -101,6 +101,44 @@ const RIASEC_OFFICIAL_META: Record<string, { englishName: string; officialDesc: 
   },
 };
 
+const PERMENPANRB_38_LEVELS: Array<{
+  level: number;
+  title: string;
+  jenjang: string;
+  desc: string;
+}> = [
+  {
+    level: 1,
+    title: 'Paham / Dalam Pengembangan',
+    jenjang: 'Pelaksana, JF Pemula & Terampil',
+    desc: 'Memahami konsep dasar dan menerapkan nilai/aturan secara pribadi dengan bimbingan.',
+  },
+  {
+    level: 2,
+    title: 'Dasar',
+    jenjang: 'Pengawas (Eselon IV), JF Ahli Pertama, Mahir & Penyelia',
+    desc: 'Mampu menerapkan, membimbing, dan mengingatkan norma di lingkungan kerja/tim kecil.',
+  },
+  {
+    level: 3,
+    title: 'Menengah',
+    jenjang: 'Administrator (Eselon III), JF Ahli Muda',
+    desc: 'Mampu memimpin unit kerja, memastikan kepatuhan sistem, dan menyelesaikan masalah kompleks.',
+  },
+  {
+    level: 4,
+    title: 'Mumpuni',
+    jenjang: 'JPT Pratama (Eselon II), JF Ahli Madya',
+    desc: 'Mampu memimpin perubahan strategis lintas unit/instansi dan membangun jejaring luas.',
+  },
+  {
+    level: 5,
+    title: 'Ahli (Batas Maksimal)',
+    jenjang: 'JPT Madya & Utama (Eselon I), JF Ahli Utama',
+    desc: 'Batas level tertinggi nasional: perumus kebijakan strategis nasional dan role model transformasional.',
+  },
+];
+
 function formatDecimalShort(val: number | null): string {
   if (val === null) return '-';
   return Number(val.toFixed(2)).toString();
@@ -219,6 +257,10 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
       jpmCategory: mansoskulCat,
     };
   }, [detail.mansoskulSummary, normalizedMansoskul, targetLevel]);
+
+  const mansoskulAboveExample = formatDecimalShort(
+    Math.min(5, Math.round(mansoskulSummary.standarLevel * 1.05 * 20) / 20)
+  );
 
   const potensiData = useMemo(() => {
     if (detail.potensiAspects8 && detail.potensiAspects8.length === 8) {
@@ -521,12 +563,53 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                         <span className="text-lg sm:text-xl font-extrabold font-mono-num leading-none text-[var(--myasn-blue-text)]">
                           {formatDecimalShort(scaleTarget)}
                         </span>
-                        <span className="text-[11px] font-medium font-mono-num text-[var(--text-muted)]">
+                        <span
+                          className="text-[11px] font-medium font-mono-num text-[var(--text-muted)]"
+                          title={`Standar Level Jabatan: Level ${mansoskulSummary.standarLevel} (skala nasional 1-5)`}
+                        >
                           /{mansoskulSummary.standarLevel}
                         </span>
                       </div>
                     </div>
                   ))}
+                </div>
+
+                <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2 flex items-start gap-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="w-3.5 h-3.5 text-[var(--myasn-blue-text)] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 16v-4" />
+                    <path d="M12 8h.01" />
+                  </svg>
+                  <p className="min-w-0">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      Cara baca skor /{mansoskulSummary.standarLevel}:
+                    </span>{' '}
+                    Angka{' '}
+                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                      /{mansoskulSummary.standarLevel}
+                    </span>{' '}
+                    adalah <span className="font-semibold text-[var(--text-primary)]">Standar Level Jabatan</span>{' '}
+                    (skala nasional 1-5 sesuai MyASN BKN), bukan batas nilai maksimal.{' '}
+                    {mansoskulSummary.standarLevel < 5 && (
+                      <>
+                        Capaian yang melampaui standar jabatan dapat melebihi {mansoskulSummary.standarLevel} (mis.{' '}
+                        <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                          {mansoskulAboveExample}/{mansoskulSummary.standarLevel}
+                        </span>
+                        ) dan JPM bisa melebihi 100%.{' '}
+                      </>
+                    )}
+                    Tanda <span className="font-mono-num font-semibold text-[var(--text-primary)]">-</span> berarti belum ada soal kompetensi tersebut yang dijawab.
+                  </p>
                 </div>
 
                 {/* Official MyASN 4-Row Summary Box */}
@@ -564,6 +647,113 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="surface-panel p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="w-4 h-4 text-[var(--myasn-blue-text)] shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                  </svg>
+                  <h3 className="font-display text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                    Panduan Level Maksimal &amp; Dasar Hukum (UU, PermenPANRB, Peraturan BKN)
+                  </h3>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue-soft)] border border-[var(--border-subtle)] text-[11px] font-mono-num font-bold text-[var(--myasn-blue-text)] shrink-0">
+                  Skala Maksimal: Level 5
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3 space-y-1">
+                  <div className="text-[11px] font-bold text-[var(--myasn-blue-text)]">
+                    Manajerial &amp; Sosiokultural (Maks Level 5)
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    PermenPANRB No. 38 Tahun 2017 menetapkan 5 level (1-5). Penyebut{' '}
+                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                      /{mansoskulSummary.standarLevel}
+                    </span>{' '}
+                    adalah Standar Level Jabatan (bukan nilai maksimal), sehingga capaian di atas standar tampil mis.{' '}
+                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
+                      {mansoskulAboveExample}/{mansoskulSummary.standarLevel}
+                    </span>{' '}
+                    dan JPM dapat melebihi 100%.
+                  </p>
+                </div>
+
+                <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3 space-y-1">
+                  <div className="text-[11px] font-bold text-[var(--myasn-blue-text)]">
+                    Potensi ASN (Maks 5 / Aspek, Total 40)
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    Mengacu PermenPANRB No. 3 Tahun 2020 jo. PermenPANRB No. 20 Tahun 2025 serta Peraturan BKN No. 4 Tahun 2024 (CACT BKN) atas 8 aspek potensi (Tinggi &gt;= 32, Menengah 24-31, Rendah &lt; 24).
+                  </p>
+                </div>
+
+                <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3 space-y-1">
+                  <div className="text-[11px] font-bold text-[var(--myasn-pink)]">
+                    Literasi Digital (Maks 5 / Pilar, Total 20)
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    4 pilar Komdigi sesuai Peraturan BKN No. 4 Tahun 2024 dengan standar jabatan Level 3 per pilar (total standar 12), sehingga capaian 13-20 menghasilkan JPM &gt; 100% (hingga 167%).
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                {PERMENPANRB_38_LEVELS.map((lvl) => {
+                  const isCurrentTarget = lvl.level === mansoskulSummary.standarLevel;
+                  const isNationalMax = lvl.level === 5;
+                  return (
+                    <div
+                      key={lvl.level}
+                      className={`rounded-[var(--radius-sm)] border p-2.5 space-y-1.5 ${
+                        isCurrentTarget
+                          ? 'bg-[var(--myasn-blue-soft)] border-[var(--myasn-blue)]'
+                          : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-mono-num font-extrabold text-[var(--text-primary)]">
+                          Level {lvl.level}
+                        </span>
+                        {isCurrentTarget ? (
+                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-[10px] font-bold">
+                            Standar Anda
+                          </span>
+                        ) : isNationalMax ? (
+                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[10px] font-bold">
+                            Maks Nasional
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="text-[11px] font-bold text-[var(--myasn-blue-text)] leading-tight">
+                        {lvl.title}
+                      </div>
+                      <div className="text-[10.5px] font-semibold text-[var(--text-primary)] leading-snug">
+                        {lvl.jenjang}
+                      </div>
+                      <p className="text-[10.5px] text-[var(--text-secondary)] leading-relaxed">
+                        {lvl.desc}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                Dasar hukum: UU No. 20 Tahun 2023 tentang ASN, PermenPANRB No. 38 Tahun 2017, PermenPANRB No. 3 Tahun 2020 jo. No. 20 Tahun 2025, Peraturan BKN No. 26 Tahun 2019 jo. No. 4 Tahun 2024, dan SE Kepala BKN No. 6 Tahun 2026. Kategori JPM: Optimal &gt;= 90%, Cukup Optimal 70%-89%, Kurang Optimal &lt; 70%.
+              </p>
             </div>
 
             {detail.idpRecommendations.length > 0 && (
@@ -618,6 +808,10 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                   </div>
                 ))}
               </div>
+
+              <p className="text-center text-[11px] font-medium text-[var(--myasn-blue-text)] leading-relaxed">
+                *Skala maksimal per aspek adalah 5 (8 aspek x 5 = maks 40) mengacu PermenPANRB No. 3/2020 jo. No. 20/2025 dan Peraturan BKN No. 4/2024.
+              </p>
 
               <div className="rounded-[var(--radius-sm)] bg-[var(--myasn-blue-soft)] border border-[var(--border-subtle)] px-3.5 py-3 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
@@ -682,8 +876,8 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                     );
                   })}
                 </div>
-                <p className="text-center text-[11px] font-medium text-[var(--myasn-pink)] pt-0.5">
-                  *Nilai Capaian Maksimal per aspek adalah 5
+                <p className="text-center text-[11px] font-medium text-[var(--myasn-pink)] pt-0.5 leading-relaxed">
+                  *Nilai Capaian Maksimal per aspek adalah 5 (4 pilar Komdigi x 5 = maks 20; Peraturan BKN No. 4/2024). Standar jabatan level 3 per aspek (total standar 12), sehingga JPM dapat melebihi 100% (maks 167%).
                 </p>
               </div>
 

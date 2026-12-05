@@ -47,6 +47,85 @@ function shuffleArray<T>(arr: T[]): T[] {
   return copy;
 }
 
+function buildSequentialOfflineFlashcardSubtests(
+  bank: ReturnType<typeof indexBank>,
+  filter: string,
+  seenIds: Set<string>,
+  desiredCount: number
+): Array<{
+  subtestId: string;
+  sectionCode: string;
+  title: string;
+  isScorable: number;
+  durationSec: number;
+  questions: OfflineQuestion[];
+}> {
+  let targetSubtests = bank.subtests;
+  if (filter === 'scorable') {
+    targetSubtests = bank.subtests.filter((s) => s.is_scorable === 1);
+  } else if (['potensi', 'mansoskul', 'literasi_digital', 'tripatha', 'talent_dna'].includes(filter)) {
+    targetSubtests = bank.subtests.filter((s) => s.section_code === filter);
+  } else if (filter !== 'all') {
+    const single = bank.subtests.find((s) => s.id === filter);
+    targetSubtests = single ? [single] : [];
+  }
+
+  const usedInSession = new Set<string>();
+  let remaining = Math.max(0, desiredCount);
+  const result: Array<{
+    subtestId: string;
+    sectionCode: string;
+    title: string;
+    isScorable: number;
+    durationSec: number;
+    questions: OfflineQuestion[];
+  }> = [];
+
+  for (const st of targetSubtests) {
+    if (remaining <= 0) break;
+    const rawPool = (bank.bySubtest.get(st.id) || []).filter((q) => !usedInSession.has(q.id));
+    const shuffled = shuffleArray(rawPool);
+    const unseen = shuffled.filter((q) => !seenIds.has(q.id));
+    const seen = shuffled.filter((q) => seenIds.has(q.id));
+    const ordered = [...unseen, ...seen];
+    const takeLimit =
+      targetSubtests.length === 1
+        ? Math.min(remaining, ordered.length)
+        : Math.min(st.question_count, remaining, ordered.length);
+    const picked = ordered.slice(0, takeLimit);
+    if (picked.length === 0) continue;
+    for (const q of picked) usedInSession.add(q.id);
+    remaining -= picked.length;
+    result.push({
+      subtestId: st.id,
+      sectionCode: st.section_code,
+      title: st.title,
+      isScorable: st.is_scorable,
+      durationSec: picked.length * FLASHCARD_PER_Q_SEC,
+      questions: picked,
+    });
+  }
+
+  return result;
+}
+
+function syncOfflineFlashcardSubtestState(attempt: OfflineAttempt, now: number): boolean {
+  const curItem = attempt.items[attempt.current_item_idx];
+  if (!curItem) return false;
+  if (attempt.current_subtest_idx === curItem.subtest_idx) return false;
+  for (const s of attempt.subtests) {
+    if (s.subtest_idx < curItem.subtest_idx && s.status !== 'completed') {
+      s.status = 'completed';
+      s.completed_at = s.completed_at ?? now;
+    } else if (s.subtest_idx === curItem.subtest_idx) {
+      s.status = 'active';
+      s.started_at = s.started_at ?? now;
+    }
+  }
+  attempt.current_subtest_idx = curItem.subtest_idx;
+  return true;
+}
+
 function buildOptionShuffle(q: OfflineQuestion): { optionMap: Record<string, string> } {
   const rawOpts = JSON.parse(q.options_json) as Array<{ key: string; text: string; svgSpec?: unknown }>;
   if (q.question_type === 'riasec_pair' || q.question_type === 'likert_dna') {
@@ -487,7 +566,8 @@ export async function handleOfflineApi<T = any>(
       }
     } else if (mode === 'flashcard') {
       const filter = body.sectionOrSubtest || 'all';
-      const desiredCount = Math.min(621, Math.max(5, body.questionCount ?? 363));
+      const defaultCount = filter === 'all' ? 621 : filter === 'scorable' ? 363 : 621;
+      const desiredCount = Math.min(621, Math.max(5, body.questionCount ?? defaultCount));
       const allAttempts = await listOfflineAttempts();
       const seenIds = new Set<string>();
       for (const att of allAttempts) {
@@ -496,27 +576,7 @@ export async function handleOfflineApi<T = any>(
           if (it.served_at !== null) seenIds.add(it.question_id);
         }
       }
-      let qPool: OfflineQuestion[];
-      if (filter === 'all' || filter === 'scorable') {
-        qPool = bank.scorablePool;
-      } else if (['potensi', 'mansoskul', 'literasi_digital', 'tripatha', 'talent_dna'].includes(filter)) {
-        qPool = bank.bySection.get(filter) || [];
-      } else {
-        qPool = bank.bySubtest.get(filter) || [];
-      }
-      const shuffled = shuffleArray(qPool);
-      const unseen = shuffled.filter((q) => !seenIds.has(q.id));
-      const seen = shuffled.filter((q) => seenIds.has(q.id));
-      const ordered = unseen.length >= desiredCount ? unseen : [...unseen, ...seen];
-      const qSlice = ordered.slice(0, Math.min(desiredCount, ordered.length));
-      selectedSubtests.push({
-        subtestId: 'flashcard_deck',
-        sectionCode: filter,
-        title: 'Flash Card Kilat ProASN (20 dtk / Soal)',
-        isScorable: filter === 'tripatha' || filter === 'talent_dna' ? 0 : 1,
-        durationSec: qSlice.length * FLASHCARD_PER_Q_SEC,
-        questions: qSlice,
-      });
+      selectedSubtests.push(...buildSequentialOfflineFlashcardSubtests(bank, filter, seenIds, desiredCount));
     } else if (mode === 'subtes_drill') {
       const target = body.sectionOrSubtest || 'pot_tes1_matriks';
       const stMeta = bank.subtests.find((s) => s.id === target);
@@ -741,6 +801,9 @@ export async function handleOfflineApi<T = any>(
           item.expires_at = now + FLASHCARD_PER_Q_SEC * 1000;
           changed = true;
         }
+        if (syncOfflineFlashcardSubtestState(attempt, now)) {
+          changed = true;
+        }
         if (changed) await saveOfflineAttempt(attempt);
 
         const q = bank.byId.get(item.question_id);
@@ -748,6 +811,7 @@ export async function handleOfflineApi<T = any>(
           const done = await finalizeOfflineAttempt(bank, attempt);
           return { ok: true, status: 'completed', attemptId: done.id } as T;
         }
+        const flashActiveSub = attempt.subtests[attempt.current_subtest_idx] ?? activeSub;
         return {
           ok: true,
           status: 'active',
@@ -760,9 +824,10 @@ export async function handleOfflineApi<T = any>(
           streakBest: attempt.streak_best,
           pointsTotal: attempt.points_total,
           totalQuestions: attempt.total_questions,
+          currentItemIdx: attempt.current_item_idx,
           violationCount: attempt.violation_count,
           integrityStatus: attempt.integrity_status,
-          activeSubtest: activeSub,
+          activeSubtest: flashActiveSub,
           subtests: attempt.subtests,
           currentCard: {
             itemId: item.id,
@@ -1027,6 +1092,7 @@ export async function handleOfflineApi<T = any>(
         return { ok: true, completed: true } as T;
       }
       attempt.current_item_idx = nextIdx;
+      syncOfflineFlashcardSubtestState(attempt, Date.now());
       await saveOfflineAttempt(attempt);
       return { ok: true, completed: false, currentItemIdx: nextIdx } as T;
     }
@@ -1095,6 +1161,18 @@ export async function handleOfflineApi<T = any>(
       const attempt = await loadOfflineAttempt(attemptId, options, true);
       if (attempt.status !== 'active') return { ok: true, integrityStatus: attempt.integrity_status } as T;
       const body = parseJsonBody<{ eventType?: string; detail?: string }>(options);
+      const eventType = body.eventType || 'tab_switch';
+      if (attempt.mode === 'flashcard' && (eventType === 'tab_switch' || eventType === 'window_blur')) {
+        const curItem = attempt.items[attempt.current_item_idx];
+        if (curItem && curItem.answered_at !== null) {
+          return {
+            ok: true,
+            ignored: true,
+            violationCount: attempt.violation_count,
+            integrityStatus: attempt.integrity_status,
+          } as T;
+        }
+      }
       const now = Date.now();
       attempt.integrity_events.push({
         id: randomHex(4),

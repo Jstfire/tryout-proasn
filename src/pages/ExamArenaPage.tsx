@@ -52,6 +52,14 @@ const SECTION_GROUP_TITLES: Record<string, string> = {
   talent_dna: '05. Talent DNA ESQ Handoff (90 Pernyataan)',
 };
 
+const SECTION_SHORT_LABELS: Record<string, string> = {
+  potensi: 'Potensi',
+  mansoskul: 'Mansoskul',
+  literasi_digital: 'Literasi Digital',
+  tripatha: 'Tripatha RIASEC',
+  talent_dna: 'Talent DNA',
+};
+
 export const ExamArenaPage: React.FC = () => {
   const { attemptId = '' } = useParams();
   const nav = useNavigate();
@@ -65,6 +73,7 @@ export const ExamArenaPage: React.FC = () => {
   const [activeSubtest, setActiveSubtest] = useState<SubtestState | null>(null);
   const [questions, setQuestions] = useState<ActiveQuestion[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
+  const [currentItemIdx, setCurrentItemIdx] = useState(0);
   const [currentCard, setCurrentCard] = useState<ActiveQuestion | null>(null);
   const [flashFeedback, setFlashFeedback] = useState<QuestionFeedback | null>(null);
 
@@ -171,6 +180,9 @@ export const ExamArenaPage: React.FC = () => {
 
       if (res.mode === 'flashcard') {
         setNavDirection('deal');
+        setCurrentItemIdx(
+          typeof res.currentItemIdx === 'number' ? res.currentItemIdx : res.currentCard?.itemOrder ?? 0
+        );
         setCurrentCard(res.currentCard || null);
         setFlashFeedback(res.currentCard?.feedback || null);
         cardStartMsRef.current = Date.now();
@@ -205,10 +217,13 @@ export const ExamArenaPage: React.FC = () => {
     setTimeout(() => setIntegrityBanner(''), 5000);
   }, []);
 
+  const isFlashPaused = mode === 'flashcard' && Boolean(flashFeedback || currentCard?.answered);
+
   useExamIntegrity({
     attemptId,
     attemptNonce,
     enabled: !loading && !finishing,
+    allowAppSwitch: isFlashPaused,
     onViolation: handleViolation,
   });
 
@@ -389,6 +404,12 @@ export const ExamArenaPage: React.FC = () => {
       return [
         'Subtes ini memadukan deret pola gambar, klasifikasi bentuk, sinonim/antonim, analogi kata, dan silogisme logis.',
         'Kerjakan dengan cermat namun tetap menjaga kecepatan rata-rata subtes.',
+      ];
+    }
+    if (sectionCode === 'potensi') {
+      return [
+        'Soal Potensi menguji penalaran figural matriks/rotasi, pola bilangan, komparasi cepat A vs B, dan logika verbal.',
+        'Jawab dengan cepat dan cermat sesuai batas waktu aktif.',
       ];
     }
     if (sectionCode === 'mansoskul') {
@@ -815,17 +836,23 @@ export const ExamArenaPage: React.FC = () => {
   }
 
   const isTimedUjian = mode === 'flashcard' || mode !== 'simulasi_penuh' || viewPhase === 'ujian';
-  const isUrgent = isTimedUjian && remainingSec <= (mode === 'flashcard' ? 5 : activeSubtest?.duration_sec && activeSubtest.duration_sec <= 90 ? 15 : 45);
+  const isUrgent =
+    isTimedUjian &&
+    !isFlashPaused &&
+    remainingSec <= (mode === 'flashcard' ? 5 : activeSubtest?.duration_sec && activeSubtest.duration_sec <= 90 ? 15 : 45);
   const isFinalCountdown =
     isTimedUjian &&
-    ((mode === 'flashcard' && !flashFeedback && remainingSec <= 5) ||
+    !isFlashPaused &&
+    ((mode === 'flashcard' && remainingSec <= 5) ||
       (mode !== 'flashcard' && activeSubtest?.status === 'active' && remainingSec <= 10));
 
+  const flashGlobalNum = currentItemIdx + 1;
+  const flashSubNum = (currentCard?.itemOrder ?? 0) + 1;
   const answeredInSub = questions.filter((q) => q.answered).length;
   const allInSubAnswered = questions.length > 0 && answeredInSub === questions.length;
   const subtestProgressPct =
     mode === 'flashcard'
-      ? Math.min(100, Math.round(((currentCard?.itemOrder ?? 0) + 1) / Math.max(1, totalQuestions) * 100))
+      ? Math.min(100, Math.round((flashGlobalNum / Math.max(1, totalQuestions)) * 100))
       : questions.length > 0
       ? Math.round((answeredInSub / questions.length) * 100)
       : 0;
@@ -861,7 +888,9 @@ export const ExamArenaPage: React.FC = () => {
             <BrandMark className="w-6 h-6" variant="color" />
             <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-ink)] text-[var(--text-on-ink)] text-xs font-mono-num font-bold shrink-0">
               {mode === 'flashcard'
-                ? `#${(currentCard?.itemOrder ?? 0) + 1}`
+                ? subtests.length > 1
+                  ? `S${(activeSubtest?.subtest_idx ?? 0) + 1}/${subtests.length}`
+                  : `#${flashGlobalNum}`
                 : `S${(activeSubtest?.subtest_idx ?? 0) + 1}/${subtests.length}`}
             </span>
             <span className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate">
@@ -881,17 +910,28 @@ export const ExamArenaPage: React.FC = () => {
             {isTimedUjian ? (
               <div
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] font-mono-num font-bold text-sm border ${
-                  isUrgent
+                  isFlashPaused
+                    ? 'bg-[var(--status-success-soft)] border-[var(--status-success-border)] text-[var(--status-success-text)]'
+                    : isUrgent
                     ? 'bg-[var(--status-danger-soft)] border-[var(--status-danger-border)] text-[var(--status-danger-text)] timer-urgent-pulse'
                     : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-primary)]'
                 }`}
               >
-                <TimerRing
-                  seconds={remainingSec}
-                  maxSeconds={mode === 'flashcard' ? 20 : activeSubtest?.duration_sec || 600}
-                  urgent={isUrgent}
-                />
-                <span>{mode === 'flashcard' ? `${remainingSec}s` : formatDurationClock(remainingSec)}</span>
+                {isFlashPaused ? (
+                  <>
+                    <ClockIcon className="w-3.5 h-3.5" />
+                    <span>Jeda</span>
+                  </>
+                ) : (
+                  <>
+                    <TimerRing
+                      seconds={remainingSec}
+                      maxSeconds={mode === 'flashcard' ? 20 : activeSubtest?.duration_sec || 600}
+                      urgent={isUrgent}
+                    />
+                    <span>{mode === 'flashcard' ? `${remainingSec}s` : formatDurationClock(remainingSec)}</span>
+                  </>
+                )}
               </div>
             ) : (
               <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-xs font-mono-num font-semibold text-[var(--text-secondary)]">
@@ -924,7 +964,9 @@ export const ExamArenaPage: React.FC = () => {
               />
               <span className="relative z-10 text-[11px] font-mono-num font-extrabold text-white drop-shadow-xs">
                 {mode === 'flashcard'
-                  ? `Kartu ${(currentCard?.itemOrder ?? 0) + 1} (Terjawab ${answeredCount})`
+                  ? subtests.length > 1
+                    ? `S${(activeSubtest?.subtest_idx ?? 0) + 1}/${subtests.length} - Kartu ${flashGlobalNum}/${totalQuestions} (Terjawab ${answeredCount})`
+                    : `Kartu ${flashGlobalNum}/${totalQuestions} (Terjawab ${answeredCount})`
                   : `${answeredInSub} dari ${questions.length} terjawab`}
               </span>
             </div>
@@ -1177,28 +1219,44 @@ export const ExamArenaPage: React.FC = () => {
                 }
               >
                 {mode === 'flashcard'
-                  ? `Kartu ${(currentCard?.itemOrder ?? 0) + 1} (Terjawab ${answeredCount})`
+                  ? subtests.length > 1
+                    ? `Subtes ${flashSubNum}/${activeSubtest?.question_count ?? totalQuestions} (Kartu #${flashGlobalNum}/${totalQuestions})`
+                    : `Kartu ${flashGlobalNum}/${totalQuestions} (Terjawab ${answeredCount})`
                   : `Soal ${currentIdx + 1} dari ${questions.length}`}
               </span>
               {mode !== 'flashcard' && <span className="text-[var(--text-muted)]">|</span>}
               <span className="font-medium text-[var(--text-secondary)] uppercase tracking-wide text-[11px]">
-                {activeQuestion.subCategory.replace('_', ' ')}
+                {mode === 'flashcard'
+                  ? `${SECTION_SHORT_LABELS[activeQuestion.sectionCode] || activeQuestion.sectionCode} - ${activeQuestion.subCategory.replace(/_/g, ' ')}`
+                  : activeQuestion.subCategory.replace(/_/g, ' ')}
               </span>
               <span
-                title="Status pengawasan integritas server"
+                title={
+                  isFlashPaused
+                    ? 'Soal ini sudah terjawab. Timer jeda dan Anda bebas berpindah aplikasi sebelum menekan Kartu Berikutnya.'
+                    : mode === 'flashcard'
+                    ? 'Jangan berpindah tab atau aplikasi saat sedang menjawab soal. Setelah terjawab, Anda bebas berpindah aplikasi.'
+                    : 'Status pengawasan integritas server'
+                }
                 className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]"
               >
                 <span
                   aria-hidden="true"
                   className={`w-2 h-2 rounded-full ${
-                    integrityStatus === 'flagged'
+                    isFlashPaused
+                      ? 'bg-[var(--status-success)]'
+                      : integrityStatus === 'flagged'
                       ? 'bg-[var(--status-danger)]'
                       : integrityStatus === 'warning'
                       ? 'bg-[var(--status-warning)]'
                       : 'bg-[var(--status-success)]'
                   }`}
                 />
-                {integrityStatus === 'clean' ? 'Integritas bersih' : `Peringatan ${violationCount}`}
+                {isFlashPaused
+                  ? 'Jeda aman (boleh pindah app)'
+                  : integrityStatus === 'clean'
+                  ? 'Integritas bersih'
+                  : `Peringatan ${violationCount}`}
               </span>
             </div>
 
@@ -1615,6 +1673,12 @@ export const ExamArenaPage: React.FC = () => {
                     <span className="font-bold text-[var(--text-primary)]">Pembahasan: </span>
                     {flashFeedback.explanation}
                   </div>
+
+                  {mode === 'flashcard' && (
+                    <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                      Timer jeda: soal ini sudah terkunci, Anda boleh berpindah ke aplikasi lain atau menekan Akhiri kapan saja sebelum lanjut ke Kartu Berikutnya.
+                    </p>
+                  )}
 
                   {/* Inline Quick Advance inside Feedback Card (desktop/tablet; mobile uses sticky bottom bar) */}
                   <div className="hidden sm:flex flex-wrap items-center justify-end gap-2 pt-1">

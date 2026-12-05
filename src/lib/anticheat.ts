@@ -5,10 +5,17 @@ export interface IntegrityHookOptions {
   attemptId: string;
   attemptNonce: string;
   enabled: boolean;
+  allowAppSwitch?: boolean;
   onViolation: (count: number, status: string, message: string) => void;
 }
 
-export function useExamIntegrity({ attemptId, attemptNonce, enabled, onViolation }: IntegrityHookOptions) {
+export function useExamIntegrity({
+  attemptId,
+  attemptNonce,
+  enabled,
+  allowAppSwitch = false,
+  onViolation,
+}: IntegrityHookOptions) {
   const lastReportRef = useRef<number>(0);
 
   useEffect(() => {
@@ -22,7 +29,7 @@ export function useExamIntegrity({ attemptId, attemptNonce, enabled, onViolation
       if (now - lastReportRef.current < 1500) return;
       lastReportRef.current = now;
       try {
-        const res = await apiFetch<{ violationCount: number; integrityStatus: string }>(
+        const res = await apiFetch<{ violationCount: number; integrityStatus: string; ignored?: boolean }>(
           `/api/attempts/${attemptId}/integrity-event`,
           {
             method: 'POST',
@@ -30,7 +37,9 @@ export function useExamIntegrity({ attemptId, attemptNonce, enabled, onViolation
             body: JSON.stringify({ eventType }),
           }
         );
-        onViolation(res.violationCount, res.integrityStatus, msg);
+        if (!res.ignored) {
+          onViolation(res.violationCount, res.integrityStatus, msg);
+        }
       } catch {
         // ignore network hiccup on telemetry
       }
@@ -69,8 +78,10 @@ export function useExamIntegrity({ attemptId, attemptNonce, enabled, onViolation
       }
     };
 
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('blur', onBlur);
+    if (!allowAppSwitch) {
+      document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('blur', onBlur);
+    }
     document.addEventListener('copy', onCopyOrCut);
     document.addEventListener('cut', onCopyOrCut);
     document.addEventListener('contextmenu', onContext);
@@ -84,5 +95,5 @@ export function useExamIntegrity({ attemptId, attemptNonce, enabled, onViolation
       document.removeEventListener('contextmenu', onContext);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [attemptId, attemptNonce, enabled, onViolation]);
+  }, [attemptId, attemptNonce, enabled, allowAppSwitch, onViolation]);
 }

@@ -59,6 +59,85 @@ function shuffleArray<T>(arr: T[]): T[] {
   return copy;
 }
 
+function buildSequentialFlashcardSubtests(
+  bank: QuestionBankCache,
+  filter: string,
+  seenIds: Set<string>,
+  desiredCount: number
+): Array<{
+  subtestId: string;
+  sectionCode: string;
+  title: string;
+  isScorable: number;
+  durationSec: number;
+  questions: QuestionRow[];
+}> {
+  let targetSubtests = bank.subtests;
+  if (filter === 'scorable') {
+    targetSubtests = bank.subtests.filter((s) => s.is_scorable === 1);
+  } else if (['potensi', 'mansoskul', 'literasi_digital', 'tripatha', 'talent_dna'].includes(filter)) {
+    targetSubtests = bank.subtests.filter((s) => s.section_code === filter);
+  } else if (filter !== 'all') {
+    const single = bank.subtests.find((s) => s.id === filter);
+    targetSubtests = single ? [single] : [];
+  }
+
+  const usedInSession = new Set<string>();
+  let remaining = Math.max(0, desiredCount);
+  const result: Array<{
+    subtestId: string;
+    sectionCode: string;
+    title: string;
+    isScorable: number;
+    durationSec: number;
+    questions: QuestionRow[];
+  }> = [];
+
+  for (const st of targetSubtests) {
+    if (remaining <= 0) break;
+    const rawPool = (bank.bySubtest.get(st.id) || []).filter((q) => !usedInSession.has(q.id));
+    const shuffled = shuffleArray(rawPool);
+    const unseen = shuffled.filter((q) => !seenIds.has(q.id));
+    const seen = shuffled.filter((q) => seenIds.has(q.id));
+    const ordered = [...unseen, ...seen];
+    const takeLimit =
+      targetSubtests.length === 1
+        ? Math.min(remaining, ordered.length)
+        : Math.min(st.question_count, remaining, ordered.length);
+    const picked = ordered.slice(0, takeLimit);
+    if (picked.length === 0) continue;
+    for (const q of picked) usedInSession.add(q.id);
+    remaining -= picked.length;
+    result.push({
+      subtestId: st.id,
+      sectionCode: st.section_code,
+      title: st.title,
+      isScorable: st.is_scorable,
+      durationSec: picked.length * FLASHCARD_PER_Q_SEC,
+      questions: picked,
+    });
+  }
+
+  return result;
+}
+
+function syncFlashcardSubtestState(attempt: StoredAttempt, now: number): boolean {
+  const curItem = attempt.items[attempt.current_item_idx];
+  if (!curItem) return false;
+  if (attempt.current_subtest_idx === curItem.subtest_idx) return false;
+  for (const s of attempt.subtests) {
+    if (s.subtest_idx < curItem.subtest_idx && s.status !== 'completed') {
+      s.status = 'completed';
+      s.completed_at = s.completed_at ?? now;
+    } else if (s.subtest_idx === curItem.subtest_idx) {
+      s.status = 'active';
+      s.started_at = s.started_at ?? now;
+    }
+  }
+  attempt.current_subtest_idx = curItem.subtest_idx;
+  return true;
+}
+
 function buildOptionShuffle(q: QuestionRow): { optionMap: Record<string, string> } {
   const rawOpts = JSON.parse(q.options_json) as Array<{ key: string; text: string; svgSpec?: unknown }>;
   if (q.question_type === 'riasec_pair' || q.question_type === 'likert_dna') {
@@ -519,7 +598,8 @@ examRoutes.post('/attempts/start', async (c) => {
     }
   } else if (mode === 'flashcard') {
     const filter = sectionOrSubtest || 'all';
-    const desiredCount = questionCount ?? 363;
+    const defaultCount = filter === 'all' ? 621 : filter === 'scorable' ? 363 : 621;
+    const desiredCount = questionCount ?? defaultCount;
 
     const seenRes = await storeRpc<{ seenIds: string[] }>(c.env, 'listUserFlashSeen', {
       userId: owner.userId,
@@ -527,29 +607,7 @@ examRoutes.post('/attempts/start', async (c) => {
     });
     const seenIds = new Set<string>(seenRes.seenIds);
 
-    let qPool: QuestionRow[];
-    if (filter === 'all' || filter === 'scorable') {
-      qPool = bank.scorablePool;
-    } else if (['potensi', 'mansoskul', 'literasi_digital', 'tripatha', 'talent_dna'].includes(filter)) {
-      qPool = bank.bySection.get(filter) || [];
-    } else {
-      qPool = bank.bySubtest.get(filter) || [];
-    }
-
-    const shuffled = shuffleArray(qPool);
-    const unseen = shuffled.filter((q) => !seenIds.has(q.id));
-    const seen = shuffled.filter((q) => seenIds.has(q.id));
-    const orderedPool = unseen.length >= desiredCount ? unseen : [...unseen, ...seen];
-    const qSlice = orderedPool.slice(0, Math.min(desiredCount, orderedPool.length));
-
-    selectedSubtests.push({
-      subtestId: 'flashcard_deck',
-      sectionCode: filter,
-      title: 'Flash Card Kilat ProASN (20 dtk / Soal)',
-      isScorable: filter === 'tripatha' || filter === 'talent_dna' ? 0 : 1,
-      durationSec: qSlice.length * FLASHCARD_PER_Q_SEC,
-      questions: qSlice,
-    });
+    selectedSubtests.push(...buildSequentialFlashcardSubtests(bank, filter, seenIds, desiredCount));
   } else if (mode === 'subtes_drill') {
     const target = sectionOrSubtest || 'pot_tes1_matriks';
     const stMeta = bank.subtests.find((s) => s.id === target);
@@ -795,6 +853,9 @@ examRoutes.get('/attempts/:id/state', async (c) => {
       item.expires_at = now + FLASHCARD_PER_Q_SEC * 1000;
       advancedExpired = true;
     }
+    if (syncFlashcardSubtestState(attempt, now)) {
+      advancedExpired = true;
+    }
     if (advancedExpired) {
       await storeRpc(c.env, 'saveAttempt', { attempt });
     }
@@ -807,6 +868,7 @@ examRoutes.get('/attempts/:id/state', async (c) => {
 
     const displayOptions = reconstructDisplayOptions(q, item.option_map_json);
     const isBookmarked = progressMap[item.question_id]?.bm === 1;
+    const flashActiveSub = attempt.subtests[attempt.current_subtest_idx] ?? activeSub;
 
     return c.json({
       ok: true,
@@ -820,9 +882,10 @@ examRoutes.get('/attempts/:id/state', async (c) => {
       streakBest: attempt.streak_best,
       pointsTotal: attempt.points_total,
       totalQuestions: attempt.total_questions,
+      currentItemIdx: attempt.current_item_idx,
       violationCount: attempt.violation_count,
       integrityStatus: attempt.integrity_status,
-      activeSubtest: activeSub,
+      activeSubtest: flashActiveSub,
       subtests: attempt.subtests,
       currentCard: {
         itemId: item.id,
@@ -1130,6 +1193,7 @@ examRoutes.post('/attempts/:id/next-card', async (c) => {
   }
 
   attempt.current_item_idx = nextIdx;
+  syncFlashcardSubtestState(attempt, Date.now());
   await storeRpc(c.env, 'saveAttempt', { attempt });
   return c.json({ ok: true, completed: false, currentItemIdx: nextIdx });
 });
@@ -1222,6 +1286,17 @@ examRoutes.post('/attempts/:id/integrity-event', async (c) => {
   if (!parsed.success) return c.json({ ok: false, error: 'Event integritas tidak valid' }, 400);
 
   const { eventType, detail } = parsed.data;
+  if (attempt.mode === 'flashcard' && (eventType === 'tab_switch' || eventType === 'window_blur')) {
+    const curItem = attempt.items[attempt.current_item_idx];
+    if (curItem && curItem.answered_at !== null) {
+      return c.json({
+        ok: true,
+        ignored: true,
+        violationCount: attempt.violation_count,
+        integrityStatus: attempt.integrity_status,
+      });
+    }
+  }
   const now = Date.now();
   attempt.integrity_events.push({
     id: randomId(8),

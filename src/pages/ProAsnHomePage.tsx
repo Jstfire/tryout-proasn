@@ -87,7 +87,7 @@ export const ProAsnHomePage: React.FC = () => {
               <button
                 type="button"
                 disabled={launching === 'flashcard'}
-                onClick={() => quickStart('flashcard', 'scorable', 363)}
+                onClick={() => quickStart('flashcard', 'all', 621)}
                 className="btn btn-secondary"
               >
                 {launching === 'flashcard' ? 'Menyiapkan Deck...' : 'Latihan Flash Card (20 dtk/soal)'}
@@ -247,20 +247,20 @@ export const ProAsnHomePage: React.FC = () => {
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs font-semibold text-[var(--status-warning-text)]">Tempo 20 Detik</span>
-                <span className="text-xs font-mono-num text-[var(--text-muted)]">363 soal bernilai / paket</span>
+                <span className="text-xs font-mono-num text-[var(--text-muted)]">621 butir / 16 subtes berurutan</span>
               </div>
               <h3 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
                 Flash Card Kilat
               </h3>
               <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                Satu soal per satu dengan kunci jawaban dan pembahasan instan, tanpa mengulang soal sebelumnya, dan dapat diakhiri kapan saja.
+                Sama seperti Simulasi Penuh (16 subtes berurutan termasuk Tripatha &amp; Talent DNA) dengan soal acak unik dari seluruh 5 paket (3.105 soal) tanpa pengulangan dalam satu sesi, jeda aman untuk pindah aplikasi setelah menjawab, dan bisa diakhiri kapan saja.
               </p>
             </div>
             <div className="pt-3 border-t border-[var(--border-subtle)]">
               <button
                 type="button"
                 disabled={launching === 'flashcard'}
-                onClick={() => quickStart('flashcard', 'scorable', 363)}
+                onClick={() => quickStart('flashcard', 'all', 621)}
                 className="btn btn-ink btn-sm w-full"
               >
                 {launching === 'flashcard' ? 'Menyiapkan Deck...' : 'Mulai Flash Card Sekarang'}
@@ -437,7 +437,7 @@ export const ProAsnHomePage: React.FC = () => {
             },
             {
               q: 'Apa keunggulan mode Flash Card Kilat 20 detik per soal?',
-              a: 'Peserta tidak harus meluangkan waktu 152 menit penuh; soal tampil satu per satu dengan batas waktu server 20 detik per soal, langsung menampilkan jawaban Anda, kunci terbaik, bobot SJT, serta pembahasan, dan tidak mengulang soal yang sudah pernah tampil.',
+              a: 'Peserta tidak harus meluangkan waktu 152 menit penuh; seluruh 16 subtes (621 butir mencakup Potensi, Mansoskul, Literasi Digital, Tripatha RIASEC, dan Talent DNA) tampil berurutan satu soal per satu dengan soal diacak unik dari seluruh 5 paket (3.105 soal) tanpa pengulangan dalam satu sesi, batas 20 detik per soal, pembahasan instan, boleh berpindah aplikasi setelah soal terjawab, serta dapat diakhiri kapan saja.',
             },
             {
               q: 'Bagaimana format rapor profil ala MyASN yang ditampilkan setelah selesai?',

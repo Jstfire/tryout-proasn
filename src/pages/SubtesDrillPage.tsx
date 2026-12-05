@@ -83,14 +83,24 @@ export const SubtesDrillPage: React.FC = () => {
               Menghasilkan grafik heksagon RIASEC, kode 3 huruf (mis. SIE), dan preferensi 3 jalur karier ASN sesuai format 48-48-60-12 BKN.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={launching === 'tripatha'}
-            onClick={() => startMode('subtes_drill', 'tripatha', 168, 'tripatha')}
-            className="btn btn-primary btn-sm w-full"
-          >
-            {launching === 'tripatha' ? 'Memuat...' : 'Mulai Tes Tripatha'}
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={launching === 'tripatha'}
+              onClick={() => startMode('subtes_drill', 'tripatha', 168, 'tripatha')}
+              className="btn btn-primary btn-sm w-full"
+            >
+              {launching === 'tripatha' ? 'Memuat...' : 'Mulai Tes (168)'}
+            </button>
+            <button
+              type="button"
+              disabled={launching === 'fc_tripatha'}
+              onClick={() => startMode('flashcard', 'tripatha', 168, 'fc_tripatha')}
+              className="btn btn-secondary btn-sm w-full"
+            >
+              {launching === 'fc_tripatha' ? 'Menyiapkan...' : 'Flash Card'}
+            </button>
+          </div>
         </div>
 
         <div style={{ '--stagger-i': 1 } as React.CSSProperties} className="surface-panel border-t-2 border-t-[var(--myasn-blue)] p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
@@ -105,14 +115,24 @@ export const SubtesDrillPage: React.FC = () => {
               Memetakan klaster Drive, Network, Action serta Top 10 Bakat Dominan dan Bottom 5 Area Rentan.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={launching === 'talent_dna'}
-            onClick={() => startMode('subtes_drill', 'talent_dna', 90, 'talent_dna')}
-            className="btn btn-ink btn-sm w-full"
-          >
-            {launching === 'talent_dna' ? 'Memuat...' : 'Mulai Talent DNA'}
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={launching === 'talent_dna'}
+              onClick={() => startMode('subtes_drill', 'talent_dna', 90, 'talent_dna')}
+              className="btn btn-ink btn-sm w-full"
+            >
+              {launching === 'talent_dna' ? 'Memuat...' : 'Mulai Tes (90)'}
+            </button>
+            <button
+              type="button"
+              disabled={launching === 'fc_talent_dna'}
+              onClick={() => startMode('flashcard', 'talent_dna', 90, 'fc_talent_dna')}
+              className="btn btn-secondary btn-sm w-full"
+            >
+              {launching === 'fc_talent_dna' ? 'Menyiapkan...' : 'Flash Card'}
+            </button>
+          </div>
         </div>
 
         <div style={{ '--stagger-i': 2 } as React.CSSProperties} className="surface-panel border-t-2 border-t-[var(--game-gold)] p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
@@ -167,31 +187,23 @@ export const SubtesDrillPage: React.FC = () => {
                       </p>
                     </div>
 
-                    <div
-                      className={
-                        st.is_scorable === 1
-                          ? 'grid grid-cols-2 sm:flex items-center gap-2 shrink-0'
-                          : 'flex items-center gap-2 shrink-0'
-                      }
-                    >
+                    <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         disabled={launching === `drill_${st.id}`}
                         onClick={() => startMode('subtes_drill', st.id, Math.min(20, st.question_count), `drill_${st.id}`)}
-                        className={`btn btn-ink btn-sm ${st.is_scorable === 1 ? '' : 'w-full sm:w-auto'}`}
+                        className="btn btn-ink btn-sm"
                       >
                         Drill {Math.min(20, st.question_count)} Soal
                       </button>
-                      {st.is_scorable === 1 && (
-                        <button
-                          type="button"
-                          disabled={launching === `fc_${st.id}`}
-                          onClick={() => startMode('flashcard', st.id, 30, `fc_${st.id}`)}
-                          className="btn btn-secondary btn-sm"
-                        >
-                          Flash Card
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={launching === `fc_${st.id}`}
+                        onClick={() => startMode('flashcard', st.id, Math.min(30, st.question_count), `fc_${st.id}`)}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        {launching === `fc_${st.id}` ? 'Menyiapkan...' : 'Flash Card'}
+                      </button>
                     </div>
                   </div>
                 ))}

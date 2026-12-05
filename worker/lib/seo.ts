@@ -33,7 +33,7 @@ export const PROASN_FAQ_ITEMS: Array<{ q: string; a: string }> = [
   },
   {
     q: 'Apa keunggulan mode Flash Card Kilat 20 detik per soal?',
-    a: 'Peserta tidak harus meluangkan waktu 152 menit penuh; soal tampil satu per satu dengan batas waktu server 20 detik per soal, langsung menampilkan jawaban Anda, kunci terbaik, bobot SJT, serta pembahasan, dan tidak mengulang soal yang sudah pernah tampil.',
+    a: 'Peserta tidak harus meluangkan waktu 152 menit penuh; seluruh 16 subtes (621 butir mencakup Potensi, Mansoskul, Literasi Digital, Tripatha RIASEC, dan Talent DNA) tampil berurutan satu soal per satu dengan soal diacak unik dari seluruh 5 paket (3.105 soal) tanpa pengulangan dalam satu sesi, batas 20 detik per soal, pembahasan instan, boleh berpindah aplikasi setelah soal terjawab, serta dapat diakhiri kapan saja.',
   },
   {
     q: 'Bagaimana format rapor profil ala MyASN yang ditampilkan setelah selesai?',

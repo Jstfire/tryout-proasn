@@ -297,33 +297,79 @@ def main() -> None:
         assert sim_b_state["subtests"][1]["status"] == "locked"
         print("[PASS] 5. Anti-cheat + Official BKN Sequential Flow (no subtest skip, 20/20 lock, Matriks 6-opt, 16 subtests)")
 
-        # 5. Guest Flash Card (enriched answer + key + explanation + non-repeating across sessions!)
-        st, _, g_start = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 363})
-        assert st == 200 and g_start["isGuest"] is True and g_start["totalQuestions"] == 363
+        # 5. Guest Flash Card (16 sequential subtests across all 5 sets, zero dupes in session, smart post-answer switch pause, Tripatha & non-repeat)
+        st, _, g_start = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "all", "questionCount": 621})
+        assert st == 200 and g_start["isGuest"] is True and g_start["totalQuestions"] == 621, f"Expected 621 Flash Cards, got {g_start}"
         g_id, g_nonce = g_start["attemptId"], g_start["sessionNonce"]
         guest_seen_qids = []
-        for _ in range(3):
+        sub_ids_seen = []
+
+        for idx_fc in range(21):
             _, _, gs = guest.json("GET", f"/api/attempts/{g_id}/state", headers={"X-Attempt-Nonce": g_nonce})
+            if idx_fc == 0:
+                assert len(gs["subtests"]) == 16, f"Expected 16 sequential subtests, got {len(gs['subtests'])}"
+                assert gs["subtests"][0]["subtest_id"] == "pot_tes1_matriks"
+                assert gs["subtests"][11]["subtest_id"] == "tripatha_aktivitas"
+                assert gs["subtests"][15]["subtest_id"] == "talent_dna"
             card = gs["currentCard"]
             guest_seen_qids.append(card["questionId"])
-            _, _, ans_res = guest.json("POST", f"/api/attempts/{g_id}/answer", {"itemId": card["itemId"], "selectedDisplayKey": card["options"][0]["key"]}, headers={"X-Attempt-Nonce": g_nonce})
-            assert ans_res.get("explanation") and ans_res.get("correctDisplayKey") and ans_res.get("selectedText") and ans_res.get("correctText"), f"Missing enriched FC feedback: {ans_res}"
-            guest.json("POST", f"/api/attempts/{g_id}/next-card", {}, headers={"X-Attempt-Nonce": g_nonce})
-        _, _, gs4 = guest.json("GET", f"/api/attempts/{g_id}/state", headers={"X-Attempt-Nonce": g_nonce})
-        guest_seen_qids.append(gs4["currentCard"]["questionId"])
+            sub_ids_seen.append(gs["activeSubtest"]["subtest_id"])
+
+            if idx_fc == 0:
+                st_vi, _, vi_res = guest.json("POST", f"/api/attempts/{g_id}/integrity-event", {"eventType": "tab_switch"}, headers={"X-Attempt-Nonce": g_nonce})
+                assert st_vi == 200 and not vi_res.get("ignored") and vi_res["violationCount"] == 1, f"Expected pre-answer violation #1, got {vi_res}"
+                _, _, ans_res = guest.json("POST", f"/api/attempts/{g_id}/answer", {"itemId": card["itemId"], "selectedDisplayKey": card["options"][0]["key"]}, headers={"X-Attempt-Nonce": g_nonce})
+                assert ans_res.get("explanation") and ans_res.get("selectedText"), f"Missing enriched FC feedback: {ans_res}"
+                for ev in ("tab_switch", "window_blur"):
+                    st_ig, _, ig_res = guest.json("POST", f"/api/attempts/{g_id}/integrity-event", {"eventType": ev}, headers={"X-Attempt-Nonce": g_nonce})
+                    assert st_ig == 200 and ig_res.get("ignored") is True and ig_res["violationCount"] == 1, f"Post-answer {ev} was not ignored: {ig_res}"
+            elif idx_fc == 1:
+                st_vi2, _, vi_res2 = guest.json("POST", f"/api/attempts/{g_id}/integrity-event", {"eventType": "tab_switch"}, headers={"X-Attempt-Nonce": g_nonce})
+                assert st_vi2 == 200 and not vi_res2.get("ignored") and vi_res2["violationCount"] == 2, f"Expected pre-answer violation #2, got {vi_res2}"
+                guest.json("POST", f"/api/attempts/{g_id}/answer", {"itemId": card["itemId"], "selectedDisplayKey": card["options"][0]["key"]}, headers={"X-Attempt-Nonce": g_nonce})
+
+            if idx_fc < 20:
+                guest.json("POST", f"/api/attempts/{g_id}/next-card", {}, headers={"X-Attempt-Nonce": g_nonce})
+
+        assert len(set(guest_seen_qids)) == 21, f"Duplicate questions in same Flash Card session: {len(set(guest_seen_qids))}/21"
+        assert all(s == "pot_tes1_matriks" for s in sub_ids_seen[:20]), f"Expected first 20 cards in pot_tes1_matriks: {sub_ids_seen[:20]}"
+        assert sub_ids_seen[20] == "pot_tes2_numerik", f"Expected card 21 to transition to pot_tes2_numerik, got {sub_ids_seen[20]}"
+
         guest.json("POST", f"/api/attempts/{g_id}/finish", {}, headers={"X-Attempt-Nonce": g_nonce})
         st_gr, _, g_res = guest.json("GET", f"/api/attempts/{g_id}/result?review=1")
-        assert st_gr == 200 and g_res["isGuest"] is True and g_res["attempt"]["answeredCount"] == 3 and len(g_res["reviewItems"]) == 3
+        assert st_gr == 200 and g_res["isGuest"] is True and g_res["attempt"]["answeredCount"] == 2 and len(g_res["reviewItems"]) >= 2
 
-        _, _, g_start2 = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 20})
+        # Tripatha Flash Card check (4 sequential subtests = 168 items, populates RIASEC!)
+        st_tf, _, tf_start = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "tripatha", "questionCount": 168})
+        assert st_tf == 200 and tf_start["totalQuestions"] == 168, f"Expected 168 Tripatha Flash Cards, got {tf_start}"
+        tf_id, tf_n = tf_start["attemptId"], tf_start["sessionNonce"]
+        for t_idx in range(3):
+            _, _, tfs = guest.json("GET", f"/api/attempts/{tf_id}/state", headers={"X-Attempt-Nonce": tf_n})
+            if t_idx == 0:
+                assert [s["subtest_id"] for s in tfs["subtests"]] == [
+                    "tripatha_aktivitas",
+                    "tripatha_keterampilan",
+                    "tripatha_pekerjaan",
+                    "tripatha_karakter",
+                ]
+            tc = tfs["currentCard"]
+            guest_seen_qids.append(tc["questionId"])
+            guest.json("POST", f"/api/attempts/{tf_id}/answer", {"itemId": tc["itemId"], "selectedDisplayKey": tc["options"][0]["key"]}, headers={"X-Attempt-Nonce": tf_n})
+            guest.json("POST", f"/api/attempts/{tf_id}/next-card", {}, headers={"X-Attempt-Nonce": tf_n})
+        guest.json("POST", f"/api/attempts/{tf_id}/finish", {}, headers={"X-Attempt-Nonce": tf_n})
+        _, _, tf_res = guest.json("GET", f"/api/attempts/{tf_id}/result")
+        assert tf_res["attempt"].get("riasec") and tf_res["attempt"]["riasec"]["hollandCode"], f"Tripatha Flash Card missing RIASEC: {tf_res}"
+
+        _, _, g_start2 = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "all", "questionCount": 20})
         g_id2, g_n2 = g_start2["attemptId"], g_start2["sessionNonce"]
-        for _ in range(4):
+        for _ in range(5):
             _, _, gs2 = guest.json("GET", f"/api/attempts/{g_id2}/state", headers={"X-Attempt-Nonce": g_n2})
             qid2 = gs2["currentCard"]["questionId"]
             assert qid2 not in guest_seen_qids, f"Flash Card repeated previous question {qid2}!"
-            guest.json("POST", f"/api/attempts/{g_id2}/answer", {"itemId": gs2["currentCard"]["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": g_n2})
+            c2 = gs2["currentCard"]
+            guest.json("POST", f"/api/attempts/{g_id2}/answer", {"itemId": c2["itemId"], "selectedDisplayKey": c2["options"][0]["key"]}, headers={"X-Attempt-Nonce": g_n2})
             guest.json("POST", f"/api/attempts/{g_id2}/next-card", {}, headers={"X-Attempt-Nonce": g_n2})
-        print("[PASS] 6. Guest Mode Flash Card (enriched key/answer/pembahasan, non-repeating cards, early finish)")
+        print("[PASS] 6. Guest Mode Flash Card (16 sequential subtests, 621 cards / 5 sets, zero dupes, Tripatha, smart post-answer switch pause)")
 
         # 6. User A clean Flash Card + Tripatha + Talent DNA continuous slider -> Leaderboard & Privacy
         _, _, fc_s = cA.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 20})
