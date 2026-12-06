@@ -9,10 +9,12 @@ import {
   getDeviceGuestToken,
   loadGuestIdentity,
   loadLocalGuestAttempts,
+  removeLocalGuestAttempts,
   saveGuestIdentity,
   upsertLocalGuestAttempt,
   type GuestIdentity,
 } from '../lib/guestPersistence';
+import { listOfflineAttempts } from '../lib/offlineStore';
 import type { LocalGuestAttemptRef } from '../lib/types';
 import { RefreshCwIcon, ShieldCheckIcon, UserIcon } from '../components/Icons';
 
@@ -74,6 +76,44 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const refreshLocalAttempts = useCallback(async () => {
+    // Reconcile local offline Guest attempts (all 5 modes) from IndexedDB
+    try {
+      const offlineList = await listOfflineAttempts();
+      const abandonedIds: string[] = [];
+      for (const oa of offlineList) {
+        if (oa.user_id !== null) continue;
+        if (oa.status === 'abandoned') {
+          abandonedIds.push(oa.id);
+          continue;
+        }
+        upsertLocalGuestAttempt({
+          attemptId: oa.id,
+          guestToken: '',
+          guestName: oa.guest_name || 'Guest Offline',
+          mode: oa.mode,
+          setId: oa.set_id ?? null,
+          subtestFilter: oa.subtest_filter ?? null,
+          status: oa.status === 'completed' ? 'completed' : 'active',
+          scoreOverall: oa.score_overall ?? null,
+          pointsTotal: oa.points_total ?? 0,
+          answeredCount: oa.answered_count ?? 0,
+          correctCount: oa.correct_count ?? 0,
+          totalQuestions: oa.total_questions ?? 0,
+          integrityStatus: oa.integrity_status || 'clean',
+          violationCount: oa.violation_count || 0,
+          finishReason: oa.finish_reason ?? null,
+          expiresAt: oa.expires_at ?? null,
+          startedAt: oa.started_at || Date.now(),
+          finishedAt: oa.finished_at ?? null,
+        });
+      }
+      if (abandonedIds.length > 0) {
+        removeLocalGuestAttempts(abandonedIds);
+      }
+    } catch {
+      // ignore IndexedDB errors
+    }
+
     const local = loadLocalGuestAttempts();
     setLocalAttempts(local);
     setGuestIdentity(loadGuestIdentity());
@@ -83,7 +123,7 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     const guestTokens = getAllKnownGuestTokens();
-    const attemptIds = local.map((a) => a.attemptId);
+    const attemptIds = local.filter((a) => !a.attemptId.startsWith('off_att_')).map((a) => a.attemptId);
     if (guestTokens.length === 0 && attemptIds.length === 0) {
       return;
     }
@@ -245,6 +285,7 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         attemptId: string;
         sessionNonce: string;
         totalQuestions: number;
+        expiresAt?: number;
         guestToken?: string;
         guestName?: string;
       }>('/api/attempts/start', {
@@ -267,19 +308,18 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isCustomName: Boolean(cleaned),
       });
 
-      if (!res.attemptId.startsWith('off_att_')) {
-        upsertLocalGuestAttempt({
-          attemptId: res.attemptId,
-          guestToken: resolvedToken,
-          guestName: resolvedName,
-          mode: pendingStart.mode,
-          setId: pendingStart.setId ?? null,
-          subtestFilter: pendingStart.sectionOrSubtest ?? null,
-          status: 'active',
-          totalQuestions: res.totalQuestions,
-          startedAt: Date.now(),
-        });
-      }
+      upsertLocalGuestAttempt({
+        attemptId: res.attemptId,
+        guestToken: resolvedToken,
+        guestName: resolvedName,
+        mode: pendingStart.mode,
+        setId: pendingStart.setId ?? null,
+        subtestFilter: pendingStart.sectionOrSubtest ?? null,
+        status: 'active',
+        totalQuestions: res.totalQuestions,
+        expiresAt: res.expiresAt ?? null,
+        startedAt: Date.now(),
+      });
 
       saveAttemptNonce(res.attemptId, res.sessionNonce);
       const targetId = res.attemptId;
@@ -315,7 +355,7 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
+            className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
             onClick={(e) => {
               if (e.target === e.currentTarget) handleCloseModal();
             }}
@@ -324,7 +364,7 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               role="dialog"
               aria-modal="true"
               aria-labelledby="guest-modal-title"
-              className="w-full max-w-md surface-panel shadow-[var(--shadow-lg)] p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto"
+              className="w-full max-w-md surface-panel shadow-[var(--shadow-modal)] p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5 min-w-0">
@@ -392,10 +432,10 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 <div className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3 space-y-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
                   <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                     <ShieldCheckIcon className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
-                    <span>Cara Kerja Mode Guest</span>
+                    <span>Penyimpanan Sementara &amp; Leaderboard Guest</span>
                   </div>
-                  <p>1. Skor sesi bersih otomatis masuk Papan Peringkat dengan nama ini atau nama acak.</p>
-                  <p>2. Hasil & pembahasan tetap tersimpan di perangkat ini agar bisa dibuka kembali atau disimpan ke akun saat Anda login.</p>
+                  <p>1. Hasil seluruh mode latihan (Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, &amp; Review Salah) disimpan sementara di perangkat ini.</p>
+                  <p>2. Sesi bersih Guest masuk tab Leaderboard Guest &amp; Gabungan. Login/daftar kapan saja agar hasil tersimpan permanen di Profil MyASN dan masuk Leaderboard Akun Login atas nama akun Anda.</p>
                 </div>
 
                 <div className="flex flex-col-reverse min-[380px]:flex-row items-stretch min-[380px]:items-center justify-end gap-2 pt-1">

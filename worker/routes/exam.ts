@@ -29,6 +29,12 @@ import {
   isAttemptExpired,
   type AttemptFinishReason,
 } from '../lib/attempt_lifecycle';
+import {
+  BLITZ_SPRINT_SUBTESTS,
+  computeFlashcardSpeedBonus,
+  computeQuestionsProportionalDurationSec,
+  getFlashcardCardDurationSec,
+} from '../lib/mode_timing';
 import { isSuperadmin } from '../lib/roles';
 import { sanitizeUser } from './auth';
 import {
@@ -41,7 +47,6 @@ import {
 
 export const examRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-const FLASHCARD_PER_Q_SEC = 20;
 const GRACE_MS = 2500;
 
 const StartSchema = z.object({
@@ -149,7 +154,7 @@ function buildSequentialFlashcardSubtests(
       sectionCode: st.section_code,
       title: st.title,
       isScorable: st.is_scorable,
-      durationSec: picked.length * FLASHCARD_PER_Q_SEC,
+      durationSec: picked.length * getFlashcardCardDurationSec(st),
       questions: picked,
     });
   }
@@ -627,7 +632,7 @@ examRoutes.get('/sets', async (c) => {
   });
 });
 
-// Direct Pembahasan (Study Mode) — locked only while user has an active Simulasi Penuh on that Set
+// Direct Pembahasan (Study Mode) - locked only while user has an active Simulasi Penuh on that Set
 examRoutes.get('/sets/:setId/pembahasan', async (c) => {
   const setId = c.req.param('setId');
   if (!/^set_[1-5]$/.test(setId)) {
@@ -758,6 +763,7 @@ examRoutes.post('/attempts/start', async (c) => {
     ? null
     : sanitizeGuestName(guestName) || generateRandomGuestName();
   const bank = await getQuestionBank(c.env.DB);
+  const subtestById = new Map(bank.subtests.map((s) => [s.id, s]));
   const now = Date.now();
   const attemptId = `att_${randomId(10)}`;
   const sessionNonce = randomId(16);
@@ -814,13 +820,7 @@ examRoutes.post('/attempts/start', async (c) => {
     const picked = shuffleArray(pool).slice(0, Math.min(desiredCount, pool.length));
     const isScorable =
       target === 'tripatha' || target === 'talent_dna' || (stMeta && stMeta.is_scorable === 0) ? 0 : 1;
-    const durationSec = stMeta
-      ? Math.max(45, Math.round((stMeta.duration_sec / Math.max(1, stMeta.question_count)) * picked.length))
-      : target === 'tripatha'
-      ? Math.max(90, Math.round((1080 / 168) * picked.length))
-      : target === 'talent_dna'
-      ? Math.max(90, Math.round((900 / 90) * picked.length))
-      : picked.length * (target.startsWith('mansoskul') ? 52 : target.startsWith('litdig') ? 30 : 14);
+    const durationSec = computeQuestionsProportionalDurationSec(picked, subtestById, 10);
     selectedSubtests.push({
       subtestId: target,
       sectionCode: stMeta?.section_code || target,
@@ -830,23 +830,17 @@ examRoutes.post('/attempts/start', async (c) => {
       questions: picked,
     });
   } else if (mode === 'blitz_sprint') {
-    const sprintConfigs: Array<{ id: string; sec: number }> = [
-      { id: 'pot_tes1_matriks', sec: 120 },
-      { id: 'pot_tes3_komparasi', sec: 60 },
-      { id: 'pot_tes2_numerik', sec: 120 },
-      { id: 'mansoskul_manajerial', sec: 240 },
-      { id: 'litdig_safety', sec: 150 },
-    ];
-    for (const cfg of sprintConfigs) {
+    for (const cfg of BLITZ_SPRINT_SUBTESTS) {
       const stMeta = bank.subtests.find((s) => s.id === cfg.id);
       if (!stMeta) continue;
-      const picked = shuffleArray(bank.bySubtest.get(cfg.id) || []).slice(0, 5);
+      const picked = shuffleArray(bank.bySubtest.get(cfg.id) || []).slice(0, cfg.count);
+      const durationSec = computeQuestionsProportionalDurationSec(picked, subtestById, 15);
       selectedSubtests.push({
         subtestId: cfg.id,
         sectionCode: stMeta.section_code,
         title: `Blitz: ${stMeta.title}`,
         isScorable: 1,
-        durationSec: cfg.sec,
+        durationSec,
         questions: picked,
       });
     }
@@ -924,7 +918,7 @@ examRoutes.post('/attempts/start', async (c) => {
       sectionCode: 'mixed',
       title: 'Review Soal Salah & Bookmark',
       isScorable: 1,
-      durationSec: weakQuestions.length * 45,
+      durationSec: computeQuestionsProportionalDurationSec(weakQuestions, subtestById, 15),
       questions: weakQuestions,
     });
   }
@@ -1134,7 +1128,7 @@ examRoutes.get('/attempts/:id/state', async (c) => {
   }
 
   if (attempt.mode === 'flashcard') {
-    // Advance automatically past any unanswered card whose 20s timer expired!
+    // Advance automatically past any unanswered card whose proportional subtest timer expired
     let advancedExpired = false;
     while (attempt.current_item_idx < attempt.items.length) {
       const cand = attempt.items[attempt.current_item_idx];
@@ -1153,9 +1147,18 @@ examRoutes.get('/attempts/:id/state', async (c) => {
       return c.json({ ok: true, status: 'completed', attemptId: done.id });
     }
 
+    const q = bank.byId.get(item.question_id);
+    if (!q) {
+      const done = await finalizeAttempt(c.env, bank, attempt, { finishReason: 'subtest_complete' });
+      return c.json({ ok: true, status: 'completed', attemptId: done.id });
+    }
+
+    const subtestById = new Map(bank.subtests.map((s) => [s.id, s]));
+    const defaultCardSec = getFlashcardCardDurationSec(subtestById.get(q.subtest_id));
+
     if (!item.served_at) {
       item.served_at = now;
-      item.expires_at = now + FLASHCARD_PER_Q_SEC * 1000;
+      item.expires_at = now + defaultCardSec * 1000;
       attempt.last_activity_at = now;
       attempt.expires_at = Math.min(attempt.started_at + FLASHCARD_MAX_MS, now + FLASHCARD_IDLE_MS);
       advancedExpired = true;
@@ -1167,12 +1170,10 @@ examRoutes.get('/attempts/:id/state', async (c) => {
       await storeRpc(c.env, 'saveAttempt', { attempt });
     }
 
-    const q = bank.byId.get(item.question_id);
-    if (!q) {
-      const done = await finalizeAttempt(c.env, bank, attempt, { finishReason: 'subtest_complete' });
-      return c.json({ ok: true, status: 'completed', attemptId: done.id });
-    }
-
+    const cardDurationSec =
+      item.served_at && item.expires_at
+        ? Math.max(1, Math.round((item.expires_at - item.served_at) / 1000))
+        : defaultCardSec;
     const displayOptions = reconstructDisplayOptions(q, item.option_map_json);
     const isBookmarked = progressMap[item.question_id]?.bm === 1;
     const flashActiveSub = attempt.subtests[attempt.current_subtest_idx] ?? activeSub;
@@ -1212,6 +1213,7 @@ examRoutes.get('/attempts/:id/state', async (c) => {
         answered: Boolean(item.answered_at),
         servedAt: item.served_at,
         expiresAt: item.expires_at,
+        cardDurationSec,
         isBookmarked,
         feedback: buildItemFeedback(q, item, attempt.streak_current),
       },
@@ -1381,13 +1383,22 @@ examRoutes.post('/attempts/:id/answer', async (c) => {
   const q = bank.byId.get(item.question_id);
   if (!q) return c.json({ ok: false, error: 'Data soal tidak ditemukan' }, 404);
 
+  const subtestById = new Map(bank.subtests.map((s) => [s.id, s]));
+  const cardDurationSec =
+    item.served_at && item.expires_at
+      ? Math.max(1, Math.round((item.expires_at - item.served_at) / 1000))
+      : getFlashcardCardDurationSec(subtestById.get(q.subtest_id));
+
   // Enforce server timer and instant-feedback answer lock
   if (attempt.mode === 'flashcard') {
     if (item.answered_at) {
       return c.json({ ok: false, error: 'Soal Flash Card sudah dijawab', code: 'ALREADY_ANSWERED' }, 409);
     }
     if (item.expires_at && now > item.expires_at + GRACE_MS) {
-      return c.json({ ok: false, error: 'Waktu 20 detik soal ini telah habis', code: 'QUESTION_EXPIRED' }, 409);
+      return c.json(
+        { ok: false, error: `Waktu ${cardDurationSec} detik soal ini telah habis`, code: 'QUESTION_EXPIRED' },
+        409
+      );
     }
   } else {
     const sub = attempt.subtests[attempt.current_subtest_idx];
@@ -1437,8 +1448,8 @@ examRoutes.post('/attempts/:id/answer', async (c) => {
     isCorrect = canonicalKey === q.correct_option ? 1 : 0;
     earnedScore = isCorrect;
     if (isCorrect === 1) {
-      const elapsed = item.served_at ? Math.max(0, now - item.served_at) : responseMs ?? 10000;
-      const speedBonus = attempt.mode === 'flashcard' ? Math.max(0, Math.round((20000 - Math.min(elapsed, 20000)) / 400)) : 20;
+      const elapsed = item.served_at ? Math.max(0, now - item.served_at) : responseMs ?? Math.round((cardDurationSec * 1000) / 2);
+      const speedBonus = attempt.mode === 'flashcard' ? computeFlashcardSpeedBonus(elapsed, cardDurationSec) : 20;
       earnedPoints = 100 + speedBonus;
     }
   }
@@ -1989,6 +2000,7 @@ examRoutes.post('/attempts/sync-offline', async (c) => {
   }
 
   const bank = await getQuestionBank(c.env.DB);
+  const subtestById = new Map(bank.subtests.map((s) => [s.id, s]));
   const now = Date.now();
   const regradedItems: StoredAttemptItem[] = [];
   let streakCurrent = 0;
@@ -2053,12 +2065,15 @@ examRoutes.post('/attempts/sync-offline', async (c) => {
         isCorrect = canonicalKey === q.correct_option ? 1 : 0;
         earnedScore = isCorrect;
         if (isCorrect === 1) {
+          const cardSec =
+            rawItem.served_at && rawItem.expires_at
+              ? Math.max(1, Math.round((rawItem.expires_at - rawItem.served_at) / 1000))
+              : getFlashcardCardDurationSec(subtestById.get(q.subtest_id));
           const elapsed =
             rawItem.served_at && rawItem.answered_at
               ? Math.max(0, rawItem.answered_at - rawItem.served_at)
-              : rawItem.response_ms ?? 10000;
-          const speedBonus =
-            data.mode === 'flashcard' ? Math.max(0, Math.round((20000 - Math.min(elapsed, 20000)) / 400)) : 20;
+              : rawItem.response_ms ?? Math.round((cardSec * 1000) / 2);
+          const speedBonus = data.mode === 'flashcard' ? computeFlashcardSpeedBonus(elapsed, cardSec) : 20;
           earnedPoints = 100 + speedBonus;
         }
       }

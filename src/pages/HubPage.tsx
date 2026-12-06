@@ -96,10 +96,11 @@ export const HubPage: React.FC = () => {
           <div className="lg:col-span-5">
             <Link
               to="/AsesmenProASN"
-              className="group block surface-panel border-t-2 border-t-[var(--accent-primary)] p-5 sm:p-6 card-lift"
+              className="group block surface-panel p-5 sm:p-6 card-lift"
             >
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-[var(--accent-text)]">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold">
+                  <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
                   Modul Aktif 2026
                 </span>
                 <span className="text-xs font-mono-num text-[var(--text-muted)]">
@@ -111,7 +112,7 @@ export const HubPage: React.FC = () => {
                 Asesmen Profiling ASN (ProASN)
               </h2>
               <p className="text-sm text-[var(--text-secondary)] mt-1.5 leading-relaxed">
-                Simulasi penuh 16 subtes berantai resmi BKN 2026, Flash Card 20 detik per soal, laporan JPM & 9-Box Talenta, serta Tripatha Karier RIASEC.
+                Simulasi penuh 16 subtes berantai resmi BKN 2026, Flash Card tempo adaptif sesuai Simulasi Penuh, laporan JPM & 9-Box Talenta, serta Tripatha Karier RIASEC.
               </p>
 
               <dl className="mt-4 border-t border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] text-xs sm:text-sm">

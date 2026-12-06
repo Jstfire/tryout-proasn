@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { BrandLockup } from './BrandMark';
@@ -24,20 +24,42 @@ interface SidebarShellProps {
 export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
   const { user, logout } = useAuth();
   const loc = useLocation();
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
+  const [desktopCollapsed, setDesktopCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('proasn_sidebar_collapsed') === '1';
     } catch {
       return false;
     }
   });
+  const [isTabletViewport, setIsTabletViewport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth >= 768 && window.innerWidth < 1024;
+  });
+  const [tabletExpanded, setTabletExpanded] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 768px) and (max-width: 1023px)');
+    const sync = () => {
+      setIsTabletViewport(mq.matches);
+      if (!mq.matches) setTabletExpanded(false);
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   if (!user) return <>{children}</>;
 
   const isSuperadminUser = user.role === 'superadmin';
+  const collapsed = isTabletViewport ? !tabletExpanded : desktopCollapsed;
 
   const toggleCollapse = () => {
-    setCollapsed((prev) => {
+    if (isTabletViewport) {
+      setTabletExpanded((prev) => !prev);
+      return;
+    }
+    setDesktopCollapsed((prev) => {
       const next = !prev;
       try {
         localStorage.setItem('proasn_sidebar_collapsed', next ? '1' : '0');
@@ -148,16 +170,10 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                       collapsed ? 'justify-center' : ''
                     } ${
                       active
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold ring-1 ring-inset ring-[var(--accent-border)]/70'
                         : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] font-medium'
                     }`}
                   >
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent-primary)]"
-                      />
-                    )}
                     <Icon className="w-4 h-4 shrink-0" />
                     {!collapsed && <span className="truncate">{it.label}</span>}
                   </Link>
@@ -185,16 +201,10 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                       collapsed ? 'justify-center' : ''
                     } ${
                       active
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold ring-1 ring-inset ring-[var(--accent-border)]/70'
                         : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] font-medium'
                     }`}
                   >
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent-primary)]"
-                      />
-                    )}
                     <Icon className="w-4 h-4 shrink-0" />
                     {!collapsed && <span className="truncate">{it.label}</span>}
                   </Link>
@@ -221,16 +231,10 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                         collapsed ? 'justify-center' : ''
                       } ${
                         active
-                          ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold ring-1 ring-inset ring-[var(--accent-border)]/70'
                           : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] font-medium'
                       }`}
                     >
-                      {active && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent-primary)]"
-                        />
-                      )}
                       <ShieldCheckIcon className="w-4 h-4 shrink-0" />
                       {!collapsed && <span className="truncate">Panel Superadmin</span>}
                     </Link>
@@ -321,7 +325,7 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                   title="Panel Superadmin"
                 >
                   <ShieldCheckIcon className="w-4 h-4 shrink-0" />
-                  <span className="hidden xs:inline">Admin</span>
+                  <span className="hidden min-[400px]:inline">Admin</span>
                 </Link>
               )}
               <Link
@@ -409,7 +413,7 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bar-glass backdrop-blur-md border-t border-[var(--border-subtle)]"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-5 px-1">
           {mobileTabs.map((it) => {
             const active = isActive(it.to, it.exact);
             const Icon = it.Icon;
@@ -418,18 +422,18 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                 key={it.to}
                 to={it.to}
                 aria-current={active ? 'page' : undefined}
-                className={`relative min-h-[54px] flex flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-semibold transition-colors duration-150 ${
+                className={`relative min-h-[56px] flex flex-col items-center justify-center gap-1 px-0.5 py-1.5 text-[11px] font-semibold transition-colors duration-150 active:scale-95 ${
                   active ? 'text-[var(--accent-text)]' : 'text-[var(--text-secondary)]'
                 }`}
               >
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 inset-x-4 h-[2px] bg-[var(--accent-primary)] rounded-b-full"
-                  />
-                )}
-                <Icon className="w-5 h-5" />
-                <span className="truncate max-w-full">{it.label}</span>
+                <span
+                  className={`px-2.5 py-1 rounded-full transition-colors duration-150 ${
+                    active ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : ''
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                </span>
+                <span className="truncate max-w-full leading-none">{it.label}</span>
               </Link>
             );
           })}

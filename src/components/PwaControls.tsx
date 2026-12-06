@@ -68,7 +68,7 @@ export const OfflineStatusBanner: React.FC = () => {
       role="status"
       className={
         isDoneState
-          ? 'border-b border-[var(--border-accent)] bg-[var(--accent-soft)] text-[var(--accent-text)] px-4 py-2 text-xs font-medium'
+          ? 'border-b border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)] px-4 py-2 text-xs font-medium'
           : 'border-b border-[var(--status-warning-border)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] px-4 py-2 text-xs font-medium'
       }
     >

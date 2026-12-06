@@ -358,6 +358,10 @@ def main() -> None:
             card = gs["currentCard"]
             guest_seen_qids.append(card["questionId"])
             sub_ids_seen.append(gs["activeSubtest"]["subtest_id"])
+            if idx_fc == 0:
+                assert card.get("cardDurationSec") == 42, f"Expected pot_tes1_matriks cardDurationSec=42, got {card.get('cardDurationSec')}"
+            elif idx_fc == 20:
+                assert card.get("cardDurationSec") == 24, f"Expected pot_tes2_numerik cardDurationSec=24, got {card.get('cardDurationSec')}"
 
             if idx_fc == 0:
                 st_vi, _, vi_res = guest.json("POST", f"/api/attempts/{g_id}/integrity-event", {"eventType": "tab_switch"}, headers={"X-Attempt-Nonce": g_nonce})
@@ -400,6 +404,8 @@ def main() -> None:
                     "tripatha_karakter",
                 ]
             tc = tfs["currentCard"]
+            if t_idx == 0:
+                assert tc.get("cardDurationSec") == 6, f"Expected tripatha_aktivitas cardDurationSec=6, got {tc.get('cardDurationSec')}"
             guest_seen_qids.append(tc["questionId"])
             guest.json("POST", f"/api/attempts/{tf_id}/answer", {"itemId": tc["itemId"], "selectedDisplayKey": tc["options"][0]["key"]}, headers={"X-Attempt-Nonce": tf_n})
             guest.json("POST", f"/api/attempts/{tf_id}/next-card", {}, headers={"X-Attempt-Nonce": tf_n})
@@ -449,11 +455,13 @@ def main() -> None:
         _, _, dna_fin = cA.json("GET", f"/api/attempts/{dna_id}/result")
         assert dna_fin["attempt"]["talentDna"] and dna_fin["attempt"]["talentDna"]["top10"][0]["score"] == 83.0, f"Talent DNA slider avg != 83: {dna_fin}"
 
-        # Blitz Sprint check (25 items, answer lock on repeat -> 409 ALREADY_ANSWERED, and finish -> result)
+        # Blitz Sprint check (25 items, proportional subtest durations [210, 24, 120, 258, 150], answer lock on repeat -> 409 ALREADY_ANSWERED, and finish -> result)
         _, _, bz_s = cA.json("POST", "/api/attempts/start", {"mode": "blitz_sprint"})
         assert bz_s["totalQuestions"] == 25, f"Blitz sprint expected 25, got {bz_s}"
         bz_id, bz_n = bz_s["attemptId"], bz_s["sessionNonce"]
         _, _, bz_st = cA.json("GET", f"/api/attempts/{bz_id}/state", headers={"X-Attempt-Nonce": bz_n})
+        bz_durs = [s.get("duration_sec") for s in bz_st.get("subtests", [])]
+        assert bz_durs == [210, 24, 120, 258, 150], f"Expected proportional blitz durations [210,24,120,258,150], got {bz_durs}"
         bz_q0 = bz_st["questions"][0]
         st_ba1, _, bz_ans1 = cA.json("POST", f"/api/attempts/{bz_id}/answer", {"itemId": bz_q0["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": bz_n})
         assert st_ba1 == 200 and bz_ans1.get("explanation")
@@ -468,6 +476,7 @@ def main() -> None:
         _, _, dr_s = cA.json("POST", "/api/attempts/start", {"mode": "subtes_drill", "sectionOrSubtest": "pot_tes2_numerik", "questionCount": 5})
         dr_id, dr_n = dr_s["attemptId"], dr_s["sessionNonce"]
         _, _, dr_st = cA.json("GET", f"/api/attempts/{dr_id}/state", headers={"X-Attempt-Nonce": dr_n})
+        assert dr_st["activeSubtest"]["duration_sec"] == 120, f"Expected pot_tes2_numerik 5Q drill=120s, got {dr_st['activeSubtest']['duration_sec']}"
         for q in dr_st["questions"][:2]:
             cA.json("POST", f"/api/attempts/{dr_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": dr_n})
         st_bm, _, bm_res = cA.json("POST", f"/api/attempts/{dr_id}/bookmark", {"questionId": dr_st["questions"][0]["questionId"]})

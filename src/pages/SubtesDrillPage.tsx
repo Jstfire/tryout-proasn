@@ -1,15 +1,47 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useGuest } from '../context/GuestContext';
-import { apiFetch, formatMinutesLabel } from '../lib/api';
+import { apiFetch, formatMinutesLabel, saveAttemptNonce } from '../lib/api';
+import { getFlashcardCardDurationSec } from '../../worker/lib/mode_timing';
 import type { SubtestMeta } from '../lib/types';
+
+const SUBTES_MODE_LABELS: Record<string, string> = {
+  simulasi_penuh: 'Simulasi Penuh',
+  flashcard: 'Flash Card',
+  blitz_sprint: 'Blitz Sprint',
+  subtes_drill: 'Drill Subtes',
+  review_salah: 'Review Salah',
+};
 
 export const SubtesDrillPage: React.FC = () => {
   const { user } = useAuth();
-  const { requestStartAttempt } = useGuest();
+  const { localAttempts, requestStartAttempt } = useGuest();
+  const nav = useNavigate();
   const [subtests, setSubtests] = useState<SubtestMeta[]>([]);
   const [launching, setLaunching] = useState<string | null>(null);
   const [error, setError] = useState('');
+
+  const practiceLocalAttempts = useMemo(
+    () => localAttempts.filter((a) => a.mode !== 'simulasi_penuh'),
+    [localAttempts]
+  );
+
+  const resumeLocalPractice = async (attId: string) => {
+    try {
+      const res = await apiFetch<{ status: string; sessionNonce?: string }>(`/api/attempts/${attId}/resume`, {
+        method: 'POST',
+      });
+      if (res.status === 'completed') {
+        nav(`/AsesmenProASN/hasil/${attId}`);
+        return;
+      }
+      if (res.sessionNonce) saveAttemptNonce(attId, res.sessionNonce);
+      nav(`/AsesmenProASN/exam/${attId}`);
+    } catch (e: any) {
+      setError(e.message || 'Gagal melanjutkan sesi');
+    }
+  };
 
   useEffect(() => {
     apiFetch<{ subtests: SubtestMeta[] }>('/api/sets')
@@ -64,16 +96,76 @@ export const SubtesDrillPage: React.FC = () => {
         </p>
       </header>
 
+      {!user && (
+        <section
+          aria-label="Info penyimpanan lokal Mode Guest"
+          className="surface-panel border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 p-4 sm:p-5 space-y-3"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs font-bold text-[var(--accent-text)]">
+                Mode Guest: Hasil Drill Subtes, Blitz Sprint &amp; Flash Card Tersimpan Sementara di Perangkat
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Sesi latihan Anda tetap dapat dibuka kembali dari perangkat ini. Masuk/daftar akun agar seluruh hasil &amp; profil RIASEC/Talent DNA tersimpan permanen di Profil MyASN dan masuk Leaderboard Akun Login.
+              </p>
+            </div>
+            <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm shrink-0 w-fit">
+              Login &amp; Simpan Hasil
+            </Link>
+          </div>
+          {practiceLocalAttempts.length > 0 && (
+            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-[var(--radius-md)] overflow-hidden bg-[var(--surface-card)]">
+              {practiceLocalAttempts.slice(0, 3).map((a) => (
+                <div key={a.attemptId} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                      <span>{SUBTES_MODE_LABELS[a.mode] || a.mode}</span>
+                      {a.subtestFilter && a.subtestFilter !== 'all' && (
+                        <span className="text-[var(--text-muted)] font-normal">({a.subtestFilter.replace(/_/g, ' ')})</span>
+                      )}
+                      {a.attemptId.startsWith('off_att_') && (
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[10px] font-semibold text-[var(--status-info-text)]">
+                          Offline
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                      {a.status === 'completed'
+                        ? `${a.scoreOverall !== null && a.scoreOverall !== undefined ? `Skor ${Math.round(a.scoreOverall)}%` : 'Profil'} - ${a.pointsTotal ?? 0} pts`
+                        : 'Sesi aktif di perangkat ini'}
+                    </div>
+                  </div>
+                  {a.status === 'completed' ? (
+                    <Link to={`/AsesmenProASN/hasil/${a.attemptId}`} className="btn btn-secondary btn-sm shrink-0">
+                      Lihat Hasil
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void resumeLocalPractice(a.attemptId)}
+                      className="btn btn-ink btn-sm shrink-0"
+                    >
+                      Lanjutkan
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {error && (
         <div role="alert" className="rounded-[var(--radius-md)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[var(--status-danger-text)] px-4 py-3 text-sm font-medium">
           {error}
         </div>
       )}
 
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div style={{ '--stagger-i': 0 } as React.CSSProperties} className="surface-panel border-t-2 border-t-[var(--accent-primary)] p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div style={{ '--stagger-i': 0 } as React.CSSProperties} className="surface-panel p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
           <div className="space-y-1.5">
-            <span className="text-xs font-mono-num font-semibold text-[var(--accent-text)]">
+            <span className="inline-block px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-xs font-mono-num font-semibold text-[var(--accent-text)]">
               168 Butir - Pemetaan Minat &amp; Keterampilan
             </span>
             <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -103,9 +195,9 @@ export const SubtesDrillPage: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ '--stagger-i': 1 } as React.CSSProperties} className="surface-panel border-t-2 border-t-[var(--myasn-blue)] p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
+        <div style={{ '--stagger-i': 1 } as React.CSSProperties} className="surface-panel p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
           <div className="space-y-1.5">
-            <span className="text-xs font-mono-num font-semibold text-[var(--myasn-blue-text)]">
+            <span className="inline-block px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue-soft)] text-xs font-mono-num font-semibold text-[var(--myasn-blue-text)]">
               90 Butir - 45 Bakat Alami
             </span>
             <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -135,9 +227,9 @@ export const SubtesDrillPage: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ '--stagger-i': 2 } as React.CSSProperties} className="surface-panel border-t-2 border-t-[var(--game-gold)] p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
+        <div style={{ '--stagger-i': 2 } as React.CSSProperties} className="md:col-span-2 lg:col-span-1 surface-panel p-5 flex flex-col justify-between gap-4 card-lift stagger-item">
           <div className="space-y-1.5">
-            <span className="text-xs font-mono-num font-semibold text-[var(--status-warning-text)]">
+            <span className="inline-block px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-warning-soft)] text-xs font-mono-num font-semibold text-[var(--status-warning-text)]">
               25 Soal - 5 x 5 Cepat
             </span>
             <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -170,7 +262,9 @@ export const SubtesDrillPage: React.FC = () => {
                 {sectionTitle}
               </h3>
               <div className="surface-panel divide-y divide-[var(--border-subtle)] overflow-hidden">
-                {list.map((st) => (
+                {list.map((st) => {
+                  const fcSec = getFlashcardCardDurationSec(st);
+                  return (
                   <div
                     key={st.id}
                     className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 interactive-row transition-colors duration-100"
@@ -179,7 +273,7 @@ export const SubtesDrillPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-sm sm:text-base text-[var(--text-primary)]">{st.title}</span>
                         <span className="text-xs font-mono-num text-[var(--text-muted)]">
-                          {st.question_count} soal ({formatMinutesLabel(st.duration_sec)} resmi)
+                          {st.question_count} soal ({formatMinutesLabel(st.duration_sec)} resmi | ~{fcSec} dtk/soal)
                         </span>
                       </div>
                       <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
@@ -216,13 +310,14 @@ export const SubtesDrillPage: React.FC = () => {
                             `Flash Card: ${st.title}`
                           )
                         }
-                        className="btn btn-secondary btn-sm"
+                        className="btn btn-secondary btn-sm whitespace-nowrap"
                       >
-                        {launching === `fc_${st.id}` ? 'Menyiapkan...' : 'Flash Card'}
+                        {launching === `fc_${st.id}` ? 'Menyiapkan...' : `Flash (${fcSec}s/soal)`}
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           ))}

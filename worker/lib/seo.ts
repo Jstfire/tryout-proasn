@@ -32,8 +32,8 @@ export const PROASN_FAQ_ITEMS: Array<{ q: string; a: string }> = [
     a: 'Tersedia 5 paket unik (Paket A sampai E) mengikuti struktur proasn.bkn.go.id: 531 soal CAT BKN dalam 15 subtes (Potensi 270 soal/56 mnt, Mansoskul 9+36 soal/39 mnt, Literasi Digital 4x12 soal/24 mnt, Tripatha 48-48-60-12/18 mnt) ditambah 90 pernyataan slider Talent DNA (15 mnt) menjadi 621 butir dalam 152 menit (~2,5 jam, koridor SE Kepala BKN No. 6/2026 maks 180 mnt).',
   },
   {
-    q: 'Apa keunggulan mode Flash Card Kilat 20 detik per soal?',
-    a: 'Peserta tidak harus meluangkan waktu 152 menit penuh; seluruh 16 subtes (621 butir mencakup Potensi, Mansoskul, Literasi Digital, Tripatha RIASEC, dan Talent DNA) tampil berurutan satu soal per satu dengan soal diacak unik dari seluruh 5 paket (3.105 soal) tanpa pengulangan dalam satu sesi, batas 20 detik per soal, pembahasan instan, boleh berpindah aplikasi setelah soal terjawab, serta dapat diakhiri kapan saja.',
+    q: 'Apa keunggulan mode Flash Card Kilat adaptif?',
+    a: 'Peserta tidak harus meluangkan waktu 152 menit penuh; seluruh 16 subtes (621 butir mencakup Potensi, Mansoskul, Literasi Digital, Tripatha RIASEC, dan Talent DNA) tampil berurutan satu soal per satu dengan soal diacak unik dari seluruh 5 paket (3.105 soal) tanpa pengulangan dalam satu sesi, waktu per soal menyesuaikan tempo resmi subtes Simulasi Penuh (5-53 detik per soal), pembahasan instan, boleh berpindah aplikasi setelah soal terjawab, serta dapat diakhiri kapan saja.',
   },
   {
     q: 'Bagaimana format rapor profil ala MyASN yang ditampilkan setelah selesai?',
@@ -65,7 +65,7 @@ const SOFTWARE_APP_LD = {
   },
   featureList: [
     '5 Paket Simulasi Penuh (5 x 621 = 3.105 soal unik) dengan 16 subtes berantai resmi BKN 152 menit',
-    'Flash Card Kilat 20 detik per soal anti-ulang dengan pembahasan instan',
+    'Flash Card Kilat tempo adaptif sesuai Simulasi Penuh (5-53 detik/soal) anti-ulang dengan pembahasan instan',
     'Rapor Detail Kompetensi ala MyASN BKN (Mansoskul /4, SIMTA 4 desimal, Literasi Digital /5, JPM, 9-Box, RIASEC, Talent DNA)',
     'Mode Guest tanpa wajib daftar dan Leaderboard 6 kategori (Akumulasi Total, Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, Review Salah)',
   ],
@@ -311,7 +311,7 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
   if (cleanPath === '/AsesmenProASN') {
     const title = 'Tryout Asesmen ProASN 2026 Gratis (16 Subtes BKN & Rapor ala MyASN)';
     const description =
-      'Latihan Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: 5 paket simulasi 621 butir (531 soal CAT BKN + 90 slider Talent DNA) dalam 16 subtes resmi BKN 152 menit (3.105 soal unik), Flash Card 20 detik, Mansoskul, Literasi Digital, RIASEC & rapor ala MyASN.';
+      'Latihan Tryout Asesmen Profiling ASN (ProASN) 2026 gratis: 5 paket simulasi 621 butir (531 soal CAT BKN + 90 slider Talent DNA) dalam 16 subtes resmi BKN 152 menit (3.105 soal unik), Flash Card tempo adaptif, Mansoskul, Literasi Digital, RIASEC & rapor ala MyASN.';
     const canonical = `${ORIGIN}/AsesmenProASN`;
     return {
       status: 200,
@@ -366,7 +366,7 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
       ],
       preHydrationHtml: `${PREHYDRATION_NAV}<main>
 <h1>Tryout Asesmen ProASN 2026 Gratis - Simulasi 16 Subtes BKN &amp; Rapor ala MyASN</h1>
-<p>Portal latihan independen gratis (projek iseng dari <a href="https://github.com/Jstfire">Jstfire</a>, bukan situs resmi BKN) dengan bank soal 3.105 soal unik dalam 5 paket x 621 butir dan 16 subtes berantai berbatas waktu server (152 menit), Mode Guest tanpa wajib daftar, Flash Card 20 detik anti-ulang, dan pemetaan JPM, 9-Box Talenta, Mansoskul skala 4, Literasi Digital, Tripatha RIASEC, serta Talent DNA.</p>
+<p>Portal latihan independen gratis (projek iseng dari <a href="https://github.com/Jstfire">Jstfire</a>, bukan situs resmi BKN) dengan bank soal 3.105 soal unik dalam 5 paket x 621 butir dan 16 subtes berantai berbatas waktu server (152 menit), Mode Guest tanpa wajib daftar, Flash Card tempo adaptif (5-53 detik/soal sesuai subtes) anti-ulang, dan pemetaan JPM, 9-Box Talenta, Mansoskul skala 4, Literasi Digital, Tripatha RIASEC, serta Talent DNA.</p>
 <section><h2>Struktur 5 Bagian Utama ProASN (531 Soal CAT BKN + 90 Talent DNA = 621 Butir / 152 Menit)</h2>
 <ul>
 <li>1. Potensi Kognitif: 270 soal / 56 mnt (Matriks 3x3 6-pilihan 20, Numerik Dasar 30, Komparasi Cepat 150, Figural Rotasi 30, Pola Visual &amp; Verbal 40).</li>
@@ -384,7 +384,7 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
   if (cleanPath === '/') {
     const title = 'Tryout BuselData | Portal Tryout CAT Asesmen ProASN 2026 Gratis';
     const description =
-      'Portal tryout CAT independen gratis untuk Asesmen Profiling ASN (ProASN) 2026: 3.105 soal unik (5 paket x 621 butir dalam 16 subtes resmi BKN 152 menit), Flash Card 20 detik, pembahasan, dan rapor profil ala MyASN. Projek iseng dari Jstfire.';
+      'Portal tryout CAT independen gratis untuk Asesmen Profiling ASN (ProASN) 2026: 3.105 soal unik (5 paket x 621 butir dalam 16 subtes resmi BKN 152 menit), Flash Card tempo adaptif, pembahasan, dan rapor profil ala MyASN. Projek iseng dari Jstfire.';
     const canonical = `${ORIGIN}/`;
     return {
       status: 200,

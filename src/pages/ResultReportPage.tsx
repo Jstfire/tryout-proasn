@@ -40,6 +40,14 @@ import {
   XCircleIcon,
 } from '../components/Icons';
 
+const MODE_LABELS: Record<string, string> = {
+  simulasi_penuh: 'Simulasi Penuh',
+  flashcard: 'Flash Card',
+  blitz_sprint: 'Blitz Sprint',
+  subtes_drill: 'Drill Subtes',
+  review_salah: 'Review Salah',
+};
+
 const POTENSI_LABELS: Record<string, string> = {
   figural_matriks: 'Matriks Figural 3x3',
   numerik: 'Numerik & Pola Angka',
@@ -71,11 +79,11 @@ export const ResultReportPage: React.FC = () => {
     apiFetch(`/api/attempts/${attemptId}/result?review=1`)
       .then((res) => {
         setData(res);
-        if (res?.isGuest && !res?.isAdminView && !attemptId.startsWith('off_att_') && res?.attempt) {
+        if (res?.isGuest && !res?.isAdminView && res?.attempt) {
           const a = res.attempt;
           upsertLocalGuestAttempt({
             attemptId: a.id || attemptId,
-            guestToken: getGuestTokenForAttempt(attemptId) || getDeviceGuestToken() || '',
+            guestToken: attemptId.startsWith('off_att_') ? '' : getGuestTokenForAttempt(attemptId) || getDeviceGuestToken() || '',
             guestName: a.guestName || res.guestName || 'Guest',
             mode: a.mode,
             setId: a.setId ?? null,
@@ -304,6 +312,7 @@ export const ResultReportPage: React.FC = () => {
   }
 
   const att = data.attempt;
+  const modeLabel = MODE_LABELS[att.mode] || att.mode.replace('_', ' ');
   const isGuest: boolean = data.isGuest;
   const isAdminView: boolean = Boolean(data.isAdminView);
   const adminOwnerMeta = data.adminOwnerMeta as {
@@ -447,13 +456,13 @@ export const ResultReportPage: React.FC = () => {
         </div>
       )}
 
-      <header className="relative surface-panel border-t-2 border-t-[var(--accent-primary)] p-5 sm:p-6 space-y-4">
+      <header className="relative surface-panel p-5 sm:p-6 space-y-4">
         <BurstConfetti triggerKey={att.scoreOverall !== null && att.scoreOverall >= 70 ? 1 : 0} variant="victory" />
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-              <span className="font-semibold text-[var(--accent-text)] uppercase tracking-wide">
-                {att.mode.replace('_', ' ')}
+              <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)] uppercase tracking-wide">
+                {modeLabel}
               </span>
               {att.setId && (
                 <>
@@ -520,11 +529,11 @@ export const ResultReportPage: React.FC = () => {
               <div className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <div className="font-bold text-[var(--accent-text)]">
-                    {isGuest ? 'Simpan Hasil Guest Offline & Masuk Leaderboard Akun Login' : 'Mode Offline - Sinkronisasi Tertunda'}
+                    {isGuest ? `Simpan Hasil ${modeLabel} Offline & Masuk Leaderboard Akun Login` : 'Mode Offline - Sinkronisasi Tertunda'}
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                     {isGuest
-                      ? 'Login agar hasil latihan ini tersimpan permanen di Profil MyASN (dapat dilihat lagi kapan saja di perangkat mana pun) dan tercatat di Leaderboard atas nama akun login Anda, bukan Guest.'
+                      ? `Hasil ${modeLabel} ini hanya tersimpan sementara di perangkat ini (Mode Guest Offline). Silakan login agar hasil & pembahasan dapat dilihat kembali kapan saja di Profil MyASN dan masuk ke Leaderboard Akun Login atas nama Anda (bukan Guest).`
                       : 'Sesi dikerjakan di Mode Offline. Hasil akan otomatis diunggah ke akun & Leaderboard saat perangkat kembali online.'}
                   </p>
                   {claimFeedback && <p className="text-xs font-semibold text-[var(--accent-text)]">{claimFeedback}</p>}
@@ -574,7 +583,7 @@ export const ResultReportPage: React.FC = () => {
                   )}
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  Saat ini hasil hanya tersimpan sementara di browser ini (Mode Guest). Silakan login atau daftar agar hasil test &amp; pembahasan dapat dilihat kembali kapan saja di Profil MyASN, serta masuk ke Leaderboard utama atas nama akun login Anda (bukan Guest).
+                  Hasil {modeLabel} Anda saat ini hanya tersimpan sementara di browser/perangkat ini (Mode Guest). Silakan login atau daftar agar hasil test &amp; pembahasan dapat dilihat kembali kapan saja di Profil MyASN, serta masuk ke Leaderboard Akun Login atas nama Anda (bukan Guest).
                 </p>
                 {claimFeedback && <p className="text-xs font-semibold text-[var(--accent-text)]">{claimFeedback}</p>}
               </div>
@@ -708,7 +717,7 @@ export const ResultReportPage: React.FC = () => {
             <MyAsnDetailKompetensi
               detail={detail}
               riasec={riasec}
-              activityTitle={`Profiling Talenta ProASN - ${(att.setId || att.mode.replace('_', ' ')).toUpperCase()}`}
+              activityTitle={`Profiling Talenta ProASN - ${(att.setId || modeLabel).toUpperCase()}`}
               yearLabel={att.finishedAt ? String(new Date(att.finishedAt).getFullYear()) : '2026'}
               jpmPercent={att.jpmPercent}
             />
@@ -977,7 +986,7 @@ export const ResultReportPage: React.FC = () => {
                             'bg-[var(--status-danger)] text-white border-[var(--status-danger)]';
                         } else if (opt.tone === 'warning') {
                           activeCls =
-                            'bg-[var(--status-warning)] text-white border-[var(--status-warning)]';
+                            'bg-[var(--status-warning)] text-[var(--text-on-gold)] border-[var(--status-warning)]';
                         } else if (opt.tone === 'accent') {
                           activeCls =
                             'bg-[var(--accent-primary)] text-[var(--text-on-accent)] border-[var(--accent-primary)]';

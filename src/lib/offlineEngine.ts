@@ -5,6 +5,12 @@ import {
 } from '../../worker/lib/guest';
 import { computeMyAsnReport, type ScoredAnswerRow } from '../../worker/lib/scoring';
 import {
+  BLITZ_SPRINT_SUBTESTS,
+  computeFlashcardSpeedBonus,
+  computeQuestionsProportionalDurationSec,
+  getFlashcardCardDurationSec,
+} from '../../worker/lib/mode_timing';
+import {
   FLASHCARD_IDLE_MS,
   FLASHCARD_MAX_MS,
   applyAbandonmentToAttempt,
@@ -31,7 +37,6 @@ import {
   type OfflineSubtest,
 } from './offlineStore';
 
-const FLASHCARD_PER_Q_SEC = 20;
 const GRACE_MS = 2500;
 
 interface ApiErr extends Error {
@@ -118,7 +123,7 @@ function buildSequentialOfflineFlashcardSubtests(
       sectionCode: st.section_code,
       title: st.title,
       isScorable: st.is_scorable,
-      durationSec: picked.length * FLASHCARD_PER_Q_SEC,
+      durationSec: picked.length * getFlashcardCardDurationSec(st),
       questions: picked,
     });
   }
@@ -575,6 +580,7 @@ export async function handleOfflineApi<T = any>(
     }
 
     const bank = await requireOfflineBank();
+    const subtestById = new Map(bank.subtests.map((s) => [s.id, s]));
     const cachedUser = await getCachedAuthUser();
     const now = Date.now();
     const attemptId = `off_att_${randomHex(8)}`;
@@ -633,13 +639,7 @@ export async function handleOfflineApi<T = any>(
       const picked = shuffleArray(pool).slice(0, Math.min(desiredCount, pool.length));
       const isScorable =
         target === 'tripatha' || target === 'talent_dna' || (stMeta && stMeta.is_scorable === 0) ? 0 : 1;
-      const durationSec = stMeta
-        ? Math.max(45, Math.round((stMeta.duration_sec / Math.max(1, stMeta.question_count)) * picked.length))
-        : target === 'tripatha'
-        ? Math.max(90, Math.round((1080 / 168) * picked.length))
-        : target === 'talent_dna'
-        ? Math.max(90, Math.round((900 / 90) * picked.length))
-        : picked.length * (target.startsWith('mansoskul') ? 52 : target.startsWith('litdig') ? 30 : 14);
+      const durationSec = computeQuestionsProportionalDurationSec(picked, subtestById, 10);
       selectedSubtests.push({
         subtestId: target,
         sectionCode: stMeta?.section_code || target,
@@ -649,23 +649,17 @@ export async function handleOfflineApi<T = any>(
         questions: picked,
       });
     } else if (mode === 'blitz_sprint') {
-      const sprintConfigs: Array<{ id: string; sec: number }> = [
-        { id: 'pot_tes1_matriks', sec: 120 },
-        { id: 'pot_tes3_komparasi', sec: 60 },
-        { id: 'pot_tes2_numerik', sec: 120 },
-        { id: 'mansoskul_manajerial', sec: 240 },
-        { id: 'litdig_safety', sec: 150 },
-      ];
-      for (const cfg of sprintConfigs) {
+      for (const cfg of BLITZ_SPRINT_SUBTESTS) {
         const stMeta = bank.subtests.find((s) => s.id === cfg.id);
         if (!stMeta) continue;
-        const picked = shuffleArray(bank.bySubtest.get(cfg.id) || []).slice(0, 5);
+        const picked = shuffleArray(bank.bySubtest.get(cfg.id) || []).slice(0, cfg.count);
+        const durationSec = computeQuestionsProportionalDurationSec(picked, subtestById, 15);
         selectedSubtests.push({
           subtestId: cfg.id,
           sectionCode: stMeta.section_code,
           title: `Blitz: ${stMeta.title}`,
           isScorable: 1,
-          durationSec: cfg.sec,
+          durationSec,
           questions: picked,
         });
       }
@@ -709,7 +703,7 @@ export async function handleOfflineApi<T = any>(
         sectionCode: 'mixed',
         title: 'Review Soal Salah & Bookmark (Offline)',
         isScorable: 1,
-        durationSec: weakQuestions.length * 45,
+        durationSec: computeQuestionsProportionalDurationSec(weakQuestions, subtestById, 15),
         questions: weakQuestions,
       });
     }
@@ -914,9 +908,16 @@ export async function handleOfflineApi<T = any>(
           const done = await finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
           return { ok: true, status: 'completed', attemptId: done.id } as T;
         }
+        const q = bank.byId.get(item.question_id);
+        if (!q) {
+          const done = await finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
+          return { ok: true, status: 'completed', attemptId: done.id } as T;
+        }
+        const subtestById = new Map(bank.subtests.map((s) => [s.id, s]));
+        const defaultCardSec = getFlashcardCardDurationSec(subtestById.get(q.subtest_id));
         if (!item.served_at) {
           item.served_at = now;
-          item.expires_at = now + FLASHCARD_PER_Q_SEC * 1000;
+          item.expires_at = now + defaultCardSec * 1000;
           attempt.last_activity_at = now;
           attempt.expires_at = Math.min(attempt.started_at + FLASHCARD_MAX_MS, now + FLASHCARD_IDLE_MS);
           changed = true;
@@ -926,11 +927,10 @@ export async function handleOfflineApi<T = any>(
         }
         if (changed) await saveOfflineAttempt(attempt);
 
-        const q = bank.byId.get(item.question_id);
-        if (!q) {
-          const done = await finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
-          return { ok: true, status: 'completed', attemptId: done.id } as T;
-        }
+        const cardDurationSec =
+          item.served_at && item.expires_at
+            ? Math.max(1, Math.round((item.expires_at - item.served_at) / 1000))
+            : defaultCardSec;
         const flashActiveSub = attempt.subtests[attempt.current_subtest_idx] ?? activeSub;
         return {
           ok: true,
@@ -967,6 +967,7 @@ export async function handleOfflineApi<T = any>(
             answered: Boolean(item.answered_at),
             servedAt: item.served_at,
             expiresAt: item.expires_at,
+            cardDurationSec,
             isBookmarked: progressMap[item.question_id]?.bm === 1,
             feedback: buildItemFeedback(q, item, attempt.streak_current),
           },
@@ -1115,10 +1116,16 @@ export async function handleOfflineApi<T = any>(
       const q = bank.byId.get(item.question_id);
       if (!q) throw makeErr(404, 'Data soal tidak ditemukan');
 
+      const subtestById = new Map(bank.subtests.map((s) => [s.id, s]));
+      const cardDurationSec =
+        item.served_at && item.expires_at
+          ? Math.max(1, Math.round((item.expires_at - item.served_at) / 1000))
+          : getFlashcardCardDurationSec(subtestById.get(q.subtest_id));
+
       if (attempt.mode === 'flashcard') {
         if (item.answered_at) throw makeErr(409, 'Soal Flash Card sudah dijawab', 'ALREADY_ANSWERED');
         if (item.expires_at && now > item.expires_at + GRACE_MS) {
-          throw makeErr(409, 'Waktu 20 detik soal ini telah habis', 'QUESTION_EXPIRED');
+          throw makeErr(409, `Waktu ${cardDurationSec} detik soal ini telah habis`, 'QUESTION_EXPIRED');
         }
       } else {
         const sub = attempt.subtests[attempt.current_subtest_idx];
@@ -1162,9 +1169,11 @@ export async function handleOfflineApi<T = any>(
         isCorrect = canonicalKey === q.correct_option ? 1 : 0;
         earnedScore = isCorrect;
         if (isCorrect === 1) {
-          const elapsed = item.served_at ? Math.max(0, now - item.served_at) : cleanResponseMs ?? 10000;
+          const elapsed = item.served_at
+            ? Math.max(0, now - item.served_at)
+            : cleanResponseMs ?? Math.round((cardDurationSec * 1000) / 2);
           const speedBonus =
-            attempt.mode === 'flashcard' ? Math.max(0, Math.round((20000 - Math.min(elapsed, 20000)) / 400)) : 20;
+            attempt.mode === 'flashcard' ? computeFlashcardSpeedBonus(elapsed, cardDurationSec) : 20;
           earnedPoints = 100 + speedBonus;
         }
       }

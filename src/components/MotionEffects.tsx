@@ -220,7 +220,7 @@ export const UrgentTimeVignette: React.FC<{
       />
       <div
         aria-live="polite"
-        className="pointer-events-none fixed bottom-20 right-4 sm:right-6 z-40 px-3.5 py-2 rounded-[var(--radius-md)] bg-[var(--status-danger)] text-white shadow-[var(--shadow-modal)] flex items-center gap-2 countdown-digit-pop"
+        className="pointer-events-none fixed top-[5.5rem] sm:top-[6.25rem] right-3 sm:right-6 z-30 px-3 py-1.5 rounded-[var(--radius-md)] bg-[var(--status-danger)] text-white shadow-[var(--shadow-modal)] flex items-center gap-2 countdown-digit-pop"
         key={seconds}
       >
         <span className="text-[11px] font-semibold uppercase tracking-wider opacity-90">

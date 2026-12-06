@@ -389,7 +389,7 @@ export const MyProfilePage: React.FC = () => {
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter">
       <section className="surface-panel p-5 sm:p-6 space-y-3.5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             <UserAvatar
               avatarType={user.avatarType}
@@ -415,7 +415,7 @@ export const MyProfilePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap w-full md:w-auto gap-2.5 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap w-full lg:w-auto gap-2.5 shrink-0">
             <Link to={`/AsesmenProASN/profil/${user.username}`} className="btn btn-secondary btn-sm">
               Tampilan Publik
             </Link>
@@ -435,7 +435,7 @@ export const MyProfilePage: React.FC = () => {
         <div
           role="tablist"
           aria-label="Kategori rapor MyASN"
-          className="segmented-track grid grid-cols-3 md:inline-flex w-full md:w-fit"
+          className="segmented-track grid grid-cols-3 lg:inline-flex w-full lg:w-fit"
         >
           {PROFILE_TABS.map((t) => (
             <button
@@ -446,8 +446,8 @@ export const MyProfilePage: React.FC = () => {
               onClick={() => handleTabChange(t.id)}
               className="segmented-tab whitespace-nowrap text-center px-2 sm:px-3"
             >
-              <span className="md:hidden">{t.shortLabel}</span>
-              <span className="hidden md:inline">{t.label}</span>
+              <span className="lg:hidden">{t.shortLabel}</span>
+              <span className="hidden lg:inline">{t.label}</span>
             </button>
           ))}
         </div>
@@ -467,7 +467,7 @@ export const MyProfilePage: React.FC = () => {
       </div>
 
       {activeAttempts.length > 0 && (
-        <section aria-label="Sesi latihan aktif" className="surface-panel border-t-2 border-t-[var(--accent-primary)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section aria-label="Sesi latihan aktif" className="surface-panel border-[var(--accent-border)] bg-[var(--accent-soft)]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
             <div className="text-xs font-bold text-[var(--accent-text)]">
               Sesi Aktif Belum Diselesaikan ({activeAttempts.length})
@@ -591,7 +591,7 @@ export const MyProfilePage: React.FC = () => {
               {tab === 'simulasi'
                 ? 'Selesaikan satu paket Simulasi Penuh 16 subtes standar BKN untuk menampilkan rapor simulasi di tab ini.'
                 : tab === 'flashcard'
-                ? 'Mulai Flash Card Kilat (20 detik/soal lintas subtes) untuk melatih refleks cepat sekaligus menyimpan histori di tab ini.'
+                ? 'Mulai Flash Card Kilat (tempo adaptif 5-53 detik/soal sesuai subtes Simulasi Penuh) untuk melatih refleks cepat sekaligus menyimpan histori di tab ini.'
                 : tab === 'blitz'
                 ? 'Selesaikan sesi Blitz Sprint 25 soal cepat untuk memetakan akurasi lintas konteks di tab ini.'
                 : tab === 'drill'

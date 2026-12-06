@@ -148,6 +148,22 @@ export const SimulasiHubPage: React.FC = () => {
         </div>
       </header>
 
+      {!user && (
+        <div className="surface-panel border border-[var(--accent-border)] bg-[var(--accent-soft)]/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs font-bold text-[var(--accent-text)]">
+              Mode Guest: Hasil Simulasi &amp; Latihan Tersimpan Sementara di Perangkat Ini
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              Login atau daftar gratis agar hasil &amp; pembahasan dapat dibuka kapan saja di Profil MyASN dan masuk Leaderboard Akun Login atas nama Anda.
+            </p>
+          </div>
+          <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm shrink-0 w-fit">
+            Login &amp; Simpan Hasil
+          </Link>
+        </div>
+      )}
+
       {activeAttempts.map((act) => {
         const remSec = Math.max(0, Math.ceil((act.expiresAt - nowMs) / 1000));
         const pkgCode = act.setId ? act.setId.replace('set_', 'Paket ').toUpperCase() : 'Simulasi';
@@ -157,7 +173,7 @@ export const SimulasiHubPage: React.FC = () => {
             key={act.id}
             role="region"
             aria-label="Sesi Simulasi Aktif"
-            className="surface-panel border-t-2 border-t-[var(--accent-primary)] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5"
+            className="surface-panel border-[var(--accent-border)] bg-[var(--accent-soft)]/35 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5"
           >
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">

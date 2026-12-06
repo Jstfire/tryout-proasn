@@ -89,25 +89,6 @@ export const SimulasiPembahasanPage: React.FC = () => {
     }
   };
 
-  if (activeExamAttemptId) {
-    return (
-      <div className="max-w-lg mx-auto px-4 py-12">
-        <div className="surface-panel p-6 text-center space-y-4">
-          <AlertTriangleIcon className="w-10 h-10 text-[var(--status-warning-text)] mx-auto" />
-          <h1 className="font-display text-xl font-bold text-[var(--text-primary)]">
-            Mode Pembahasan Langsung Dikunci Sementara
-          </h1>
-          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-            Anda masih memiliki sesi Simulasi Penuh yang aktif untuk paket ini. Selesaikan simulasi terlebih dahulu untuk menjaga integritas asesmen.
-          </p>
-          <Link to="/AsesmenProASN/simulasi" className="btn btn-ink btn-sm">
-            Kembali ke Daftar Simulasi
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
   const enrichedQuestions = useMemo(
     () =>
       questions.map((q, idx) => ({
@@ -155,6 +136,25 @@ export const SimulasiPembahasanPage: React.FC = () => {
     }
     return Array.from(map.values());
   }, [enrichedQuestions, selectedCompKey]);
+
+  if (activeExamAttemptId) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-12">
+        <div className="surface-panel p-6 text-center space-y-4">
+          <AlertTriangleIcon className="w-10 h-10 text-[var(--status-warning-text)] mx-auto" />
+          <h1 className="font-display text-xl font-bold text-[var(--text-primary)]">
+            Mode Pembahasan Langsung Dikunci Sementara
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            Anda masih memiliki sesi Simulasi Penuh yang aktif untuk paket ini. Selesaikan simulasi terlebih dahulu untuk menjaga integritas asesmen.
+          </p>
+          <Link to="/AsesmenProASN/simulasi" className="btn btn-ink btn-sm">
+            Kembali ke Daftar Simulasi
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const containerCls = user
     ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter'

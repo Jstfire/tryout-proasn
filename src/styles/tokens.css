@@ -29,11 +29,11 @@
   --accent-border: #8FD1C5;
   --brand-body: #141923;
   --brand-accent: #0B7A6C;
-  --nav-accent-gradient: linear-gradient(90deg, #0B7A6C 0%, #0A8ED8 55%, #14B8A6 100%);
   --canvas-dot: rgba(20, 25, 35, 0.055);
 
   /* Game & Tactile Accent Tokens (Zero purple slop) */
-  --game-gold: #D97706;
+  --game-gold: #B45309;
+  --text-on-gold: #FFFFFF;
   --game-gold-soft: #FEF3C7;
   --game-opt-a: #0B7A6C;
   --game-opt-b: #0A8ED8;
@@ -77,8 +77,8 @@
   --chart-fill: rgba(11, 122, 108, 0.20);
 
   /* Official MyASN Kompetensi Chrome & Charts */
-  --myasn-blue: #0A8ED8;
-  --myasn-blue-text: #0275B8;
+  --myasn-blue: #0369A1;
+  --myasn-blue-text: #0369A1;
   --myasn-blue-soft: #EDF7FD;
   --myasn-blue-track: #D7EEF9;
   --myasn-blue-fill: rgba(10, 142, 216, 0.22);
@@ -181,11 +181,11 @@
   --accent-border: rgba(45, 212, 191, 0.38);
   --brand-body: #F1F5F9;
   --brand-accent: #2DD4BF;
-  --nav-accent-gradient: linear-gradient(90deg, #14B8A6 0%, #38BDF8 55%, #2DD4BF 100%);
   --canvas-dot: rgba(148, 163, 184, 0.065);
 
   /* Game & Tactile Accent Tokens (Dark) */
   --game-gold: #F59E0B;
+  --text-on-gold: #0B1220;
   --game-gold-soft: rgba(245, 158, 11, 0.16);
   --game-opt-a: #14B8A6;
   --game-opt-b: #38BDF8;
@@ -226,7 +226,7 @@
   --chart-fill: rgba(45, 212, 191, 0.22);
 
   /* Official MyASN Kompetensi Chrome & Charts (Dark) */
-  --myasn-blue: #0284C7;
+  --myasn-blue: #0369A1;
   --myasn-blue-text: #38BDF8;
   --myasn-blue-soft: rgba(56, 189, 248, 0.12);
   --myasn-blue-track: rgba(56, 189, 248, 0.22);

@@ -1183,7 +1183,7 @@ export const SuperadminPage: React.FC = () => {
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter">
       {/* Header */}
-      <header className="surface-panel p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t-2 border-t-[var(--accent-primary)]">
+      <header className="surface-panel p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-text)] font-bold uppercase tracking-wide">

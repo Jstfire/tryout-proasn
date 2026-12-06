@@ -49,7 +49,7 @@ export const Navbar: React.FC = () => {
                   <span
                     className={`inline-flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3.5 py-2 rounded-[var(--radius-sm)] transition-[background-color,color] duration-150 whitespace-nowrap ${
                       active
-                        ? 'text-[var(--accent-text)] font-bold bg-[var(--accent-soft)]/70'
+                        ? 'text-[var(--accent-text)] font-bold bg-[var(--accent-soft)] ring-1 ring-inset ring-[var(--accent-border)]/70'
                         : 'text-[var(--text-secondary)] font-medium group-hover:text-[var(--text-primary)] group-hover:bg-[var(--surface-hover)]'
                     }`}
                   >
@@ -62,12 +62,6 @@ export const Navbar: React.FC = () => {
                     />
                     <span>{it.label}</span>
                   </span>
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute bottom-0 inset-x-2 lg:inset-x-2.5 h-[2.5px] rounded-t-full bg-[var(--accent-primary)] nav-indicator-in"
-                    />
-                  )}
                 </Link>
               );
             })}
@@ -109,12 +103,6 @@ export const Navbar: React.FC = () => {
                   active ? 'text-[var(--accent-text)]' : 'text-[var(--text-secondary)]'
                 }`}
               >
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2.5px] rounded-b-full bg-[var(--accent-primary)] nav-indicator-in"
-                  />
-                )}
                 <span
                   className={`px-3.5 py-1 rounded-full transition-colors duration-150 ${
                     active ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]' : ''

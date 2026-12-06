@@ -93,6 +93,7 @@ export interface ActiveQuestion {
   answered: boolean;
   servedAt?: number;
   expiresAt?: number;
+  cardDurationSec?: number;
   isBookmarked?: boolean;
   feedback?: QuestionFeedback | null;
 }

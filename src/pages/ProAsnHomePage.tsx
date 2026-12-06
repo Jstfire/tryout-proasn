@@ -154,7 +154,7 @@ export const ProAsnHomePage: React.FC = () => {
                 onClick={() => quickStart('flashcard', 'all', 621, 'Flash Card Kilat (621 Butir)')}
                 className="btn btn-secondary"
               >
-                {launching === 'flashcard' ? 'Menyiapkan Deck...' : 'Latihan Flash Card (20 dtk/soal)'}
+                {launching === 'flashcard' ? 'Menyiapkan Deck...' : 'Latihan Flash Card (Tempo Asli)'}
               </button>
             </div>
           </div>
@@ -282,8 +282,9 @@ export const ProAsnHomePage: React.FC = () => {
       <OfflineReadyCard />
 
       {user && activeAttempts.length > 0 && (
-        <section aria-label="Sesi latihan aktif" className="surface-panel border-t-2 border-t-[var(--accent-primary)] p-4 sm:p-5 space-y-2.5">
-          <div className="text-xs font-bold uppercase tracking-wide text-[var(--accent-text)]">
+        <section aria-label="Sesi latihan aktif" className="surface-panel border-[var(--accent-border)] bg-[var(--accent-soft)]/35 p-4 sm:p-5 space-y-2.5">
+          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[var(--accent-text)]">
+            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[var(--accent-primary)]" />
             Sesi Latihan Belum Diselesaikan ({activeAttempts.length})
           </div>
           <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-[var(--radius-md)] overflow-hidden bg-[var(--surface-page)]">
@@ -330,7 +331,7 @@ export const ProAsnHomePage: React.FC = () => {
                 Riwayat Latihan Guest di Perangkat Ini ({localAttempts.length})
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
-                Buka kembali rapor dan pembahasan Anda di tab/perangkat ini, atau login untuk menyimpannya permanen ke akun Anda.
+                Seluruh hasil latihan Mode Guest (Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, &amp; Review Salah) tersimpan sementara di perangkat ini. Masuk/daftar agar tersimpan permanen di Profil MyASN dan masuk Leaderboard Akun Login.
               </p>
             </div>
             <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm shrink-0 w-fit">
@@ -359,6 +360,11 @@ export const ProAsnHomePage: React.FC = () => {
                       <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] text-[11px] font-medium text-[var(--text-secondary)]">
                         {a.guestName}
                       </span>
+                      {a.attemptId.startsWith('off_att_') && (
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[11px] font-semibold text-[var(--status-info-text)]">
+                          Offline
+                        </span>
+                      )}
                       {a.integrityStatus === 'flagged' && (
                         <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] text-[11px] font-bold text-[var(--status-danger-text)]">
                           Flagged (Privat)
@@ -391,9 +397,13 @@ export const ProAsnHomePage: React.FC = () => {
                         Hasil &amp; Pembahasan
                       </Link>
                     ) : (
-                      <Link to={`/AsesmenProASN/exam/${a.attemptId}`} className="btn btn-ink btn-sm">
+                      <button
+                        type="button"
+                        onClick={() => void handleResumeActive(a.attemptId)}
+                        className="btn btn-ink btn-sm"
+                      >
                         Lanjutkan
-                      </Link>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -415,10 +425,12 @@ export const ProAsnHomePage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 surface-panel border-t-2 border-t-[var(--accent-primary)] p-5 flex flex-col justify-between gap-4 card-lift">
+          <div className="lg:col-span-7 surface-panel p-5 flex flex-col justify-between gap-4 card-lift">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-[var(--accent-text)]">Simulasi Utama</span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold">
+                  Simulasi Utama
+                </span>
                 <span className="text-xs font-mono-num text-[var(--text-muted)]">5 Paket A - E</span>
               </div>
               <h3 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
@@ -439,17 +451,19 @@ export const ProAsnHomePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="lg:col-span-5 surface-panel border-t-2 border-t-[var(--game-gold)] p-5 flex flex-col justify-between gap-4 card-lift">
+          <div className="lg:col-span-5 surface-panel p-5 flex flex-col justify-between gap-4 card-lift">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-[var(--status-warning-text)]">Tempo 20 Detik</span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] text-xs font-semibold">
+                  Tempo Sesuai Subtes
+                </span>
                 <span className="text-xs font-mono-num text-[var(--text-muted)]">621 butir / 16 subtes berurutan</span>
               </div>
               <h3 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
-                Flash Card Kilat
+                Flash Card Kilat (5 - 53 dtk/soal)
               </h3>
               <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                Sama seperti Simulasi Penuh (16 subtes berurutan termasuk Tripatha &amp; Talent DNA) dengan soal acak unik dari seluruh 5 paket (3.105 soal) tanpa pengulangan dalam satu sesi, jeda aman untuk pindah aplikasi setelah menjawab, dan bisa diakhiri kapan saja.
+                Sama seperti Simulasi Penuh (16 subtes berurutan termasuk Tripatha &amp; Talent DNA) dengan batas waktu per soal mengikuti tempo asli Simulasi Penuh (mis. Komparasi 5 dtk, Matriks 42 dtk, Mansoskul 52 dtk), soal acak anti-ulang dari 5 paket, jeda aman setelah menjawab, dan bisa diakhiri kapan saja.
               </p>
             </div>
             <div className="pt-3 border-t border-[var(--border-subtle)]">
@@ -470,7 +484,7 @@ export const ProAsnHomePage: React.FC = () => {
             <div className="space-y-0.5 max-w-2xl">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-bold text-sm sm:text-base text-[var(--text-primary)]">Blitz Sprint Adaptasi Subtes</h3>
-                <span className="text-xs font-mono-num text-[var(--text-muted)]">25 soal / ~11 menit</span>
+                <span className="text-xs font-mono-num text-[var(--text-muted)]">25 soal / ~13 menit (tempo asli)</span>
               </div>
               <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
                 Latihan kilat 5 Matriks 3x3 (A-F), 5 Komparasi Angka, 5 Numerik Dasar, 5 Mansoskul SJT, dan 5 Literasi Digital berurutan.
@@ -651,8 +665,8 @@ export const ProAsnHomePage: React.FC = () => {
               a: 'Tersedia 5 paket unik (Paket A sampai E) mengikuti struktur proasn.bkn.go.id: 531 soal CAT BKN dalam 15 subtes (Potensi 270 soal/56 mnt, Mansoskul 9+36 soal/39 mnt, Literasi Digital 4x12 soal/24 mnt, Tripatha 48-48-60-12/18 mnt) ditambah 90 pernyataan slider Talent DNA (15 mnt) menjadi 621 butir dalam 152 menit (~2,5 jam, koridor SE Kepala BKN No. 6/2026 maks 180 mnt).',
             },
             {
-              q: 'Apa keunggulan mode Flash Card Kilat 20 detik per soal?',
-              a: 'Peserta tidak harus meluangkan waktu 152 menit penuh; seluruh 16 subtes (621 butir mencakup Potensi, Mansoskul, Literasi Digital, Tripatha RIASEC, dan Talent DNA) tampil berurutan satu soal per satu dengan soal diacak unik dari seluruh 5 paket (3.105 soal) tanpa pengulangan dalam satu sesi, batas 20 detik per soal, pembahasan instan, boleh berpindah aplikasi setelah soal terjawab, serta dapat diakhiri kapan saja.',
+              q: 'Apa keunggulan mode Flash Card Kilat adaptif sesuai subtes?',
+              a: 'Peserta tidak harus meluangkan waktu 152 menit penuh; seluruh 16 subtes (621 butir mencakup Potensi, Mansoskul, Literasi Digital, Tripatha RIASEC, dan Talent DNA) tampil berurutan satu soal per satu dengan soal diacak unik dari seluruh 5 paket (3.105 soal) tanpa pengulangan dalam satu sesi, waktu per soal mengikuti tempo resmi Simulasi Penuh (5-53 detik/soal), pembahasan instan, boleh berpindah aplikasi setelah soal terjawab, serta dapat diakhiri kapan saja.',
             },
             {
               q: 'Bagaimana format rapor profil ala MyASN yang ditampilkan setelah selesai?',

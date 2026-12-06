@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, formatDurationClock, formatMinutesLabel, getStoredNonce, saveAttemptNonce } from '../lib/api';
+import { getFlashcardUrgencyThresholds } from '../../worker/lib/mode_timing';
 import { updateLocalGuestAttempt } from '../lib/guestPersistence';
 import { soundEngine } from '../lib/sound';
 import { useExamIntegrity } from '../lib/anticheat';
@@ -397,14 +398,16 @@ export const ExamArenaPage: React.FC = () => {
         const rem = Math.max(0, Math.ceil((currentCard.expiresAt - estServerNow) / 1000));
         setRemainingSec(rem);
 
-        const urgent = rem <= 7;
+        const cardSec = currentCard.cardDurationSec ?? 20;
+        const { urgentSec, criticalSec } = getFlashcardUrgencyThresholds(cardSec);
+        const urgent = rem <= urgentSec;
         soundEngine.setUrgencyMode(urgent);
 
         const tickKey = `fc:${currentCard.itemId}:${rem}`;
         if (tickKey !== lastTickKeyRef.current) {
           lastTickKeyRef.current = tickKey;
-          if (rem >= 1 && rem <= 7) {
-            soundEngine.playCountdownTick(rem, rem <= 4);
+          if (rem >= 1 && rem <= urgentSec) {
+            soundEngine.playCountdownTick(rem, rem <= criticalSec);
           } else if (rem === 0) {
             soundEngine.playTimeUp();
           }
@@ -426,7 +429,13 @@ export const ExamArenaPage: React.FC = () => {
         const rem = Math.max(0, Math.ceil((activeSubtest.deadline_at - estServerNow) / 1000));
         setRemainingSec(rem);
 
-        const urgentThreshold = activeSubtest.duration_sec <= 90 ? 15 : 45;
+        const urgentThreshold =
+          activeSubtest.duration_sec <= 30
+            ? Math.max(5, Math.round(activeSubtest.duration_sec * 0.25))
+            : activeSubtest.duration_sec <= 90
+            ? 15
+            : 45;
+        const finalSoundLimit = activeSubtest.duration_sec <= 30 ? 5 : 10;
         const isSubUrgent = rem <= urgentThreshold;
         soundEngine.setUrgencyMode(rem <= 15);
 
@@ -450,7 +459,7 @@ export const ExamArenaPage: React.FC = () => {
             soundEngine.playTimerWarning('15s');
             setTimeWarnBanner('WAKTU KRITIS: 15 detik tersisa!');
             setTimeout(() => setTimeWarnBanner(''), 4500);
-          } else if (rem >= 1 && rem <= 10) {
+          } else if (rem >= 1 && rem <= finalSoundLimit) {
             soundEngine.playCountdownTick(rem, rem <= 5);
           } else if (rem === 0) {
             soundEngine.playTimeUp();
@@ -481,6 +490,7 @@ export const ExamArenaPage: React.FC = () => {
     activeSubtest?.status,
     activeSubtest?.subtest_idx,
     activeSubtest?.duration_sec,
+    currentCard?.cardDurationSec,
     attemptExpiresAt,
     serverSkewMs,
     flashFeedback,
@@ -1135,15 +1145,25 @@ export const ExamArenaPage: React.FC = () => {
   }
 
   const isTimedUjian = mode === 'flashcard' || mode !== 'simulasi_penuh' || viewPhase === 'ujian';
+  const flashCardMaxSec = currentCard?.cardDurationSec ?? 20;
+  const { urgentSec: flashUrgentSec, criticalSec: flashCriticalSec } =
+    getFlashcardUrgencyThresholds(flashCardMaxSec);
+  const subUrgentSec =
+    activeSubtest?.duration_sec && activeSubtest.duration_sec <= 30
+      ? Math.max(5, Math.round(activeSubtest.duration_sec * 0.25))
+      : activeSubtest?.duration_sec && activeSubtest.duration_sec <= 90
+      ? 15
+      : 45;
+  const subFinalSec = activeSubtest?.duration_sec && activeSubtest.duration_sec <= 30 ? 5 : 10;
   const isUrgent =
     isTimedUjian &&
     !isFlashPaused &&
-    remainingSec <= (mode === 'flashcard' ? 5 : activeSubtest?.duration_sec && activeSubtest.duration_sec <= 90 ? 15 : 45);
+    remainingSec <= (mode === 'flashcard' ? flashUrgentSec : subUrgentSec);
   const isFinalCountdown =
     isTimedUjian &&
     !isFlashPaused &&
-    ((mode === 'flashcard' && remainingSec <= 5) ||
-      (mode !== 'flashcard' && activeSubtest?.status === 'active' && remainingSec <= 10));
+    ((mode === 'flashcard' && remainingSec <= flashCriticalSec) ||
+      (mode !== 'flashcard' && activeSubtest?.status === 'active' && remainingSec <= subFinalSec));
 
   const flashGlobalNum = currentItemIdx + 1;
   const flashSubNum = (currentCard?.itemOrder ?? 0) + 1;
@@ -1225,7 +1245,7 @@ export const ExamArenaPage: React.FC = () => {
                   <>
                     <TimerRing
                       seconds={remainingSec}
-                      maxSeconds={mode === 'flashcard' ? 20 : activeSubtest?.duration_sec || 600}
+                      maxSeconds={mode === 'flashcard' ? flashCardMaxSec : activeSubtest?.duration_sec || 600}
                       urgent={isUrgent}
                     />
                     <span>{mode === 'flashcard' ? `${remainingSec}s` : formatDurationClock(remainingSec)}</span>
@@ -1269,7 +1289,7 @@ export const ExamArenaPage: React.FC = () => {
         {/* Official BKN Green/Amber Subtest Progress Bar during ujian */}
         {isTimedUjian && (
           <div className="max-w-5xl mx-auto px-3 sm:px-6 pb-2">
-            <div className="h-5 rounded-[var(--radius-xs)] overflow-hidden bg-[var(--game-gold)]/85 border border-[var(--border-subtle)] relative flex items-center justify-center">
+            <div className="h-5 rounded-[var(--radius-xs)] overflow-hidden bg-[#92540A] border border-[var(--border-subtle)] relative flex items-center justify-center">
               <div
                 className="absolute inset-y-0 left-0 bg-[var(--status-success)] transition-[width] duration-300 ease-[var(--ease-out)]"
                 style={{ width: `${subtestProgressPct}%` }}
@@ -1320,7 +1340,7 @@ export const ExamArenaPage: React.FC = () => {
         )}
 
         {timeWarnBanner && (
-          <div role="status" className="rounded-[var(--radius-sm)] bg-[var(--status-warning)] text-white px-4 py-2 text-xs sm:text-sm font-bold flex items-center gap-2 subtest-warp-in">
+          <div role="status" className="rounded-[var(--radius-sm)] bg-[var(--status-warning-soft)] border border-[var(--status-warning-border)] text-[var(--status-warning-text)] px-4 py-2 text-xs sm:text-sm font-bold flex items-center gap-2 subtest-warp-in">
             <ClockIcon className="w-4 h-4 shrink-0" />
             <span>{timeWarnBanner}</span>
           </div>
@@ -1353,7 +1373,7 @@ export const ExamArenaPage: React.FC = () => {
       {/* VIEW 1 (Official BKN Simulasi Penuh): Halaman Daftar Tes Berurutan */}
       {mode === 'simulasi_penuh' && viewPhase === 'daftar_tes' && (
         <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-4 space-y-4 enter-panel">
-          <div className="surface-panel p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t-2 border-t-[var(--status-danger)]">
+          <div className="surface-panel p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide">
                 <ListChecksIcon className="w-4 h-4 text-[var(--accent-text)]" />
@@ -1532,7 +1552,7 @@ export const ExamArenaPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowInstructions((v) => !v)}
-                  className="min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] bg-[var(--game-gold)] text-white text-xs font-bold hover:opacity-95"
+                  className="min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] bg-[var(--game-gold)] text-[var(--text-on-gold)] text-xs font-bold hover:opacity-95"
                 >
                   {showInstructions ? 'Tutup Instruksi' : 'Buka Instruksi'}
                 </button>
@@ -1556,6 +1576,11 @@ export const ExamArenaPage: React.FC = () => {
                   ? `${SECTION_SHORT_LABELS[activeQuestion.sectionCode] || activeQuestion.sectionCode} - ${activeQuestion.subCategory.replace(/_/g, ' ')}`
                   : activeQuestion.subCategory.replace(/_/g, ' ')}
               </span>
+              {mode === 'flashcard' && (
+                <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-mono-num text-[11px] font-semibold">
+                  Tempo {flashCardMaxSec} dtk/soal
+                </span>
+              )}
               {mode === 'simulasi_penuh' && integrityStatus === 'flagged' ? (
                 <button
                   type="button"

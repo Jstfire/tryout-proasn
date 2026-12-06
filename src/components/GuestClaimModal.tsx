@@ -61,7 +61,7 @@ export const GuestClaimModal: React.FC = () => {
 
       const guestTokens = getAllKnownGuestTokens();
       const localAttempts = loadLocalGuestAttempts();
-      const localIds = localAttempts.map((a) => a.attemptId);
+      const localIds = localAttempts.filter((a) => !a.attemptId.startsWith('off_att_')).map((a) => a.attemptId);
 
       const offlineUnsynced = await listUnsyncedOfflineAttempts().catch(() => []);
       const offlineGuest = offlineUnsynced.filter((a) => a.user_id === null && a.answered_count > 0);
@@ -253,7 +253,7 @@ export const GuestClaimModal: React.FC = () => {
       {toastText && (
         <div
           role="status"
-          className="fixed bottom-20 md:bottom-5 right-4 left-4 sm:left-auto sm:max-w-md z-40 rounded-[var(--radius-md)] border border-[var(--border-accent)] bg-[var(--surface-card)] shadow-[var(--shadow-lg)] p-3.5 flex items-start justify-between gap-3 text-xs"
+          className="fixed bottom-20 md:bottom-5 right-4 left-4 sm:left-auto sm:max-w-md z-40 rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--surface-card)] shadow-[var(--shadow-modal)] p-3.5 flex items-start justify-between gap-3 text-xs"
         >
           <div className="flex items-start gap-2.5 min-w-0">
             <CheckCircleIcon className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
@@ -278,12 +278,12 @@ export const GuestClaimModal: React.FC = () => {
         user &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
+          <div className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
             <div
               role="dialog"
               aria-modal="true"
               aria-labelledby="guest-claim-title"
-              className="w-full max-w-lg surface-panel shadow-[var(--shadow-lg)] p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto"
+              className="w-full max-w-lg surface-panel shadow-[var(--shadow-modal)] p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto"
             >
               <div className="flex items-start gap-3">
                 <div className="w-9 h-9 rounded-[var(--radius-sm)] bg-[var(--accent-soft)] text-[var(--accent-text)] flex items-center justify-center shrink-0">

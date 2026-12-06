@@ -180,11 +180,11 @@ export const LeaderboardPage: React.FC = () => {
         {participant === 'all' ? (
           <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
             <span className="inline-flex items-center gap-1.5 font-medium">
-              <span className="w-3 h-3 rounded-[3px] bg-[var(--accent-soft)] border border-[var(--accent-primary)] shrink-0" aria-hidden="true" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)] shrink-0" aria-hidden="true" />
               <span className="text-[var(--accent-text)] font-semibold">Akun Login</span>
             </span>
             <span className="inline-flex items-center gap-1.5 font-medium">
-              <span className="w-3 h-3 rounded-[3px] bg-[var(--status-warning-soft)] border border-[var(--status-warning)] shrink-0" aria-hidden="true" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--status-warning)] shrink-0" aria-hidden="true" />
               <span className="text-[var(--status-warning-text)] font-semibold">Guest</span>
             </span>
           </div>
@@ -311,7 +311,7 @@ export const LeaderboardPage: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-5 enter-panel">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-4">
             {entries.slice(0, 3).map((e, idx) => {
               const isGuest = Boolean(e.isGuest || !e.username);
               const isCombined = participant === 'all';
@@ -319,8 +319,10 @@ export const LeaderboardPage: React.FC = () => {
                 ? isGuest
                   ? 'bg-[var(--status-warning-soft)] border-[var(--status-warning-border)]'
                   : 'bg-[var(--accent-soft)] border-[var(--accent-border)]'
+                : idx === 0
+                ? 'bg-[var(--surface-card)] border-[var(--status-warning-border)]'
                 : 'bg-[var(--surface-card)] border-[var(--border-subtle)]';
-              const topAccent = idx === 0 ? 'md:col-span-6 border-t-2 border-t-[var(--game-gold)]' : 'md:col-span-3';
+              const topAccent = idx === 0 ? 'md:col-span-2 xl:col-span-6' : 'md:col-span-1 xl:col-span-3';
               const cardCls = `${topAccent} ${toneSurface} rounded-[var(--radius-lg)] border p-4 sm:p-5 flex items-center gap-4 stagger-item ${
                 isGuest ? '' : 'card-lift'
               }`;
@@ -336,7 +338,7 @@ export const LeaderboardPage: React.FC = () => {
                     <span
                       className={`absolute -bottom-1 -right-1 w-6 h-6 rounded-full text-xs font-extrabold font-mono-num flex items-center justify-center border-2 border-[var(--surface-card)] ${
                         idx === 0
-                          ? 'bg-[var(--game-gold)] text-white'
+                          ? 'bg-[var(--game-gold)] text-[var(--text-on-gold)]'
                           : idx === 1
                           ? 'bg-[var(--border-strong)] text-[var(--text-primary)]'
                           : 'bg-[var(--surface-ink)] text-[var(--text-on-ink)]'
@@ -350,16 +352,18 @@ export const LeaderboardPage: React.FC = () => {
                       <span className="font-bold text-sm sm:text-base text-[var(--text-primary)] truncate">{e.name}</span>
                       {isGuest ? (
                         <span
-                          className={`px-1.5 py-0.5 rounded-[var(--radius-xs)] border text-[10px] font-semibold shrink-0 ${
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-xs)] border text-[10px] font-semibold shrink-0 whitespace-nowrap ${
                             isCombined
                               ? 'bg-[var(--surface-card)] border-[var(--status-warning-border)] text-[var(--status-warning-text)]'
                               : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
                           }`}
                         >
+                          {isCombined && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--status-warning)]" />}
                           Guest
                         </span>
                       ) : isCombined ? (
-                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[10px] font-semibold text-[var(--accent-text)] shrink-0">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[10px] font-semibold text-[var(--accent-text)] shrink-0 whitespace-nowrap">
+                          <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
                           Akun Login
                         </span>
                       ) : null}
@@ -400,14 +404,14 @@ export const LeaderboardPage: React.FC = () => {
           </div>
 
           <div className="surface-panel overflow-hidden">
-            <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+            <div className="lg:hidden divide-y divide-[var(--border-subtle)]">
               {entries.map((e) => {
                 const isGuest = Boolean(e.isGuest || !e.username);
                 const isCombined = participant === 'all';
                 const mobileRowTone = isCombined
                   ? isGuest
-                    ? 'bg-[var(--status-warning-soft)] border-l-[3px] border-l-[var(--status-warning)]'
-                    : 'bg-[var(--accent-soft)] border-l-[3px] border-l-[var(--accent-primary)]'
+                    ? 'bg-[var(--status-warning-soft)]'
+                    : 'bg-[var(--accent-soft)]'
                   : '';
                 const rowBody = (
                   <>
@@ -421,16 +425,18 @@ export const LeaderboardPage: React.FC = () => {
                           <span className="font-semibold text-xs text-[var(--text-primary)] truncate">{e.name}</span>
                           {isGuest ? (
                             <span
-                              className={`px-1.5 py-0.5 rounded-[var(--radius-xs)] border text-[10px] font-semibold shrink-0 ${
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-xs)] border text-[10px] font-semibold shrink-0 whitespace-nowrap ${
                                 isCombined
                                   ? 'bg-[var(--surface-card)] border-[var(--status-warning-border)] text-[var(--status-warning-text)]'
                                   : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
                               }`}
                             >
+                              {isCombined && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--status-warning)]" />}
                               Guest
                             </span>
                           ) : isCombined ? (
-                            <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[10px] font-semibold text-[var(--accent-text)] shrink-0">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[10px] font-semibold text-[var(--accent-text)] shrink-0 whitespace-nowrap">
+                              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
                               Akun Login
                             </span>
                           ) : null}
@@ -471,7 +477,7 @@ export const LeaderboardPage: React.FC = () => {
               })}
             </div>
 
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                   <tr>
@@ -492,14 +498,9 @@ export const LeaderboardPage: React.FC = () => {
                         ? 'bg-[var(--status-warning-soft)]'
                         : 'bg-[var(--accent-soft)]'
                       : 'interactive-row';
-                    const firstCellAccent = isCombined
-                      ? isGuest
-                        ? 'border-l-[3px] border-l-[var(--status-warning)]'
-                        : 'border-l-[3px] border-l-[var(--accent-primary)]'
-                      : '';
                     return (
                       <tr key={`${e.userId}-${e.attemptId || e.rank}`} className={`${rowToneCls} transition-colors duration-100`}>
-                        <td className={`py-2.5 px-4 font-mono-num font-bold text-[var(--text-primary)] ${firstCellAccent}`}>#{e.rank}</td>
+                        <td className="py-2.5 px-4 font-mono-num font-bold text-[var(--text-primary)]">#{e.rank}</td>
                         <td className="py-2.5 px-4">
                           {isGuest ? (
                             <div className="flex items-center gap-2.5">
@@ -508,12 +509,13 @@ export const LeaderboardPage: React.FC = () => {
                                 <div className="flex items-center gap-1.5">
                                   <span className="font-semibold text-[var(--text-primary)]">{e.name}</span>
                                   <span
-                                    className={`px-1.5 py-0.5 rounded-[var(--radius-xs)] border text-[10px] font-semibold ${
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-xs)] border text-[10px] font-semibold shrink-0 whitespace-nowrap ${
                                       isCombined
                                         ? 'bg-[var(--surface-card)] border-[var(--status-warning-border)] text-[var(--status-warning-text)]'
                                         : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
                                     }`}
                                   >
+                                    {isCombined && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--status-warning)]" />}
                                     Guest
                                   </span>
                                 </div>
@@ -529,7 +531,8 @@ export const LeaderboardPage: React.FC = () => {
                                     {e.name}
                                   </span>
                                   {isCombined && (
-                                    <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[10px] font-semibold text-[var(--accent-text)]">
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[10px] font-semibold text-[var(--accent-text)] shrink-0 whitespace-nowrap">
+                                      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
                                       Akun Login
                                     </span>
                                   )}

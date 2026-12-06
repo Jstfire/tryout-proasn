@@ -432,8 +432,8 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
               }}
               className="py-2.5 sm:py-3 px-2 text-center text-xs sm:text-sm font-semibold border-b-2 transition-colors duration-150"
             >
-              <span className="sm:hidden">{t.shortLabel}</span>
-              <span className="hidden sm:inline">{t.label}</span>
+              <span className="md:hidden">{t.shortLabel}</span>
+              <span className="hidden md:inline">{t.label}</span>
             </button>
           );
         })}

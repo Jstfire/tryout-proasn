@@ -90,17 +90,6 @@
   position: sticky;
 }
 
-.nav-elevated::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2.5px;
-  background: var(--nav-accent-gradient);
-  pointer-events: none;
-}
-
 .bar-glass {
   background-color: var(--surface-card-blur);
   box-shadow: 0 -4px 18px -4px rgba(15, 23, 42, 0.09);
