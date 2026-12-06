@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import type { AppVariables, Env, QuestionRow, UserRow } from '../types';
+import type { AppVariables, AttemptRow, Env, QuestionRow, UserRow } from '../types';
 import { getQuestionBank, type QuestionBankCache } from '../lib/question_cache';
 import {
   GUEST_TOKEN_REGEX,
@@ -324,6 +324,68 @@ function toGuestSummaryPayload(a: StoredAttempt) {
   };
 }
 
+async function loadD1AttemptFallback(env: Env, attemptId: string): Promise<StoredAttempt | null> {
+  try {
+    const row = await env.DB.prepare('SELECT * FROM attempts WHERE id = ? LIMIT 1')
+      .bind(attemptId)
+      .first<AttemptRow>();
+    if (!row) return null;
+
+    const [subRes, itemRes, evRes] = await Promise.all([
+      env.DB.prepare('SELECT * FROM attempt_subtests WHERE attempt_id = ? ORDER BY subtest_idx ASC')
+        .bind(attemptId)
+        .all<StoredSubtest>(),
+      env.DB.prepare('SELECT * FROM attempt_items WHERE attempt_id = ? ORDER BY subtest_idx ASC, item_order ASC')
+        .bind(attemptId)
+        .all<StoredAttemptItem>(),
+      env.DB.prepare('SELECT id, event_type, detail, created_at FROM integrity_events WHERE attempt_id = ? ORDER BY created_at ASC')
+        .bind(attemptId)
+        .all<{ id: string; event_type: string; detail: string | null; created_at: number }>(),
+    ]);
+
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      guest_token_hash: row.guest_token_hash,
+      guest_name: null,
+      mode: row.mode,
+      set_id: row.set_id,
+      subtest_filter: row.subtest_filter,
+      status: row.status,
+      session_nonce: row.session_nonce,
+      current_subtest_idx: row.current_subtest_idx,
+      current_item_idx: row.current_item_idx,
+      view_phase: 'ujian',
+      total_questions: row.total_questions,
+      answered_count: row.answered_count,
+      correct_count: row.correct_count,
+      streak_current: row.streak_current,
+      streak_best: row.streak_best,
+      points_total: row.points_total,
+      score_overall: row.score_overall,
+      score_potensi: row.score_potensi,
+      score_mansoskul: row.score_mansoskul,
+      score_literasi: row.score_literasi,
+      jpm_percent: row.jpm_percent,
+      jpm_category: row.jpm_category,
+      nine_box_pos: row.nine_box_pos,
+      riasec: row.riasec_json ? JSON.parse(row.riasec_json) : null,
+      talentDna: row.talent_dna_json ? JSON.parse(row.talent_dna_json) : null,
+      detail: row.detail_report_json ? JSON.parse(row.detail_report_json) : null,
+      violation_count: row.violation_count || 0,
+      integrity_status: row.integrity_status || 'clean',
+      integrity_events: evRes.results || [],
+      started_at: row.started_at,
+      expires_at: row.expires_at,
+      finished_at: row.finished_at,
+      subtests: subRes.results || [],
+      items: itemRes.results || [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function loadOwnedAttempt(
   c: Context<{ Bindings: Env; Variables: AppVariables }>,
   attemptId: string,
@@ -331,7 +393,10 @@ async function loadOwnedAttempt(
   allowSuperadminRead = false
 ): Promise<StoredAttempt | Response> {
   const auth = c.get('auth');
-  const { attempt } = await storeRpc<{ attempt: StoredAttempt | null }>(c.env, 'getAttempt', { id: attemptId });
+  let { attempt } = await storeRpc<{ attempt: StoredAttempt | null }>(c.env, 'getAttempt', { id: attemptId });
+  if (!attempt && !requireNonce) {
+    attempt = await loadD1AttemptFallback(c.env, attemptId);
+  }
   if (!attempt) return c.json({ ok: false, error: 'Sesi tryout tidak ditemukan atau sudah kadaluarsa.' }, 404);
 
   const isUserOwner = Boolean(auth.user && attempt.user_id && attempt.user_id === auth.user.id);

@@ -255,6 +255,146 @@ export class ProAsnStoreDO implements DurableObject {
     return out;
   }
 
+  private queryAdminAttemptSummaries(limit = 1500): AdminAttemptSummary[] {
+    const safeLimit = Math.max(1, Math.min(2000, Math.floor(limit)));
+    try {
+      const rows = this.allRows<{
+        id: string;
+        user_id: string | null;
+        guest_token_prefix: string | null;
+        guest_name: string | null;
+        mode: string;
+        set_id: string | null;
+        subtest_filter: string | null;
+        status: string;
+        total_questions: number | null;
+        answered_count: number;
+        correct_count: number;
+        streak_best: number;
+        points_total: number;
+        score_overall: number | null;
+        score_potensi: number | null;
+        score_mansoskul: number | null;
+        score_literasi: number | null;
+        jpm_percent: number | null;
+        jpm_category: string | null;
+        nine_box_pos: number | null;
+        violation_count: number | null;
+        integrity_status: string;
+        integrity_events_json: string | null;
+        appeal_approved_at: number | null;
+        appeal_approved_by: string | null;
+        appeal_note: string | null;
+        previous_integrity_status: string | null;
+        assigned_by_admin: string | null;
+        assigned_at: number | null;
+        xp_credited_at: number | null;
+        started_at: number;
+        finished_at: number | null;
+      }>(
+        `SELECT
+           id,
+           user_id,
+           CASE WHEN guest_token_hash IS NOT NULL THEN substr(guest_token_hash, 1, 8) ELSE NULL END AS guest_token_prefix,
+           json_extract(data_json, '$.guest_name') AS guest_name,
+           mode,
+           set_id,
+           json_extract(data_json, '$.subtest_filter') AS subtest_filter,
+           status,
+           COALESCE(json_extract(data_json, '$.total_questions'), 0) AS total_questions,
+           answered_count,
+           correct_count,
+           streak_best,
+           points_total,
+           score_overall,
+           json_extract(data_json, '$.score_potensi') AS score_potensi,
+           json_extract(data_json, '$.score_mansoskul') AS score_mansoskul,
+           json_extract(data_json, '$.score_literasi') AS score_literasi,
+           json_extract(data_json, '$.jpm_percent') AS jpm_percent,
+           json_extract(data_json, '$.jpm_category') AS jpm_category,
+           json_extract(data_json, '$.nine_box_pos') AS nine_box_pos,
+           COALESCE(json_extract(data_json, '$.violation_count'), 0) AS violation_count,
+           integrity_status,
+           CASE
+             WHEN integrity_status != 'clean'
+               OR COALESCE(json_extract(data_json, '$.violation_count'), 0) > 0
+               OR json_extract(data_json, '$.appeal_approved_at') IS NOT NULL
+             THEN json_extract(data_json, '$.integrity_events')
+             ELSE NULL
+           END AS integrity_events_json,
+           json_extract(data_json, '$.appeal_approved_at') AS appeal_approved_at,
+           json_extract(data_json, '$.appeal_approved_by') AS appeal_approved_by,
+           json_extract(data_json, '$.appeal_note') AS appeal_note,
+           json_extract(data_json, '$.previous_integrity_status') AS previous_integrity_status,
+           json_extract(data_json, '$.assigned_by_admin') AS assigned_by_admin,
+           json_extract(data_json, '$.assigned_at') AS assigned_at,
+           json_extract(data_json, '$.xp_credited_at') AS xp_credited_at,
+           started_at,
+           finished_at
+         FROM attempts_do
+         ORDER BY started_at DESC
+         LIMIT ?`,
+        safeLimit
+      );
+      return rows.map((r) => {
+        let parsedEvents: AdminAttemptSummary['integrity_events'] = [];
+        if (typeof r.integrity_events_json === 'string' && r.integrity_events_json.startsWith('[')) {
+          try {
+            parsedEvents = (JSON.parse(r.integrity_events_json) as AdminAttemptSummary['integrity_events']).slice(-50);
+          } catch {
+            parsedEvents = [];
+          }
+        }
+        return {
+          id: r.id,
+          user_id: r.user_id,
+          guest_token_prefix: r.guest_token_prefix ?? null,
+          guest_name: r.guest_name ?? null,
+          mode: r.mode,
+          set_id: r.set_id ?? null,
+          subtest_filter: r.subtest_filter ?? null,
+          status: r.status,
+          total_questions: Number(r.total_questions || 0),
+          answered_count: Number(r.answered_count || 0),
+          correct_count: Number(r.correct_count || 0),
+          streak_best: Number(r.streak_best || 0),
+          points_total: Number(r.points_total || 0),
+          score_overall: r.score_overall !== null && r.score_overall !== undefined ? Number(r.score_overall) : null,
+          score_potensi: r.score_potensi !== null && r.score_potensi !== undefined ? Number(r.score_potensi) : null,
+          score_mansoskul: r.score_mansoskul !== null && r.score_mansoskul !== undefined ? Number(r.score_mansoskul) : null,
+          score_literasi: r.score_literasi !== null && r.score_literasi !== undefined ? Number(r.score_literasi) : null,
+          jpm_percent: r.jpm_percent !== null && r.jpm_percent !== undefined ? Number(r.jpm_percent) : null,
+          jpm_category: r.jpm_category ?? null,
+          nine_box_pos: r.nine_box_pos !== null && r.nine_box_pos !== undefined ? Number(r.nine_box_pos) : null,
+          violation_count: Number(r.violation_count || 0),
+          integrity_status: r.integrity_status || 'clean',
+          integrity_events: parsedEvents,
+          appeal_approved_at: r.appeal_approved_at !== null && r.appeal_approved_at !== undefined ? Number(r.appeal_approved_at) : null,
+          appeal_approved_by: r.appeal_approved_by ?? null,
+          appeal_note: r.appeal_note ?? null,
+          previous_integrity_status: r.previous_integrity_status ?? null,
+          assigned_by_admin: r.assigned_by_admin ?? null,
+          assigned_at: r.assigned_at !== null && r.assigned_at !== undefined ? Number(r.assigned_at) : null,
+          xp_credited_at: r.xp_credited_at !== null && r.xp_credited_at !== undefined ? Number(r.xp_credited_at) : null,
+          started_at: Number(r.started_at || 0),
+          finished_at: r.finished_at !== null && r.finished_at !== undefined ? Number(r.finished_at) : null,
+        };
+      });
+    } catch {
+      const out: AdminAttemptSummary[] = [];
+      const cur = this.sql.exec<{ data_json: string }>(
+        'SELECT data_json FROM attempts_do ORDER BY started_at DESC LIMIT ?',
+        Math.min(400, safeLimit)
+      );
+      while (true) {
+        const next = cur.next();
+        if (next.done) break;
+        out.push(toAdminAttemptSummary(JSON.parse(next.value.data_json) as StoredAttempt));
+      }
+      return out;
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
     this.ensureSchema();
     let payload: { action: string; data?: any };
@@ -829,14 +969,26 @@ export class ProAsnStoreDO implements DurableObject {
         return Response.json({ ok: true, isBookmarked: nextBm === 1 });
       }
 
+      case 'adminListAttemptSummaries': {
+        const limit = typeof data?.limit === 'number' ? data.limit : 1500;
+        const attempts = this.queryAdminAttemptSummaries(limit);
+        return Response.json({ ok: true, attempts });
+      }
+
       case 'adminListOverview': {
         const userRows = this.allRows<{ data_json: string }>('SELECT data_json FROM users_do ORDER BY updated_at DESC');
         const users = userRows.map((r) => JSON.parse(r.data_json) as UserRow);
-        const attRows = this.allRows<{ data_json: string }>(
-          'SELECT data_json FROM attempts_do ORDER BY started_at DESC LIMIT 1500'
-        );
-        const attempts = attRows.map((r) => toAdminAttemptSummary(JSON.parse(r.data_json) as StoredAttempt));
+        const attempts = this.queryAdminAttemptSummaries(1500);
         return Response.json({ ok: true, users, attempts });
+      }
+
+      case 'adminDeleteAttempt': {
+        const attemptId = String(data?.attemptId || '');
+        if (!attemptId) {
+          return Response.json({ ok: false, error: 'attemptId wajib diisi' }, { status: 400 });
+        }
+        this.sql.exec('DELETE FROM attempts_do WHERE id = ?', attemptId);
+        return Response.json({ ok: true, deletedAttemptId: attemptId });
       }
 
       case 'adminSetAttemptIntegrity': {

@@ -57,6 +57,7 @@ interface AdminUserRow {
   flaggedCount: number;
   lastActivityAt: number | null;
   createdAt: number;
+  updatedAt?: number;
 }
 
 interface AdminAttemptRow {
@@ -224,12 +225,18 @@ export const SuperadminPage: React.FC = () => {
   const [editUserTarget, setEditUserTarget] = useState<AdminUserRow | null>(null);
   const [editForm, setEditForm] = useState({
     name: '',
+    username: '',
+    email: '',
     instansi: '',
     jabatan: '',
     jenjang_target: 'Ahli Pertama',
     bio: '',
+    avatar_preset: '',
     role: 'user' as 'user' | 'superadmin',
     xp: '0',
+    streak_best: '0',
+    new_password: '',
+    unlink_google: false,
     is_disabled: false,
   });
   const [editBusy, setEditBusy] = useState(false);
@@ -242,6 +249,10 @@ export const SuperadminPage: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<AdminUserRow | null>(null);
   const [deleteConfirmUsername, setDeleteConfirmUsername] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const [deleteAttemptTarget, setDeleteAttemptTarget] = useState<AdminAttemptRow | null>(null);
+  const [deleteAttemptBusy, setDeleteAttemptBusy] = useState(false);
+  const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
 
   const fetchOverview = useCallback(async () => {
     if (!isSuperadminUser) return;
@@ -278,6 +289,7 @@ export const SuperadminPage: React.FC = () => {
       if (editUserTarget && !editBusy) setEditUserTarget(null);
       if (resetPwdTarget && !resetPwdBusy) setResetPwdTarget(null);
       if (deleteTarget && !deleteBusy) setDeleteTarget(null);
+      if (deleteAttemptTarget && !deleteAttemptBusy) setDeleteAttemptTarget(null);
       if (userDetailModal) setUserDetailModal(null);
     };
     window.addEventListener('keydown', onEsc);
@@ -293,6 +305,8 @@ export const SuperadminPage: React.FC = () => {
     resetPwdBusy,
     deleteTarget,
     deleteBusy,
+    deleteAttemptTarget,
+    deleteAttemptBusy,
     userDetailModal,
   ]);
 
@@ -535,16 +549,68 @@ export const SuperadminPage: React.FC = () => {
     }
   };
 
+  const copyText = (text: string, label: string) => {
+    try {
+      void navigator.clipboard?.writeText(text);
+      setNotice({ kind: 'success', text: `${label} disalin: ${text}` });
+    } catch {
+      setNotice({ kind: 'error', text: `Tidak dapat menyalin ${label} secara otomatis.` });
+    }
+  };
+
+  const handleRevokeSessions = async (u: AdminUserRow) => {
+    setRevokeBusyId(u.id);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ ok: boolean; revokedCount: number }>(`/api/admin/users/${u.id}/revoke-sessions`, {
+        method: 'POST',
+      });
+      setNotice({
+        kind: 'success',
+        text: `Semua sesi login @${u.username} dicabut (${res.revokedCount} sesi DO dibatalkan).`,
+      });
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err.message || 'Gagal mencabut sesi akun' });
+    } finally {
+      setRevokeBusyId(null);
+    }
+  };
+
+  const handleConfirmDeleteAttempt = async () => {
+    if (!deleteAttemptTarget) return;
+    setDeleteAttemptBusy(true);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/admin/attempts/${deleteAttemptTarget.id}`, { method: 'DELETE' });
+      setNotice({
+        kind: 'success',
+        text: `Sesi ${deleteAttemptTarget.id} (${deleteAttemptTarget.ownerName}) dihapus permanen.`,
+      });
+      setDeleteAttemptTarget(null);
+      await fetchOverview();
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err.message || 'Gagal menghapus sesi' });
+    } finally {
+      setDeleteAttemptBusy(false);
+    }
+  };
+
   const openEditUserModal = (u: AdminUserRow) => {
     setEditUserTarget(u);
     setEditForm({
       name: u.name,
+      username: u.username,
+      email: u.email,
       instansi: u.instansi,
       jabatan: u.jabatan,
       jenjang_target: u.jenjangTarget || 'Ahli Pertama',
       bio: u.bio || '',
+      avatar_preset: '',
       role: u.role,
       xp: String(u.xp || 0),
+      streak_best: String(u.streakBest || 0),
+      new_password: '',
+      unlink_google: false,
       is_disabled: Boolean(u.isDisabled),
     });
   };
@@ -556,22 +622,39 @@ export const SuperadminPage: React.FC = () => {
     setNotice(null);
     try {
       const parsedXp = Number.parseInt(editForm.xp, 10);
+      const parsedStreak = Number.parseInt(editForm.streak_best, 10);
+      const payload: Record<string, unknown> = {
+        name: editForm.name,
+        email: editForm.email,
+        instansi: editForm.instansi,
+        jabatan: editForm.jabatan,
+        jenjang_target: editForm.jenjang_target,
+        bio: editForm.bio,
+        role: editForm.role,
+        xp: Number.isFinite(parsedXp) && parsedXp >= 0 ? parsedXp : 0,
+        streak_best: Number.isFinite(parsedStreak) && parsedStreak >= 0 ? parsedStreak : 0,
+        is_disabled: editForm.is_disabled,
+      };
+      if (!editUserTarget.isRootSuperadmin && editForm.username.trim() !== editUserTarget.username) {
+        payload.username = editForm.username.trim();
+      }
+      if (editForm.avatar_preset) {
+        payload.avatar_preset = editForm.avatar_preset;
+      }
+      if (editForm.unlink_google) {
+        payload.unlink_google = true;
+      }
+      if (editForm.new_password.length > 0) {
+        payload.new_password = editForm.new_password;
+      }
+
       await apiFetch(`/api/admin/users/${editUserTarget.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({
-          name: editForm.name,
-          instansi: editForm.instansi,
-          jabatan: editForm.jabatan,
-          jenjang_target: editForm.jenjang_target,
-          bio: editForm.bio,
-          role: editForm.role,
-          xp: Number.isFinite(parsedXp) && parsedXp >= 0 ? parsedXp : 0,
-          is_disabled: editForm.is_disabled,
-        }),
+        body: JSON.stringify(payload),
       });
       setNotice({
         kind: 'success',
-        text: `Profil akun @${editUserTarget.username} berhasil diperbarui.`,
+        text: `Data lengkap akun @${editForm.username.trim() || editUserTarget.username} berhasil diperbarui.`,
       });
       setEditUserTarget(null);
       await fetchOverview();
@@ -1024,6 +1107,14 @@ export const SuperadminPage: React.FC = () => {
                           Assign
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => setDeleteAttemptTarget(a)}
+                        aria-label={`Hapus sesi ${a.id}`}
+                        className="btn btn-danger btn-sm"
+                      >
+                        <TrashIcon className="w-4 h-4" />
+                      </button>
                     </div>
                   </article>
                 ))}
@@ -1115,6 +1206,15 @@ export const SuperadminPage: React.FC = () => {
                                 Assign
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setDeleteAttemptTarget(a)}
+                              aria-label={`Hapus sesi ${a.id}`}
+                              title="Hapus sesi"
+                              className="btn btn-danger btn-sm"
+                            >
+                              <TrashIcon className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1500,7 +1600,16 @@ export const SuperadminPage: React.FC = () => {
                           <div className="min-w-0">
                             <div className="font-bold text-sm text-[var(--text-primary)] truncate">{u.name}</div>
                             <div className="text-xs font-mono-num text-[var(--accent-text)] truncate">@{u.username}</div>
-                            <div className="text-[11px] text-[var(--text-muted)] truncate">{u.email}</div>
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                              <span className="text-[11px] text-[var(--text-secondary)] truncate max-w-[190px]">{u.email}</span>
+                              <button
+                                type="button"
+                                onClick={() => copyText(u.email, 'Email')}
+                                className="text-[10px] font-bold text-[var(--accent-text)] underline"
+                              >
+                                Salin
+                              </button>
+                            </div>
                           </div>
                         </div>
                         <div className="flex flex-col items-end gap-1 shrink-0">
@@ -1521,8 +1630,12 @@ export const SuperadminPage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="text-xs text-[var(--text-secondary)]">
-                        {u.instansi} - {u.jenjangTarget}
+                      <div className="text-xs text-[var(--text-secondary)] space-y-0.5">
+                        <div>{u.instansi} - {u.jenjangTarget}</div>
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          Auth: {u.hasPassword ? 'Sandi' : ''}{u.hasPassword && u.hasGoogle ? ' + ' : ''}{u.hasGoogle ? 'Google' : ''}
+                          {' | '}Daftar: {formatTs(u.createdAt)}
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-3 gap-2 surface-subtle p-2 text-center font-mono-num">
@@ -1537,14 +1650,14 @@ export const SuperadminPage: React.FC = () => {
                           </div>
                         </div>
                         <div>
-                          <div className="text-[10px] uppercase text-[var(--text-muted)]">XP</div>
-                          <div className="text-xs font-bold">{u.xp}</div>
+                          <div className="text-[10px] uppercase text-[var(--text-muted)]">XP / Streak</div>
+                          <div className="text-xs font-bold">{u.xp} / {u.streakBest}x</div>
                         </div>
                       </div>
 
                       <div className="flex flex-wrap gap-1.5">
                         <button type="button" onClick={() => void handleOpenUserDetail(u)} className="btn btn-primary btn-sm flex-1">
-                          Detail Hasil
+                          Detail Akun
                         </button>
                         <button type="button" onClick={() => openEditUserModal(u)} className="btn btn-secondary btn-sm">
                           Edit
@@ -1558,7 +1671,7 @@ export const SuperadminPage: React.FC = () => {
                           }}
                           className="btn btn-secondary btn-sm"
                         >
-                          Sandi
+                          Ganti Sandi
                         </button>
                         {!protectedUser && (
                           <button
@@ -1605,10 +1718,18 @@ export const SuperadminPage: React.FC = () => {
                                 name={u.name}
                                 sizeClass="w-8 h-8"
                               />
-                              <div>
+                              <div className="min-w-0">
                                 <div className="font-bold text-[var(--text-primary)]">{u.name}</div>
-                                <div className="text-[11px] font-mono-num text-[var(--accent-text)]">
-                                  @{u.username} <span className="text-[var(--text-muted)]">- {u.email}</span>
+                                <div className="text-[11px] font-mono-num text-[var(--accent-text)]">@{u.username}</div>
+                                <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                                  <span className="truncate max-w-[200px]">{u.email}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyText(u.email, 'Email')}
+                                    className="text-[10px] font-bold text-[var(--accent-text)] hover:underline shrink-0"
+                                  >
+                                    Salin
+                                  </button>
                                 </div>
                               </div>
                             </div>
@@ -1617,6 +1738,9 @@ export const SuperadminPage: React.FC = () => {
                             <div className="text-[var(--text-primary)]">{u.instansi}</div>
                             <div className="text-[11px] text-[var(--text-muted)]">
                               {u.jabatan} - {u.jenjangTarget}
+                            </div>
+                            <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                              Auth: {u.hasPassword ? 'Sandi' : ''}{u.hasPassword && u.hasGoogle ? ' + ' : ''}{u.hasGoogle ? 'Google' : ''}
                             </div>
                           </td>
                           <td className="py-3 px-3">
@@ -1643,11 +1767,12 @@ export const SuperadminPage: React.FC = () => {
                           </td>
                           <td className="py-3 px-3 font-mono-num">
                             <div className="font-semibold text-[var(--text-primary)]">
-                              {u.xp} XP - {u.completedAttempts} selesai
+                              {u.xp} XP - {u.streakBest}x streak - {u.completedAttempts} selesai
                             </div>
                             <div className="text-[11px] text-[var(--text-muted)]">
                               Best Sim: {u.bestSimScore !== null ? `${u.bestSimScore.toFixed(1)}%` : '-'}
                               {u.flaggedCount > 0 ? ` - ${u.flaggedCount} flagged` : ''}
+                              {u.lastActivityAt ? ` - Aktif ${formatTs(u.lastActivityAt)}` : ''}
                             </div>
                           </td>
                           <td className="py-3 px-4 text-right">
@@ -1657,7 +1782,7 @@ export const SuperadminPage: React.FC = () => {
                                 onClick={() => void handleOpenUserDetail(u)}
                                 className="btn btn-primary btn-sm"
                               >
-                                Hasil
+                                Detail
                               </button>
                               <button
                                 type="button"
@@ -1780,8 +1905,17 @@ export const SuperadminPage: React.FC = () => {
                   <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)] truncate">
                     {userDetailModal.user.name}
                   </h2>
-                  <div className="text-xs font-mono-num text-[var(--accent-text)]">
-                    @{userDetailModal.user.username} - {userDetailModal.user.email}
+                  <div className="text-xs font-mono-num text-[var(--accent-text)] flex flex-wrap items-center gap-2">
+                    <span>@{userDetailModal.user.username}</span>
+                    <span className="text-[var(--text-muted)]">|</span>
+                    <span className="text-[var(--text-primary)]">{userDetailModal.user.email}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyText(userDetailModal.user.email, 'Email')}
+                      className="text-[11px] font-bold underline"
+                    >
+                      Salin Email
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1790,37 +1924,106 @@ export const SuperadminPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 surface-subtle p-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 surface-subtle p-3.5 text-xs">
               <div>
-                <div className="text-[var(--text-muted)]">Jenjang</div>
-                <div className="font-semibold text-[var(--text-primary)]">{userDetailModal.user.jenjangTarget}</div>
+                <div className="text-[var(--text-muted)]">User ID</div>
+                <div className="font-mono-num text-[11px] font-semibold text-[var(--text-primary)] break-all">
+                  {userDetailModal.user.id}
+                </div>
               </div>
               <div>
-                <div className="text-[var(--text-muted)]">XP / Streak</div>
+                <div className="text-[var(--text-muted)]">Role &amp; Status</div>
+                <div className="font-semibold text-[var(--text-primary)]">
+                  {userDetailModal.user.isRootSuperadmin ? 'Superadmin Utama' : userDetailModal.user.role} -{' '}
+                  {userDetailModal.user.isDisabled ? 'Nonaktif' : 'Aktif'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[var(--text-muted)]">XP / Best Streak</div>
                 <div className="font-mono-num font-bold text-[var(--accent-text)]">
                   {userDetailModal.user.xp} XP / {userDetailModal.user.streakBest}x
                 </div>
               </div>
               <div>
-                <div className="text-[var(--text-muted)]">Soal Lemah/BM</div>
+                <div className="text-[var(--text-muted)]">Soal Lemah / Bookmark</div>
                 <div className="font-mono-num font-bold text-[var(--text-primary)]">
                   {userDetailModal.weakSpotCount} butir
                 </div>
               </div>
               <div>
-                <div className="text-[var(--text-muted)]">Autentikasi</div>
+                <div className="text-[var(--text-muted)]">Instansi &amp; Jabatan</div>
                 <div className="font-semibold text-[var(--text-primary)]">
-                  {userDetailModal.user.hasGoogle ? 'Google' : ''}
-                  {userDetailModal.user.hasGoogle && userDetailModal.user.hasPassword ? ' + ' : ''}
-                  {userDetailModal.user.hasPassword ? 'Sandi' : ''}
+                  {userDetailModal.user.instansi} ({userDetailModal.user.jabatan})
                 </div>
               </div>
+              <div>
+                <div className="text-[var(--text-muted)]">Jenjang Target</div>
+                <div className="font-semibold text-[var(--text-primary)]">{userDetailModal.user.jenjangTarget}</div>
+              </div>
+              <div>
+                <div className="text-[var(--text-muted)]">Metode Login</div>
+                <div className="font-semibold text-[var(--text-primary)]">
+                  {userDetailModal.user.hasPassword ? 'Password' : 'Tanpa Password'}
+                  {userDetailModal.user.hasGoogle ? ' + Google OAuth' : ''}
+                </div>
+              </div>
+              <div>
+                <div className="text-[var(--text-muted)]">Terdaftar / Update</div>
+                <div className="font-mono-num text-[11px] text-[var(--text-primary)]">
+                  {formatTs(userDetailModal.user.createdAt)} / {formatTs(userDetailModal.user.updatedAt)}
+                </div>
+              </div>
+              {userDetailModal.user.bio && (
+                <div className="sm:col-span-2 lg:col-span-4 border-t border-[var(--border-subtle)] pt-2">
+                  <div className="text-[var(--text-muted)]">Bio</div>
+                  <div className="text-[var(--text-primary)]">{userDetailModal.user.bio}</div>
+                </div>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
-                Riwayat Sesi ({userDetailModal.attempts.length})
-              </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const u = userDetailModal.user;
+                  setUserDetailModal(null);
+                  openEditUserModal(u);
+                }}
+                className="btn btn-secondary btn-sm"
+              >
+                Edit Lengkap
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const u = userDetailModal.user;
+                  setUserDetailModal(null);
+                  setResetPwdTarget(u);
+                  setResetPwdValue('');
+                  setResetPwdRevoke(u.id !== user?.id);
+                }}
+                className="btn btn-secondary btn-sm"
+              >
+                <KeyIcon className="w-3.5 h-3.5" />
+                <span>Ganti Password</span>
+              </button>
+              {userDetailModal.user.id !== user?.id && (
+                <button
+                  type="button"
+                  disabled={revokeBusyId === userDetailModal.user.id}
+                  onClick={() => void handleRevokeSessions(userDetailModal.user)}
+                  className="btn btn-secondary btn-sm"
+                >
+                  {revokeBusyId === userDetailModal.user.id ? 'Mencabut...' : 'Cabut Sesi Login'}
+                </button>
+              )}
+              <Link
+                to={`/AsesmenProASN/profil/${userDetailModal.user.username}`}
+                onClick={() => setUserDetailModal(null)}
+                className="btn btn-secondary btn-sm"
+              >
+                Profil Publik
+              </Link>
               <button
                 type="button"
                 onClick={() => {
@@ -1832,6 +2035,10 @@ export const SuperadminPage: React.FC = () => {
               >
                 Filter di Tab Semua Hasil
               </button>
+            </div>
+
+            <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+              Riwayat Sesi ({userDetailModal.attempts.length})
             </div>
 
             {userDetailLoading ? (
@@ -1890,7 +2097,7 @@ export const SuperadminPage: React.FC = () => {
           onClick={() => !createBusy && setCreateUserOpen(false)}
         >
           <div
-            className="surface-panel max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
+            className="surface-panel max-w-xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">Buat Akun Baru</h2>
@@ -2013,7 +2220,7 @@ export const SuperadminPage: React.FC = () => {
           onClick={() => !editBusy && setEditUserTarget(null)}
         >
           <div
-            className="surface-panel max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
+            className="surface-panel max-w-xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
@@ -2028,18 +2235,46 @@ export const SuperadminPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveEditUser} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Nama Lengkap</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    value={editForm.name}
+                    onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Username</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={24}
+                    disabled={editUserTarget.isRootSuperadmin}
+                    value={editForm.username}
+                    onChange={(e) => setEditForm((f) => ({ ...f, username: e.target.value }))}
+                    className="field-input font-mono-num disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Nama Lengkap</label>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Email Akun</label>
                 <input
-                  type="text"
+                  type="email"
                   required
-                  minLength={2}
-                  maxLength={80}
-                  value={editForm.name}
-                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                  maxLength={120}
+                  value={editForm.email}
+                  onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
                   className="field-input"
                 />
               </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Instansi</label>
@@ -2062,7 +2297,19 @@ export const SuperadminPage: React.FC = () => {
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+
+              <div>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Bio</label>
+                <textarea
+                  rows={2}
+                  maxLength={240}
+                  value={editForm.bio}
+                  onChange={(e) => setEditForm((f) => ({ ...f, bio: e.target.value }))}
+                  className="field-input min-h-[64px]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Jenjang Target</label>
                   <select
@@ -2098,18 +2345,80 @@ export const SuperadminPage: React.FC = () => {
                     className="field-input font-mono-num"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Best Streak</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    value={editForm.streak_best}
+                    onChange={(e) => setEditForm((f) => ({ ...f, streak_best: e.target.value }))}
+                    className="field-input font-mono-num"
+                  />
+                </div>
               </div>
 
-              <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={editForm.is_disabled}
-                  disabled={editUserTarget.isRootSuperadmin || editUserTarget.id === user?.id}
-                  onChange={(e) => setEditForm((f) => ({ ...f, is_disabled: e.target.checked }))}
-                  className="w-4 h-4 accent-[var(--status-danger)]"
-                />
-                <span>Nonaktifkan akun ini (cabut semua sesi dan blokir login)</span>
-              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Ganti Password Baru (Opsional)
+                  </label>
+                  <input
+                    type="password"
+                    minLength={6}
+                    maxLength={100}
+                    value={editForm.new_password}
+                    onChange={(e) => setEditForm((f) => ({ ...f, new_password: e.target.value }))}
+                    placeholder="Kosongkan jika tidak diubah"
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Reset Avatar Preset (Opsional)
+                  </label>
+                  <select
+                    value={editForm.avatar_preset}
+                    onChange={(e) => setEditForm((f) => ({ ...f, avatar_preset: e.target.value }))}
+                    className="field-input"
+                  >
+                    <option value="">Pertahankan Avatar Saat Ini</option>
+                    {Array.from({ length: 16 }, (_, idx) => {
+                      const code = `asn-${String(idx + 1).padStart(2, '0')}`;
+                      return (
+                        <option key={code} value={code}>
+                          {code.toUpperCase()}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                {editUserTarget.hasGoogle && (
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editForm.unlink_google}
+                      onChange={(e) => setEditForm((f) => ({ ...f, unlink_google: e.target.checked }))}
+                      className="w-4 h-4 accent-[var(--accent-primary)]"
+                    />
+                    <span>Putuskan tautan Login Google (google_sub)</span>
+                  </label>
+                )}
+
+                <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editForm.is_disabled}
+                    disabled={editUserTarget.isRootSuperadmin || editUserTarget.id === user?.id}
+                    onChange={(e) => setEditForm((f) => ({ ...f, is_disabled: e.target.checked }))}
+                    className="w-4 h-4 accent-[var(--status-danger)]"
+                  />
+                  <span>Nonaktifkan akun ini (cabut semua sesi dan blokir login)</span>
+                </label>
+              </div>
 
               {(editUserTarget.isRootSuperadmin || editUserTarget.id === user?.id) && (
                 <p className="text-[11px] text-[var(--text-muted)]">
@@ -2226,6 +2535,43 @@ export const SuperadminPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* MODAL: DELETE ATTEMPT */}
+      {deleteAttemptTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Hapus Sesi Permanen"
+          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !deleteAttemptBusy && setDeleteAttemptTarget(null)}
+        >
+          <div className="surface-panel max-w-md w-full p-5 sm:p-6 space-y-4 border border-[var(--status-danger-border)]" onClick={(e) => e.stopPropagation()}>
+            <h2 className="font-display text-lg font-extrabold text-[var(--status-danger-text)]">
+              Hapus Sesi Latihan
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+              Sesi <code>{deleteAttemptTarget.id}</code> milik <strong>{deleteAttemptTarget.ownerName}</strong> ({formatModePacket(deleteAttemptTarget)}) akan dihapus permanen dari sistem dan Leaderboard.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deleteAttemptBusy}
+                onClick={() => setDeleteAttemptTarget(null)}
+                className="btn btn-secondary btn-sm"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deleteAttemptBusy}
+                onClick={() => void handleConfirmDeleteAttempt()}
+                className="btn btn-danger btn-sm"
+              >
+                {deleteAttemptBusy ? 'Menghapus...' : 'Hapus Sesi'}
+              </button>
+            </div>
           </div>
         </div>
       )}

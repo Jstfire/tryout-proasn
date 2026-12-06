@@ -33,6 +33,7 @@ adminRoutes.use('*', async (c, next) => {
     }
   }
   await next();
+  c.header('Cache-Control', 'no-store');
 });
 
 const JENJANG_VALUES = [
@@ -58,16 +59,16 @@ const AssignGuestSchema = z.object({
   finalizeActive: z.boolean().optional(),
 });
 
+const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,24}$/;
+const RESERVED_USERNAMES = ['me', 'admin', 'guest', 'login', 'register', 'api', 'root', 'system'];
+
 const CreateUserSchema = z.object({
   name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(80),
   username: z
     .string()
     .trim()
-    .regex(/^[a-zA-Z0-9_]{3,24}$/, 'Username hanya boleh huruf, angka, atau underscore (3-24 karakter)')
-    .refine(
-      (v) => !['me', 'admin', 'guest', 'login', 'register', 'api', 'root', 'system'].includes(v.toLowerCase()),
-      'Username tersebut dicadangkan oleh sistem'
-    ),
+    .regex(USERNAME_REGEX, 'Username hanya boleh huruf, angka, atau underscore (3-24 karakter)')
+    .refine((v) => !RESERVED_USERNAMES.includes(v.toLowerCase()), 'Username tersebut dicadangkan oleh sistem'),
   email: z.string().trim().email('Format email tidak valid').max(120),
   password: z.string().min(6, 'Kata sandi minimal 6 karakter').max(100),
   instansi: z.string().trim().min(2).max(100).optional(),
@@ -79,13 +80,24 @@ const CreateUserSchema = z.object({
 
 const UpdateUserSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
+  username: z
+    .string()
+    .trim()
+    .regex(USERNAME_REGEX, 'Username hanya boleh huruf, angka, atau underscore (3-24 karakter)')
+    .refine((v) => !RESERVED_USERNAMES.includes(v.toLowerCase()), 'Username tersebut dicadangkan oleh sistem')
+    .optional(),
+  email: z.string().trim().email('Format email tidak valid').max(120).optional(),
   instansi: z.string().trim().min(2).max(100).optional(),
   jabatan: z.string().trim().min(2).max(100).optional(),
   jenjang_target: z.enum(JENJANG_VALUES).optional(),
   bio: z.string().trim().max(240).optional(),
+  avatar_preset: z.string().regex(/^asn-(0[1-9]|1[0-6])$/, 'Preset avatar tidak valid').optional(),
   role: z.enum(['user', 'superadmin']).optional(),
   is_disabled: z.boolean().optional(),
   xp: z.number().int().min(0).max(10_000_000).optional(),
+  streak_best: z.number().int().min(0).max(100_000).optional(),
+  unlink_google: z.boolean().optional(),
+  new_password: z.string().min(6, 'Kata sandi baru minimal 6 karakter').max(100).optional(),
 });
 
 const ResetPasswordSchema = z.object({
@@ -194,18 +206,76 @@ function d1AttemptToSummary(a: AttemptRow): AdminAttemptSummary {
 }
 
 adminRoutes.get('/overview', async (c) => {
-  const doOverview = await storeRpc<{ users: UserRow[]; attempts: AdminAttemptSummary[] }>(
-    c.env,
-    'adminListOverview',
-    {}
-  );
+  const [doUsersRes, doAttsRes] = await Promise.all([
+    storeRpc<{ ok?: boolean; users?: UserRow[]; error?: string }>(c.env, 'listAllUsers', {}),
+    storeRpc<{ ok?: boolean; attempts?: AdminAttemptSummary[]; error?: string }>(
+      c.env,
+      'adminListAttemptSummaries',
+      { limit: 1500 }
+    ).catch(() => ({ ok: false, attempts: undefined })),
+  ]);
+
+  if (doUsersRes?.ok === false || !Array.isArray(doUsersRes?.users)) {
+    return c.json(
+      { ok: false, error: 'Gagal memuat daftar akun dari Durable Object. Silakan muat ulang.' },
+      503
+    );
+  }
+
+  let doAttemptsList: AdminAttemptSummary[] = [];
+  if (doAttsRes?.ok !== false && Array.isArray(doAttsRes?.attempts)) {
+    doAttemptsList = doAttsRes.attempts;
+  } else {
+    const completedFallback = await storeRpc<{ ok?: boolean; attempts?: StoredAttempt[] }>(
+      c.env,
+      'listCompletedAttempts',
+      {}
+    ).catch(() => ({ ok: false, attempts: [] as StoredAttempt[] }));
+    doAttemptsList = (completedFallback.attempts || []).map((a) => ({
+      id: a.id,
+      user_id: a.user_id,
+      guest_token_prefix: a.guest_token_hash ? a.guest_token_hash.slice(0, 8) : null,
+      guest_name: a.guest_name ?? null,
+      mode: a.mode,
+      set_id: a.set_id,
+      subtest_filter: a.subtest_filter,
+      status: a.status,
+      total_questions: a.total_questions,
+      answered_count: a.answered_count,
+      correct_count: a.correct_count,
+      streak_best: a.streak_best || 0,
+      points_total: a.points_total || 0,
+      score_overall: a.score_overall,
+      score_potensi: a.score_potensi,
+      score_mansoskul: a.score_mansoskul,
+      score_literasi: a.score_literasi,
+      jpm_percent: a.jpm_percent,
+      jpm_category: a.jpm_category,
+      nine_box_pos: a.nine_box_pos,
+      violation_count: a.violation_count || 0,
+      integrity_status: a.integrity_status || 'clean',
+      integrity_events: a.integrity_events || [],
+      appeal_approved_at: a.appeal_approved_at ?? null,
+      appeal_approved_by: a.appeal_approved_by ?? null,
+      appeal_note: a.appeal_note ?? null,
+      previous_integrity_status: a.previous_integrity_status ?? null,
+      assigned_by_admin: a.assigned_by_admin ?? null,
+      assigned_at: a.assigned_at ?? null,
+      xp_credited_at: a.xp_credited_at ?? null,
+      started_at: a.started_at,
+      finished_at: a.finished_at,
+    }));
+  }
 
   const userMap = new Map<string, UserRow>();
-  for (const u of doOverview.users || []) {
+  for (const u of doUsersRes.users) {
     userMap.set(u.id, u);
   }
+  const doUsersCount = doUsersRes.users.length;
+  let d1UsersCount = 0;
   try {
     const d1Users = await c.env.DB.prepare('SELECT * FROM users').all<UserRow>();
+    d1UsersCount = d1Users.results.length;
     for (const u of d1Users.results) {
       if (!userMap.has(u.id)) {
         userMap.set(u.id, u);
@@ -216,11 +286,14 @@ adminRoutes.get('/overview', async (c) => {
   }
 
   const attemptMap = new Map<string, AdminAttemptSummary>();
-  for (const a of doOverview.attempts || []) {
+  for (const a of doAttemptsList) {
     attemptMap.set(a.id, a);
   }
+  const doAttemptsCount = doAttemptsList.length;
+  let d1AttemptsCount = 0;
   try {
     const d1Atts = await c.env.DB.prepare('SELECT * FROM attempts ORDER BY started_at DESC LIMIT 500').all<AttemptRow>();
+    d1AttemptsCount = d1Atts.results.length;
     for (const a of d1Atts.results) {
       if (!attemptMap.has(a.id)) {
         attemptMap.set(a.id, d1AttemptToSummary(a));
@@ -285,6 +358,7 @@ adminRoutes.get('/overview', async (c) => {
       };
       return {
         ...sanitizeUser(u),
+        updatedAt: u.updated_at,
         isRootSuperadmin: isRootSuperadminUsername(u.username),
         hasPassword: Boolean(u.password_hash),
         hasGoogle: Boolean(u.google_sub),
@@ -316,6 +390,12 @@ adminRoutes.get('/overview', async (c) => {
   return c.json({
     ok: true,
     summary,
+    dataSources: {
+      doUsersCount,
+      d1UsersCount,
+      doAttemptsCount,
+      d1AttemptsCount,
+    },
     users: enrichedUsers,
     attempts: enrichedAttempts,
   });
@@ -403,6 +483,7 @@ adminRoutes.get('/users/:userId/detail', async (c) => {
     ok: true,
     user: {
       ...sanitizeUser(user),
+      updatedAt: user.updated_at,
       isRootSuperadmin: isRootSuperadminUsername(user.username),
       hasPassword: Boolean(user.password_hash),
       hasGoogle: Boolean(user.google_sub),
@@ -712,19 +793,94 @@ adminRoutes.patch('/users/:userId', async (c) => {
       403
     );
   }
+  if (d.username !== undefined && d.username.toLowerCase() !== target.username.toLowerCase() && isTargetRoot) {
+    return c.json({ ok: false, error: 'Username Superadmin utama tidak dapat diubah.' }, 403);
+  }
+
+  let nextUsername = target.username;
+  if (d.username !== undefined && d.username.toLowerCase() !== target.username.toLowerCase()) {
+    const uLower = d.username.toLowerCase();
+    const doClash = (
+      await storeRpc<{ user: UserRow | null }>(c.env, 'findUserByUsernameEmail', {
+        usernameLower: uLower,
+        emailLower: '',
+      })
+    ).user;
+    if (doClash && doClash.id !== target.id) {
+      return c.json({ ok: false, error: `Username @${d.username} sudah digunakan akun lain.` }, 409);
+    }
+    try {
+      const d1Clash = await c.env.DB.prepare('SELECT id FROM users WHERE lower(username) = ? AND id != ? LIMIT 1')
+        .bind(uLower, target.id)
+        .first<{ id: string }>();
+      if (d1Clash) {
+        return c.json({ ok: false, error: `Username @${d.username} sudah digunakan akun lain.` }, 409);
+      }
+    } catch {
+      // ignore
+    }
+    nextUsername = d.username;
+  }
+
+  let nextEmail = target.email;
+  if (d.email !== undefined && d.email.toLowerCase() !== target.email.toLowerCase()) {
+    const eLower = d.email.toLowerCase();
+    const doClash = (
+      await storeRpc<{ user: UserRow | null }>(c.env, 'findUserByUsernameEmail', {
+        usernameLower: '',
+        emailLower: eLower,
+      })
+    ).user;
+    if (doClash && doClash.id !== target.id) {
+      return c.json({ ok: false, error: `Email ${eLower} sudah digunakan akun lain.` }, 409);
+    }
+    try {
+      const d1Clash = await c.env.DB.prepare('SELECT id FROM users WHERE lower(email) = ? AND id != ? LIMIT 1')
+        .bind(eLower, target.id)
+        .first<{ id: string }>();
+      if (d1Clash) {
+        return c.json({ ok: false, error: `Email ${eLower} sudah digunakan akun lain.` }, 409);
+      }
+    } catch {
+      // ignore
+    }
+    nextEmail = eLower;
+  }
 
   const now = Date.now();
   const nextRole = isTargetRoot ? 'superadmin' : d.role ?? resolveUserRole(target);
   const nextDisabled = isTargetRoot ? false : d.is_disabled ?? isAccountDisabled(target);
+  const nextPasswordHash = d.new_password ? await hashPassword(d.new_password) : target.password_hash;
+  const nextGoogleSub = d.unlink_google ? null : target.google_sub;
+
+  let nextAvType = target.avatar_type;
+  let nextAvVal = target.avatar_value;
+  let nextDriveId = target.avatar_drive_id;
+  if (d.avatar_preset) {
+    if (target.avatar_drive_id) {
+      await deleteDriveFileQuietly(c.env, target.avatar_drive_id).catch(() => {});
+    }
+    nextAvType = 'preset';
+    nextAvVal = d.avatar_preset;
+    nextDriveId = null;
+  }
 
   const updatedUser: UserRow = {
     ...target,
     name: d.name ?? target.name,
+    username: nextUsername,
+    email: nextEmail,
+    password_hash: nextPasswordHash,
+    google_sub: nextGoogleSub,
+    avatar_type: nextAvType,
+    avatar_value: nextAvVal,
+    avatar_drive_id: nextDriveId,
     instansi: d.instansi ?? target.instansi,
     jabatan: d.jabatan ?? target.jabatan,
     jenjang_target: d.jenjang_target ?? target.jenjang_target,
     bio: d.bio ?? target.bio,
     xp: d.xp ?? target.xp,
+    streak_best: d.streak_best ?? target.streak_best,
     role: nextRole,
     is_disabled: nextDisabled,
     updated_at: now,
@@ -732,7 +888,36 @@ adminRoutes.patch('/users/:userId', async (c) => {
 
   await storeRpc(c.env, 'upsertUser', { user: updatedUser });
 
-  if (nextDisabled) {
+  try {
+    await c.env.DB.prepare(
+      `UPDATE users SET name = ?, username = ?, email = ?, password_hash = ?, google_sub = ?,
+       avatar_type = ?, avatar_value = ?, avatar_drive_id = ?, instansi = ?, jabatan = ?,
+       jenjang_target = ?, bio = ?, xp = ?, streak_best = ?, updated_at = ? WHERE id = ?`
+    )
+      .bind(
+        updatedUser.name,
+        updatedUser.username,
+        updatedUser.email,
+        updatedUser.password_hash,
+        updatedUser.google_sub,
+        updatedUser.avatar_type,
+        updatedUser.avatar_value,
+        updatedUser.avatar_drive_id,
+        updatedUser.instansi,
+        updatedUser.jabatan,
+        updatedUser.jenjang_target,
+        updatedUser.bio,
+        updatedUser.xp,
+        updatedUser.streak_best,
+        updatedUser.updated_at,
+        updatedUser.id
+      )
+      .run();
+  } catch {
+    // D1 mirror optional
+  }
+
+  if (nextDisabled || (Boolean(d.new_password) && !isSelf)) {
     await storeRpc(c.env, 'adminDeleteSessionsForUser', { userId: updatedUser.id, now }).catch(() => {});
     try {
       await c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(updatedUser.id).run();
@@ -745,6 +930,7 @@ adminRoutes.patch('/users/:userId', async (c) => {
     ok: true,
     user: {
       ...sanitizeUser(updatedUser),
+      updatedAt: updatedUser.updated_at,
       isRootSuperadmin: isTargetRoot,
       hasPassword: Boolean(updatedUser.password_hash),
       hasGoogle: Boolean(updatedUser.google_sub),
@@ -775,6 +961,14 @@ adminRoutes.post('/users/:userId/reset-password', async (c) => {
   };
   await storeRpc(c.env, 'upsertUser', { user: updatedUser });
 
+  try {
+    await c.env.DB.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+      .bind(nextHash, now, target.id)
+      .run();
+  } catch {
+    // ignore
+  }
+
   const shouldRevoke = Boolean(parsed.data.revokeSessions && target.id !== auth.user!.id);
   if (shouldRevoke) {
     await storeRpc(c.env, 'adminDeleteSessionsForUser', { userId: target.id, now }).catch(() => {});
@@ -789,6 +983,47 @@ adminRoutes.post('/users/:userId/reset-password', async (c) => {
     ok: true,
     revokedSessions: shouldRevoke,
   });
+});
+
+adminRoutes.post('/users/:userId/revoke-sessions', async (c) => {
+  const auth = c.get('auth');
+  const userId = c.req.param('userId');
+  const target = await loadUserDoOrD1(c.env, userId);
+  if (!target) {
+    return c.json({ ok: false, error: 'Akun peserta tidak ditemukan' }, 404);
+  }
+  if (target.id === auth.user!.id) {
+    return c.json({ ok: false, error: 'Gunakan tombol Keluar untuk mencabut sesi Anda sendiri.' }, 400);
+  }
+
+  const now = Date.now();
+  const res = await storeRpc<{ ok: boolean; revokedCount?: number }>(c.env, 'adminDeleteSessionsForUser', {
+    userId: target.id,
+    now,
+  });
+  try {
+    await c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id).run();
+  } catch {
+    // ignore
+  }
+  return c.json({
+    ok: true,
+    revokedCount: res.revokedCount || 0,
+  });
+});
+
+adminRoutes.delete('/attempts/:attemptId', async (c) => {
+  const attemptId = c.req.param('attemptId');
+  if (!attemptId) {
+    return c.json({ ok: false, error: 'ID sesi tidak valid' }, 400);
+  }
+  await storeRpc(c.env, 'adminDeleteAttempt', { attemptId });
+  try {
+    await c.env.DB.prepare('DELETE FROM attempts WHERE id = ?').bind(attemptId).run();
+  } catch {
+    // D1 cleanup optional
+  }
+  return c.json({ ok: true, deletedAttemptId: attemptId });
 });
 
 adminRoutes.delete('/users/:userId', async (c) => {
