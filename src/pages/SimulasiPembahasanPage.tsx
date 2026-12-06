@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { apiFetch, formatMinutesLabel, saveAttemptNonce } from '../lib/api';
+import { useGuest } from '../context/GuestContext';
+import { apiFetch, formatMinutesLabel } from '../lib/api';
 import { resolveCompetencyGroup } from '../lib/reviewTaxonomy';
 import type { ExamSet, FiguralSpec, SubtestMeta } from '../lib/types';
 import { Listbox } from '../components/Listbox';
@@ -25,9 +26,9 @@ interface PembahasanQuestion {
 
 export const SimulasiPembahasanPage: React.FC = () => {
   const { user } = useAuth();
+  const { requestStartAttempt } = useGuest();
   const { setId = 'set_1' } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const nav = useNavigate();
 
   const subtestId = searchParams.get('subtestId') || 'pot_tes1_matriks';
   const [examSet, setExamSet] = useState<ExamSet | null>(null);
@@ -77,14 +78,12 @@ export const SimulasiPembahasanPage: React.FC = () => {
   const startRandomizedExam = async () => {
     setStartingExam(true);
     try {
-      const res = await apiFetch<{ attemptId: string; sessionNonce: string }>('/api/attempts/start', {
-        method: 'POST',
-        body: JSON.stringify({ mode: 'simulasi_penuh', setId }),
+      await requestStartAttempt({
+        mode: 'simulasi_penuh',
+        setId,
+        title: examSet ? `Simulasi Penuh - ${examSet.title}` : `Simulasi Penuh (${setId.toUpperCase()})`,
+        onError: (msg) => setError(msg),
       });
-      saveAttemptNonce(res.attemptId, res.sessionNonce);
-      nav(`/AsesmenProASN/exam/${res.attemptId}`);
-    } catch (e: any) {
-      setError(e.message || 'Gagal memulai simulasi');
     } finally {
       setStartingExam(false);
     }

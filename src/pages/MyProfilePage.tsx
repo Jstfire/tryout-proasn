@@ -119,6 +119,14 @@ export const MyProfilePage: React.FC = () => {
   }, [loadProfile]);
 
   useEffect(() => {
+    const onClaimed = () => {
+      void loadProfile();
+    };
+    window.addEventListener('proasn:guest-claimed', onClaimed);
+    return () => window.removeEventListener('proasn:guest-claimed', onClaimed);
+  }, [loadProfile]);
+
+  useEffect(() => {
     if (!showEdit) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setShowEdit(false);

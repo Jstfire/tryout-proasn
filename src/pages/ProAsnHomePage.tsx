@@ -1,13 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { apiFetch, saveAttemptNonce } from '../lib/api';
+import { useGuest } from '../context/GuestContext';
+import { apiFetch } from '../lib/api';
 import { UserAvatar } from '../components/PresetAvatars';
 import { OfflineReadyCard } from '../components/PwaControls';
 import { ChevronRightIcon } from '../components/Icons';
 
 interface TopLeaderRow {
   rank: number;
+  userId?: string;
+  isGuest?: boolean;
   name: string;
   username: string;
   avatarType: string;
@@ -15,6 +18,28 @@ interface TopLeaderRow {
   instansi: string;
   score: number;
   points: number;
+}
+
+const MODE_LABELS: Record<string, string> = {
+  simulasi_penuh: 'Simulasi Penuh',
+  flashcard: 'Flash Card',
+  blitz_sprint: 'Blitz Sprint',
+  subtes_drill: 'Drill Subtes',
+  review_salah: 'Review Salah',
+};
+
+function formatAttemptDate(ts: number | null | undefined): string {
+  if (!ts || !Number.isFinite(ts)) return '-';
+  try {
+    return new Date(ts).toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '-';
+  }
 }
 
 const BLUEPRINT_SEGMENTS = [
@@ -27,37 +52,47 @@ const BLUEPRINT_SEGMENTS = [
 
 export const ProAsnHomePage: React.FC = () => {
   const { user } = useAuth();
-  const nav = useNavigate();
+  const { guestIdentity, localAttempts, openEditGuestName, requestStartAttempt } = useGuest();
   const [leaders, setLeaders] = useState<TopLeaderRow[]>([]);
   const [weakCount, setWeakCount] = useState(0);
   const [launching, setLaunching] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
-  useEffect(() => {
+  const loadOverview = useCallback(() => {
     apiFetch<{ entries: TopLeaderRow[] }>('/api/leaderboard?tab=akumulasi')
-      .then((res) => setLeaders(res.entries.slice(0, 5)))
+      .then((res) => setLeaders((res.entries || []).slice(0, 5)))
       .catch(() => {});
     apiFetch<{ weakSpotCount: number }>('/api/sets')
       .then((res) => setWeakCount(res.weakSpotCount || 0))
       .catch(() => {});
-  }, [user?.id]);
+  }, []);
+
+  useEffect(() => {
+    loadOverview();
+  }, [user?.id, loadOverview]);
+
+  useEffect(() => {
+    const onClaimed = () => loadOverview();
+    window.addEventListener('proasn:guest-claimed', onClaimed);
+    return () => window.removeEventListener('proasn:guest-claimed', onClaimed);
+  }, [loadOverview]);
 
   const quickStart = async (
     mode: 'flashcard' | 'blitz_sprint' | 'review_salah',
     sectionOrSubtest?: string,
-    questionCount?: number
+    questionCount?: number,
+    title?: string
   ) => {
     setErrorMsg('');
     setLaunching(mode);
     try {
-      const res = await apiFetch<{ attemptId: string; sessionNonce: string }>('/api/attempts/start', {
-        method: 'POST',
-        body: JSON.stringify({ mode, sectionOrSubtest, questionCount }),
+      await requestStartAttempt({
+        mode,
+        sectionOrSubtest,
+        questionCount,
+        title,
+        onError: (msg) => setErrorMsg(msg),
       });
-      saveAttemptNonce(res.attemptId, res.sessionNonce);
-      nav(`/AsesmenProASN/exam/${res.attemptId}`);
-    } catch (e: any) {
-      setErrorMsg(e.message || 'Gagal memulai sesi latihan');
     } finally {
       setLaunching(null);
     }
@@ -87,7 +122,7 @@ export const ProAsnHomePage: React.FC = () => {
               <button
                 type="button"
                 disabled={launching === 'flashcard'}
-                onClick={() => quickStart('flashcard', 'all', 621)}
+                onClick={() => quickStart('flashcard', 'all', 621, 'Flash Card Kilat (621 Butir)')}
                 className="btn btn-secondary"
               >
                 {launching === 'flashcard' ? 'Menyiapkan Deck...' : 'Latihan Flash Card (20 dtk/soal)'}
@@ -139,16 +174,26 @@ export const ProAsnHomePage: React.FC = () => {
               </Link>
             </div>
           ) : (
-            <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[var(--border-subtle)]">
-              <div className="space-y-0.5">
-                <div className="text-sm font-bold text-[var(--text-primary)]">Sesi Mode Guest</div>
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3.5 border-b border-[var(--border-subtle)]">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-[var(--text-primary)]">Sesi Mode Guest</span>
+                  <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-[11px] font-semibold truncate max-w-[200px]">
+                    {guestIdentity?.guestName || 'Nama Acak Otomatis'}
+                  </span>
+                </div>
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  Hasil keluar di akhir sesi. Daftar gratis tanpa verifikasi email untuk menyimpan riwayat MyASN.
+                  Skor bersih masuk Papan Peringkat & hasil tersimpan di perangkat ini. Masuk/daftar kapan saja untuk memindahkan ke Profil MyASN.
                 </p>
               </div>
-              <Link to="/AsesmenProASN/register" className="btn btn-secondary btn-sm shrink-0">
-                Daftar
-              </Link>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button type="button" onClick={openEditGuestName} className="btn btn-secondary btn-sm">
+                  Ubah Nama
+                </button>
+                <Link to="/AsesmenProASN/register" className="btn btn-ink btn-sm">
+                  Daftar
+                </Link>
+              </div>
             </div>
           )}
 
@@ -207,6 +252,79 @@ export const ProAsnHomePage: React.FC = () => {
 
       <OfflineReadyCard />
 
+      {!user && localAttempts.length > 0 && (
+        <section aria-label="Riwayat latihan Guest di perangkat ini" className="surface-panel p-4 sm:p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <h2 className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)]">
+                Riwayat Latihan Guest di Perangkat Ini ({localAttempts.length})
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Buka kembali rapor dan pembahasan Anda di tab/perangkat ini, atau login untuk menyimpannya permanen ke akun Anda.
+              </p>
+            </div>
+            <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm shrink-0 w-fit">
+              Masuk &amp; Simpan ke Akun
+            </Link>
+          </div>
+          <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-[var(--radius-md)] overflow-hidden bg-[var(--surface-page)]">
+            {localAttempts.slice(0, 10).map((a) => {
+              const modeLabel = MODE_LABELS[a.mode] || a.mode;
+              const subDetail = a.setId
+                ? a.setId.toUpperCase()
+                : a.subtestFilter && a.subtestFilter !== 'all'
+                ? a.subtestFilter.replace(/_/g, ' ')
+                : null;
+              return (
+                <div
+                  key={a.attemptId}
+                  className="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-bold text-[var(--text-primary)]">
+                        {modeLabel}
+                        {subDetail ? ` (${subDetail})` : ''}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] text-[11px] font-medium text-[var(--text-secondary)]">
+                        {a.guestName}
+                      </span>
+                      {a.integrityStatus === 'flagged' && (
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] text-[11px] font-bold text-[var(--status-danger-text)]">
+                          Flagged (Privat)
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono-num text-[var(--text-muted)]">
+                      {a.status === 'completed' ? (
+                        <span>
+                          {a.scoreOverall !== null && a.scoreOverall !== undefined ? `Skor ${Math.round(a.scoreOverall)}%` : 'Profil'} - {a.pointsTotal ?? 0} pts - {a.answeredCount ?? 0}/{a.totalQuestions ?? 0} dijawab
+                        </span>
+                      ) : (
+                        <span>Sesi masih aktif</span>
+                      )}
+                      <span>|</span>
+                      <span>{formatAttemptDate(a.finishedAt || a.startedAt)}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {a.status === 'completed' ? (
+                      <Link to={`/AsesmenProASN/hasil/${a.attemptId}`} className="btn btn-secondary btn-sm">
+                        Hasil &amp; Pembahasan
+                      </Link>
+                    ) : (
+                      <Link to={`/AsesmenProASN/exam/${a.attemptId}`} className="btn btn-ink btn-sm">
+                        Lanjutkan
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Band 2: Mode Latihan */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
@@ -260,7 +378,7 @@ export const ProAsnHomePage: React.FC = () => {
               <button
                 type="button"
                 disabled={launching === 'flashcard'}
-                onClick={() => quickStart('flashcard', 'all', 621)}
+                onClick={() => quickStart('flashcard', 'all', 621, 'Flash Card Kilat (621 Butir)')}
                 className="btn btn-ink btn-sm w-full"
               >
                 {launching === 'flashcard' ? 'Menyiapkan Deck...' : 'Mulai Flash Card Sekarang'}
@@ -283,7 +401,7 @@ export const ProAsnHomePage: React.FC = () => {
             <button
               type="button"
               disabled={launching === 'blitz_sprint'}
-              onClick={() => quickStart('blitz_sprint')}
+              onClick={() => quickStart('blitz_sprint', undefined, undefined, 'Blitz Sprint Adaptasi Subtes')}
               className="btn btn-secondary btn-sm w-full sm:w-auto shrink-0"
             >
               {launching === 'blitz_sprint' ? 'Memulai...' : 'Mulai Blitz Sprint'}
@@ -310,27 +428,21 @@ export const ProAsnHomePage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-bold text-sm sm:text-base text-[var(--text-primary)]">Mastery Bank Soal Salah</h3>
                 <span className="text-xs font-mono-num text-[var(--text-muted)]">
-                  {user ? `${weakCount} soal tersimpan` : 'Khusus akun login'}
+                  {user ? `${weakCount} soal tersimpan` : `${weakCount} soal salah (Guest)`}
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
                 Ulangi khusus soal yang sebelumnya salah dijawab atau ditandai bookmark.
               </p>
             </div>
-            {user ? (
-              <button
-                type="button"
-                disabled={launching === 'review_salah' || weakCount === 0}
-                onClick={() => quickStart('review_salah')}
-                className="btn btn-secondary btn-sm w-full sm:w-auto shrink-0"
-              >
-                {weakCount === 0 ? 'Belum Ada Soal Salah' : `Review ${weakCount} Soal`}
-              </button>
-            ) : (
-              <Link to="/AsesmenProASN/login" className="btn btn-secondary btn-sm w-full sm:w-auto shrink-0">
-                Masuk untuk Akses
-              </Link>
-            )}
+            <button
+              type="button"
+              disabled={launching === 'review_salah' || weakCount === 0}
+              onClick={() => quickStart('review_salah', undefined, undefined, 'Review Soal Salah')}
+              className="btn btn-secondary btn-sm w-full sm:w-auto shrink-0"
+            >
+              {weakCount === 0 ? 'Belum Ada Soal Salah' : `Review ${weakCount} Soal`}
+            </button>
           </div>
         </div>
       </section>
@@ -352,33 +464,58 @@ export const ProAsnHomePage: React.FC = () => {
               <div className="p-6 text-center space-y-1.5">
                 <div className="text-sm font-semibold text-[var(--text-primary)]">Belum ada skor peringkat tercatat</div>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah dengan akun login untuk masuk peringkat pertama.
+                  Selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah (baik akun login maupun Mode Guest) untuk masuk peringkat pertama.
                 </p>
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-subtle)]">
-                {leaders.map((l) => (
-                  <Link
-                    key={l.username}
-                    to={`/AsesmenProASN/profil/${l.username}`}
-                    className="px-4 py-3 flex items-center justify-between gap-3 interactive-row transition-colors duration-150"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-6 text-xs font-mono-num font-bold text-[var(--text-muted)] shrink-0">
-                        #{l.rank}
-                      </span>
-                      <UserAvatar avatarType={l.avatarType} avatarValue={l.avatarValue} name={l.name} sizeClass="w-8 h-8" />
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[var(--text-primary)] truncate">{l.name}</div>
-                        <div className="text-xs text-[var(--text-muted)] truncate">{l.instansi || `@${l.username}`}</div>
+                {leaders.map((l) => {
+                  const isGuestRow = Boolean(l.isGuest || !l.username);
+                  const rowKey = l.userId || l.username || String(l.rank);
+                  const inner = (
+                    <>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-6 text-xs font-mono-num font-bold text-[var(--text-muted)] shrink-0">
+                          #{l.rank}
+                        </span>
+                        <UserAvatar avatarType={l.avatarType} avatarValue={l.avatarValue} name={l.name} sizeClass="w-8 h-8" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-sm font-semibold text-[var(--text-primary)] truncate">{l.name}</span>
+                            {isGuestRow && (
+                              <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)] shrink-0">
+                                Guest
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-[var(--text-muted)] truncate">
+                            {isGuestRow ? 'Mode Guest' : l.instansi || `@${l.username}`}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-sm font-mono-num font-bold text-[var(--text-primary)]">{l.score}%</div>
-                      <div className="text-xs font-mono-num text-[var(--text-muted)]">{l.points} pts</div>
-                    </div>
-                  </Link>
-                ))}
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-mono-num font-bold text-[var(--text-primary)]">{l.score}%</div>
+                        <div className="text-xs font-mono-num text-[var(--text-muted)]">{l.points} pts</div>
+                      </div>
+                    </>
+                  );
+                  if (isGuestRow) {
+                    return (
+                      <div key={rowKey} className="px-4 py-3 flex items-center justify-between gap-3">
+                        {inner}
+                      </div>
+                    );
+                  }
+                  return (
+                    <Link
+                      key={rowKey}
+                      to={`/AsesmenProASN/profil/${l.username}`}
+                      className="px-4 py-3 flex items-center justify-between gap-3 interactive-row transition-colors duration-150"
+                    >
+                      {inner}
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </div>

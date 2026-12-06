@@ -1,16 +1,24 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import type { AppVariables, Env, QuestionRow } from '../types';
+import type { AppVariables, Env, QuestionRow, UserRow } from '../types';
 import { getQuestionBank, type QuestionBankCache } from '../lib/question_cache';
+import {
+  GUEST_TOKEN_REGEX,
+  generateRandomGuestName,
+  resolveGuestDisplayName,
+  sanitizeGuestName,
+} from '../lib/guest';
 import {
   SESSION_MAX_AGE_SEC,
   checkRateLimit,
   isHttpsRequest,
+  parseCookies,
   randomId,
   serializeCookie,
   sha256Hex,
 } from '../lib/security';
 import { computeMyAsnReport, type ScoredAnswerRow } from '../lib/scoring';
+import { sanitizeUser } from './auth';
 import {
   storeRpc,
   type StoredAttempt,
@@ -29,6 +37,7 @@ const StartSchema = z.object({
   setId: z.enum(['set_1', 'set_2', 'set_3', 'set_4', 'set_5']).optional(),
   sectionOrSubtest: z.string().max(40).optional(),
   questionCount: z.number().int().min(5).max(621).optional(),
+  guestName: z.string().max(60).optional(),
 });
 
 const AnswerSchema = z.object({
@@ -239,11 +248,26 @@ function serializeIntegrityEvents(events: StoredAttempt['integrity_events'] | un
 async function resolveOwnerCondition(
   c: Context<{ Bindings: Env; Variables: AppVariables }>,
   createGuestIfMissing = false
-): Promise<{ userId: string | null; guestTokenHash: string | null }> {
+): Promise<{ userId: string | null; guestTokenHash: string | null; rawGuestToken: string | null }> {
   const auth = c.get('auth');
-  if (auth.user) return { userId: auth.user.id, guestTokenHash: null };
-  if (auth.guestTokenHash) return { userId: null, guestTokenHash: auth.guestTokenHash };
-  if (!createGuestIfMissing) return { userId: null, guestTokenHash: null };
+  if (auth.user) return { userId: auth.user.id, guestTokenHash: null, rawGuestToken: null };
+  if (auth.guestTokenHash && auth.rawGuestToken) {
+    const cookies = parseCookies(c.req.header('cookie'));
+    if (!cookies['tryout_guest']) {
+      c.header(
+        'Set-Cookie',
+        serializeCookie('tryout_guest', auth.rawGuestToken, {
+          maxAge: SESSION_MAX_AGE_SEC,
+          httpOnly: true,
+          secure: isHttpsRequest(c.req.raw),
+          sameSite: 'Lax',
+        }),
+        { append: true }
+      );
+    }
+    return { userId: null, guestTokenHash: auth.guestTokenHash, rawGuestToken: auth.rawGuestToken };
+  }
+  if (!createGuestIfMissing) return { userId: null, guestTokenHash: null, rawGuestToken: null };
 
   const rawGuest = `gst_${randomId(24)}`;
   const guestHash = await sha256Hex(rawGuest);
@@ -257,7 +281,46 @@ async function resolveOwnerCondition(
     }),
     { append: true }
   );
-  return { userId: null, guestTokenHash: guestHash };
+  return { userId: null, guestTokenHash: guestHash, rawGuestToken: rawGuest };
+}
+
+async function collectGuestTokenHashes(
+  c: Context<{ Bindings: Env; Variables: AppVariables }>,
+  rawTokens?: string[]
+): Promise<string[]> {
+  const auth = c.get('auth');
+  const hashes = new Set<string>();
+  if (auth.guestTokenHash) hashes.add(auth.guestTokenHash);
+  const cookies = parseCookies(c.req.header('cookie'));
+  if (cookies['tryout_guest']) {
+    hashes.add(await sha256Hex(cookies['tryout_guest']));
+  }
+  for (const tok of (rawTokens || []).slice(0, 20)) {
+    if (typeof tok === 'string' && GUEST_TOKEN_REGEX.test(tok.trim())) {
+      hashes.add(await sha256Hex(tok.trim()));
+    }
+  }
+  return Array.from(hashes).slice(0, 30);
+}
+
+function toGuestSummaryPayload(a: StoredAttempt) {
+  return {
+    id: a.id,
+    mode: a.mode,
+    setId: a.set_id,
+    subtestFilter: a.subtest_filter,
+    status: a.status,
+    guestName: resolveGuestDisplayName(a.guest_name, a.guest_token_hash || a.id),
+    scoreOverall: a.score_overall,
+    pointsTotal: a.points_total,
+    answeredCount: a.answered_count,
+    correctCount: a.correct_count,
+    totalQuestions: a.total_questions,
+    integrityStatus: a.integrity_status,
+    violationCount: a.violation_count || 0,
+    startedAt: a.started_at,
+    finishedAt: a.finished_at,
+  };
 }
 
 async function loadOwnedAttempt(
@@ -460,6 +523,29 @@ examRoutes.get('/sets', async (c) => {
     } catch {
       // ignore D1 error
     }
+  } else if (auth.guestTokenHash) {
+    const { attempts } = await storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listGuestAttemptsByHashes', {
+      guestTokenHashes: [auth.guestTokenHash],
+    });
+    const weakSet = new Set<string>();
+    for (const a of attempts) {
+      if (a.mode === 'simulasi_penuh' && a.status === 'completed' && a.set_id) {
+        const cur = userSetStats[a.set_id] || { attempts: 0, bestScore: null };
+        cur.attempts += 1;
+        if (a.score_overall !== null) {
+          cur.bestScore = cur.bestScore === null ? a.score_overall : Math.max(cur.bestScore, a.score_overall);
+        }
+        userSetStats[a.set_id] = cur;
+      }
+      if (a.status === 'completed') {
+        for (const it of a.items || []) {
+          if (it.answered_at !== null && it.is_correct === 0) {
+            weakSet.add(it.question_id);
+          }
+        }
+      }
+    }
+    weakCount = weakSet.size;
   }
 
   return c.json({
@@ -587,13 +673,11 @@ examRoutes.post('/attempts/start', async (c) => {
     return c.json({ ok: false, error: parsed.error.issues[0]?.message || 'Parameter tidak valid' }, 400);
   }
 
-  const { mode, setId, sectionOrSubtest, questionCount } = parsed.data;
-  const auth = c.get('auth');
-  if (mode === 'review_salah' && !auth.user) {
-    return c.json({ ok: false, error: 'Mode Review Bank Salah memerlukan akun login.' }, 401);
-  }
-
+  const { mode, setId, sectionOrSubtest, questionCount, guestName } = parsed.data;
   const owner = await resolveOwnerCondition(c, true);
+  const resolvedGuestName = owner.userId
+    ? null
+    : sanitizeGuestName(guestName) || generateRandomGuestName();
   const bank = await getQuestionBank(c.env.DB);
   const now = Date.now();
   const attemptId = `att_${randomId(10)}`;
@@ -688,26 +772,47 @@ examRoutes.post('/attempts/start', async (c) => {
       });
     }
   } else {
-    // review_salah (combines persistent user progress + wrong items from completed attempts)
-    const [{ progress }, { attempts: pastAttempts }] = await Promise.all([
-      storeRpc<{ progress: UserProgressMap }>(c.env, 'getUserProgress', { userId: auth.user!.id }),
-      storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listUserAttempts', { userId: auth.user!.id }),
-    ]);
+    // review_salah (combines persistent user progress + wrong items from completed attempts, for registered users and guests)
     const weakMap = new Map<string, { wrong: number; bm: number; updatedAt: number }>();
-    for (const [qid, v] of Object.entries(progress)) {
-      if (v.wrong > 0 || v.bm === 1) {
-        weakMap.set(qid, { wrong: v.wrong, bm: v.bm, updatedAt: v.updatedAt });
+    if (owner.userId) {
+      const [{ progress }, { attempts: pastAttempts }] = await Promise.all([
+        storeRpc<{ progress: UserProgressMap }>(c.env, 'getUserProgress', { userId: owner.userId }),
+        storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listUserAttempts', { userId: owner.userId }),
+      ]);
+      for (const [qid, v] of Object.entries(progress)) {
+        if (v.wrong > 0 || v.bm === 1) {
+          weakMap.set(qid, { wrong: v.wrong, bm: v.bm, updatedAt: v.updatedAt });
+        }
       }
-    }
-    for (const a of pastAttempts) {
-      if (a.status !== 'completed') continue;
-      for (const it of a.items || []) {
-        if (it.answered_at !== null && it.is_correct === 0) {
-          const prev = weakMap.get(it.question_id);
-          if (!prev || prev.wrong === 0) {
+      for (const a of pastAttempts) {
+        if (a.status !== 'completed') continue;
+        for (const it of a.items || []) {
+          if (it.answered_at !== null && it.is_correct === 0) {
+            const prev = weakMap.get(it.question_id);
+            if (!prev || prev.wrong === 0) {
+              weakMap.set(it.question_id, {
+                wrong: Math.max(1, prev?.wrong ?? 0),
+                bm: prev?.bm ?? 0,
+                updatedAt: Math.max(prev?.updatedAt ?? 0, a.finished_at ?? a.started_at),
+              });
+            }
+          }
+        }
+      }
+    } else if (owner.guestTokenHash) {
+      const { attempts: pastAttempts } = await storeRpc<{ attempts: StoredAttempt[] }>(
+        c.env,
+        'listGuestAttemptsByHashes',
+        { guestTokenHashes: [owner.guestTokenHash] }
+      );
+      for (const a of pastAttempts) {
+        if (a.status !== 'completed') continue;
+        for (const it of a.items || []) {
+          if (it.answered_at !== null && it.is_correct === 0) {
+            const prev = weakMap.get(it.question_id);
             weakMap.set(it.question_id, {
-              wrong: Math.max(1, prev?.wrong ?? 0),
-              bm: prev?.bm ?? 0,
+              wrong: (prev?.wrong ?? 0) + 1,
+              bm: 0,
               updatedAt: Math.max(prev?.updatedAt ?? 0, a.finished_at ?? a.started_at),
             });
           }
@@ -726,7 +831,12 @@ examRoutes.post('/attempts/start', async (c) => {
 
     if (weakQuestions.length === 0) {
       return c.json(
-        { ok: false, error: 'Belum ada soal salah atau bookmark untuk direview. Coba mode latihan dulu!' },
+        {
+          ok: false,
+          error: owner.userId
+            ? 'Belum ada soal salah atau bookmark untuk direview. Coba mode latihan dulu!'
+            : 'Belum ada soal salah untuk direview. Selesaikan sesi latihan terlebih dahulu!',
+        },
         400
       );
     }
@@ -804,6 +914,7 @@ examRoutes.post('/attempts/start', async (c) => {
     id: attemptId,
     user_id: owner.userId,
     guest_token_hash: owner.guestTokenHash,
+    guest_name: resolvedGuestName,
     mode,
     set_id: setId || null,
     subtest_filter: sectionOrSubtest || null,
@@ -847,6 +958,7 @@ examRoutes.post('/attempts/start', async (c) => {
     mode,
     totalQuestions,
     isGuest: !owner.userId,
+    ...(owner.userId ? {} : { guestToken: owner.rawGuestToken, guestName: resolvedGuestName }),
   });
 });
 
@@ -1471,11 +1583,17 @@ examRoutes.get('/attempts/:id/result', async (c) => {
       .filter(Boolean);
   }
 
+  const guestName = attempt.user_id
+    ? null
+    : resolveGuestDisplayName(attempt.guest_name, attempt.guest_token_hash || attempt.id);
+
   return c.json({
     ok: true,
     isGuest: !attempt.user_id,
+    guestName,
     attempt: {
       id: attempt.id,
+      guestName,
       mode: attempt.mode,
       setId: attempt.set_id,
       totalQuestions: attempt.total_questions,
@@ -1813,4 +1931,189 @@ examRoutes.post('/attempts/sync-offline', async (c) => {
     pointsTotal: finalized.points_total,
     xpAwarded: finalized.integrity_status !== 'flagged' ? Math.max(10, finalized.points_total) : 0,
   });
+});
+
+const GuestLookupSchema = z.object({
+  guestTokens: z.array(z.string().max(100)).max(20).optional(),
+  attemptIds: z.array(z.string().max(80)).max(50).optional(),
+});
+
+const GuestClaimSchema = z.object({
+  attemptIds: z.array(z.string().min(4).max(80)).min(1).max(50),
+  guestTokens: z.array(z.string().max(100)).max(20).optional(),
+});
+
+examRoutes.post('/attempts/guest-lookup', async (c) => {
+  const ip = c.get('clientIp');
+  const rl = await checkRateLimit(c.env, `guest_lookup:${ip}`, 120, 10 * 60 * 1000);
+  if (!rl.allowed) {
+    return c.json({ ok: false, error: 'Terlalu banyak permintaan pemeriksaan sesi guest.' }, 429);
+  }
+
+  const rawBody = await c.req.json().catch(() => ({}));
+  const parsed = GuestLookupSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return c.json({ ok: false, error: 'Payload pemeriksaan sesi guest tidak valid' }, 400);
+  }
+
+  const hashes = await collectGuestTokenHashes(c, parsed.data.guestTokens);
+  if (hashes.length === 0) {
+    return c.json({ ok: true, attempts: [] });
+  }
+
+  const { attempts } = await storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listGuestAttemptsByHashes', {
+    guestTokenHashes: hashes,
+    attemptIds: parsed.data.attemptIds,
+  });
+  return c.json({ ok: true, attempts: attempts.map(toGuestSummaryPayload) });
+});
+
+examRoutes.post('/attempts/guest-claim/preview', async (c) => {
+  const auth = c.get('auth');
+  if (!auth.user) {
+    return c.json({ ok: false, error: 'Login diperlukan untuk memeriksa hasil guest' }, 401);
+  }
+
+  const rawBody = await c.req.json().catch(() => ({}));
+  const parsed = GuestLookupSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return c.json({ ok: false, error: 'Payload pratinjau klaim tidak valid' }, 400);
+  }
+
+  const hashes = await collectGuestTokenHashes(c, parsed.data.guestTokens);
+  if (hashes.length === 0) {
+    return c.json({ ok: true, attempts: [] });
+  }
+
+  const { attempts } = await storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listGuestAttemptsByHashes', {
+    guestTokenHashes: hashes,
+    attemptIds: parsed.data.attemptIds,
+  });
+  const completed = attempts.filter((a) => a.status === 'completed' && a.answered_count > 0);
+  return c.json({ ok: true, attempts: completed.map(toGuestSummaryPayload) });
+});
+
+examRoutes.post('/attempts/guest-claim', async (c) => {
+  const auth = c.get('auth');
+  if (!auth.user) {
+    return c.json({ ok: false, error: 'Login diperlukan untuk menyimpan hasil guest ke akun' }, 401);
+  }
+
+  const rl = await checkRateLimit(c.env, `guest_claim:${auth.user.id}`, 30, 10 * 60 * 1000);
+  if (!rl.allowed) {
+    return c.json({ ok: false, error: 'Terlalu sering memindahkan hasil guest. Coba sebentar lagi.' }, 429);
+  }
+
+  const rawBody = await c.req.json().catch(() => null);
+  const parsed = GuestClaimSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return c.json({ ok: false, error: 'Daftar sesi guest yang akan disimpan tidak valid' }, 400);
+  }
+
+  const hashes = await collectGuestTokenHashes(c, parsed.data.guestTokens);
+  if (hashes.length === 0) {
+    return c.json({ ok: false, error: 'Token guest perangkat tidak ditemukan.' }, 400);
+  }
+
+  const { attempts: candidateAttempts } = await storeRpc<{ attempts: StoredAttempt[] }>(
+    c.env,
+    'listGuestAttemptsByHashes',
+    {
+      guestTokenHashes: hashes,
+      attemptIds: parsed.data.attemptIds,
+    }
+  );
+
+  const now = Date.now();
+  const recomputedReports: Record<string, ReturnType<typeof computeMyAsnReport>> = {};
+  if (auth.user.jenjang_target && auth.user.jenjang_target !== 'Ahli Pertama' && candidateAttempts.length > 0) {
+    const bank = await getQuestionBank(c.env.DB);
+    for (const att of candidateAttempts) {
+      if (att.status !== 'completed') continue;
+      const isFlash = att.mode === 'flashcard';
+      const scoredRows: ScoredAnswerRow[] = [];
+      for (const it of att.items) {
+        if (isFlash && !(it.answered_at !== null || (it.served_at !== null && it.expires_at !== null && it.expires_at < now))) {
+          continue;
+        }
+        const q = bank.byId.get(it.question_id);
+        if (!q) continue;
+        scoredRows.push({
+          question_id: q.id,
+          section_code: q.section_code,
+          sub_category: q.sub_category,
+          competency_tag: q.competency_tag,
+          question_type: q.question_type,
+          selected_canonical_key: it.selected_canonical_key,
+          option_weights_json: q.option_weights_json,
+          is_correct: it.is_correct,
+          earned_score: it.earned_score,
+          max_score: it.max_score,
+          response_ms: it.response_ms,
+        });
+      }
+      if (scoredRows.length > 0) {
+        recomputedReports[att.id] = computeMyAsnReport(scoredRows, auth.user.jenjang_target);
+      }
+    }
+  }
+
+  const claimRes = await storeRpc<{
+    ok: boolean;
+    error?: string;
+    claimedIds?: string[];
+    skippedIds?: string[];
+    xpAdded?: number;
+    user?: UserRow;
+  }>(c.env, 'claimGuestAttempts', {
+    userId: auth.user.id,
+    attemptIds: parsed.data.attemptIds,
+    allowedGuestTokenHashes: hashes,
+    recomputedReports,
+    now,
+  });
+
+  if (!claimRes.ok || !claimRes.user) {
+    return c.json({ ok: false, error: claimRes.error || 'Gagal menyimpan hasil guest ke akun' }, 400);
+  }
+
+  return c.json({
+    ok: true,
+    claimedIds: claimRes.claimedIds || [],
+    skippedIds: claimRes.skippedIds || [],
+    xpAdded: claimRes.xpAdded || 0,
+    user: sanitizeUser(claimRes.user),
+  });
+});
+
+examRoutes.delete('/attempts/guest-session', async (c) => {
+  const rawBody = await c.req.json().catch(() => ({}));
+  const parsed = GuestLookupSchema.safeParse(rawBody);
+  const bodyTokens = parsed.success ? parsed.data.guestTokens : undefined;
+  const bodyIds = parsed.success ? parsed.data.attemptIds : undefined;
+
+  const hashes = await collectGuestTokenHashes(c, bodyTokens);
+  if (hashes.length === 0) {
+    return c.json({ ok: true, deleted: false });
+  }
+
+  await storeRpc(c.env, 'deleteGuestAttemptsByHashes', {
+    guestTokenHashes: hashes,
+    attemptIds: bodyIds,
+  });
+
+  if (!bodyIds || bodyIds.length === 0) {
+    c.header(
+      'Set-Cookie',
+      serializeCookie('tryout_guest', '', {
+        maxAge: 0,
+        httpOnly: true,
+        secure: isHttpsRequest(c.req.raw),
+        sameSite: 'Lax',
+      }),
+      { append: true }
+    );
+  }
+
+  return c.json({ ok: true, deleted: true });
 });

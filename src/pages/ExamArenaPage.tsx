@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, formatDurationClock, formatMinutesLabel, getStoredNonce } from '../lib/api';
+import { updateLocalGuestAttempt } from '../lib/guestPersistence';
 import { soundEngine } from '../lib/sound';
 import { useExamIntegrity } from '../lib/anticheat';
 import type { ActiveQuestion, IntegrityEventItem, QuestionFeedback } from '../lib/types';
@@ -164,6 +165,7 @@ export const ExamArenaPage: React.FC = () => {
         attemptNonce,
       });
       if (res.status === 'completed') {
+        updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
         soundEngine.stopArenaBgm();
         soundEngine.playVictory();
         nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
@@ -295,6 +297,7 @@ export const ExamArenaPage: React.FC = () => {
         attemptNonce,
       });
       if (res.completed) {
+        updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
         soundEngine.stopArenaBgm();
         soundEngine.playVictory();
         nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
@@ -870,6 +873,7 @@ export const ExamArenaPage: React.FC = () => {
         attemptNonce,
       });
       if (res.completed) {
+        updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
         soundEngine.stopArenaBgm();
         soundEngine.playVictory();
         nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
@@ -896,6 +900,7 @@ export const ExamArenaPage: React.FC = () => {
         method: 'POST',
         attemptNonce,
       });
+      updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
       soundEngine.stopArenaBgm();
       soundEngine.playVictory();
       nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });

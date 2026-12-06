@@ -1,7 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
+import {
+  getDeviceGuestToken,
+  getGuestTokenForAttempt,
+  upsertLocalGuestAttempt,
+} from '../lib/guestPersistence';
 import type { MyAsnDetailReport, RiasecProfile, TalentDnaProfile } from '../lib/types';
 import {
   classifyReviewStatus,
@@ -55,16 +60,49 @@ export const ResultReportPage: React.FC = () => {
   const [visibleLimit, setVisibleLimit] = useState<number>(30);
   const subtestStripRef = useRef<HTMLDivElement>(null);
 
+  const loadResult = useCallback(() => {
+    apiFetch(`/api/attempts/${attemptId}/result?review=1`)
+      .then((res) => {
+        setData(res);
+        if (res?.isGuest && !attemptId.startsWith('off_att_') && res?.attempt) {
+          const a = res.attempt;
+          upsertLocalGuestAttempt({
+            attemptId: a.id || attemptId,
+            guestToken: getGuestTokenForAttempt(attemptId) || getDeviceGuestToken() || '',
+            guestName: a.guestName || res.guestName || 'Guest',
+            mode: a.mode,
+            setId: a.setId ?? null,
+            subtestFilter: a.subtestFilter ?? null,
+            status: 'completed',
+            scoreOverall: a.scoreOverall ?? null,
+            pointsTotal: a.pointsTotal ?? 0,
+            answeredCount: a.answeredCount ?? 0,
+            correctCount: a.correctCount ?? 0,
+            totalQuestions: a.totalQuestions ?? 0,
+            integrityStatus: a.integrityStatus || 'clean',
+            violationCount: a.violationCount || 0,
+            startedAt: a.startedAt || Date.now(),
+            finishedAt: a.finishedAt ?? Date.now(),
+          });
+        }
+      })
+      .catch((e) => setError(e.message || 'Gagal memuat laporan hasil'))
+      .finally(() => setLoading(false));
+  }, [attemptId]);
+
   useEffect(() => {
     setSelectedSubtestId('all');
     setSelectedCompetencyKey('all');
     setStatusFilter('all');
     setVisibleLimit(30);
-    apiFetch(`/api/attempts/${attemptId}/result?review=1`)
-      .then((res) => setData(res))
-      .catch((e) => setError(e.message || 'Gagal memuat laporan hasil'))
-      .finally(() => setLoading(false));
-  }, [attemptId]);
+    loadResult();
+  }, [attemptId, loadResult]);
+
+  useEffect(() => {
+    const onClaimed = () => loadResult();
+    window.addEventListener('proasn:guest-claimed', onClaimed);
+    return () => window.removeEventListener('proasn:guest-claimed', onClaimed);
+  }, [loadResult]);
 
   interface EnrichedReviewEntry {
     item: ReviewItem;
@@ -333,12 +371,24 @@ export const ResultReportPage: React.FC = () => {
           </div>
         ) : isGuest && (
           <div className="pt-3.5 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm">
-            <span className="text-[var(--text-secondary)]">
-              Anda mengerjakan sebagai Guest. Buat akun gratis (tanpa verifikasi email) untuk menyimpan rapor MyASN dan masuk Leaderboard.
-            </span>
-            <Link to="/AsesmenProASN/register" className="btn btn-primary btn-sm shrink-0">
-              Buat Akun Gratis
-            </Link>
+            <div className="space-y-1 min-w-0">
+              {att.guestName && (
+                <div className="text-xs font-bold text-[var(--accent-text)]">
+                  Peserta Guest: {att.guestName}
+                </div>
+              )}
+              <span className="text-[var(--text-secondary)] block leading-relaxed">
+                Sesi bersih dicatat ke Papan Peringkat dengan nama Guest ini, serta hasil &amp; pembahasan tetap tersimpan di perangkat ini. Masuk akun jika ingin memindahkan hasil ini ke Profil MyASN Anda.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm">
+                Masuk &amp; Simpan ke Akun
+              </Link>
+              <Link to="/AsesmenProASN/register" className="btn btn-secondary btn-sm">
+                Daftar Akun Gratis
+              </Link>
+            </div>
           </div>
         )}
 

@@ -74,6 +74,7 @@ export interface OfflineAttemptItem {
 export interface OfflineAttempt {
   id: string;
   user_id: string | null;
+  guest_name?: string | null;
   mode: string;
   set_id: string | null;
   subtest_filter: string | null;

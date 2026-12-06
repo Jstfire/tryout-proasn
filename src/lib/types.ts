@@ -252,3 +252,40 @@ export interface AttemptReportBundle {
   talentDna: TalentDnaProfile | null;
   detail: MyAsnDetailReport | null;
 }
+
+export interface LocalGuestAttemptRef {
+  attemptId: string;
+  guestToken: string;
+  guestName: string;
+  mode: string;
+  setId?: string | null;
+  subtestFilter?: string | null;
+  status: 'active' | 'completed';
+  scoreOverall?: number | null;
+  pointsTotal?: number;
+  answeredCount?: number;
+  correctCount?: number;
+  totalQuestions?: number;
+  integrityStatus?: string;
+  violationCount?: number;
+  startedAt: number;
+  finishedAt?: number | null;
+}
+
+export interface GuestClaimCandidate {
+  id: string;
+  source: 'online' | 'offline';
+  mode: string;
+  setId?: string | null;
+  subtestFilter?: string | null;
+  guestName: string;
+  scoreOverall: number | null;
+  pointsTotal: number;
+  answeredCount: number;
+  correctCount: number;
+  totalQuestions: number;
+  integrityStatus: string;
+  violationCount: number;
+  startedAt: number;
+  finishedAt: number | null;
+}

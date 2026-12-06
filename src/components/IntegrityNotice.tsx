@@ -128,7 +128,7 @@ export const IntegrityFlagNotice: React.FC<IntegrityFlagNoticeProps> = ({
               Skor akhir, Rapor MyASN, dan Pembahasan Soal tetap tersimpan dan muncul di{' '}
               <span className="font-semibold text-[var(--text-primary)]">Profil MyASN pribadi Anda</span> (bersifat
               privat dan hanya bisa dilihat oleh Anda sendiri, bukan pengguna lain).
-              {isGuest && ' Masuk atau daftar akun gratis bila ingin menyimpan riwayat privat ke Profil MyASN.'}
+              {isGuest && ' Hasil dan pembahasan tetap tersimpan di perangkat ini; masuk atau daftar akun gratis bila ingin memindahkannya ke Profil MyASN pribadi.'}
             </p>
           </div>
         </div>

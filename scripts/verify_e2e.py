@@ -121,6 +121,9 @@ def main() -> None:
     uB = f"qa_user_b_{ts % 10000}"
     cA = Client()
     cB = Client()
+    guest2 = Client()
+    g2_tok: str | None = None
+    g_tok: str | None = None
 
     st, hdr_reg, regA = cA.json("POST", "/api/auth/register", {
         "name": "Andi QA ProASN",
@@ -337,6 +340,10 @@ def main() -> None:
         # 5. Guest Flash Card (16 sequential subtests across all 5 sets, zero dupes in session, smart post-answer switch pause, Tripatha & non-repeat)
         st, _, g_start = guest.json("POST", "/api/attempts/start", {"mode": "flashcard", "sectionOrSubtest": "all", "questionCount": 621})
         assert st == 200 and g_start["isGuest"] is True and g_start["totalQuestions"] == 621, f"Expected 621 Flash Cards, got {g_start}"
+        assert g_start.get("guestToken", "").startswith("gst_") and g_start.get("guestName", "").startswith("Guest "), (
+            f"Expected auto guestToken + random Guest name, got {g_start}"
+        )
+        g_tok = g_start["guestToken"]
         g_id, g_nonce = g_start["attemptId"], g_start["sessionNonce"]
         guest_seen_qids = []
         sub_ids_seen = []
@@ -573,9 +580,134 @@ def main() -> None:
         assert st_pb == 200 and any(a["id"] == sync_att_id for a in prof_b.get("recentAttempts", [])), "Synced offline attempt missing from User B profile"
         _, _, lb_fc2 = cA.json("GET", "/api/leaderboard?tab=flashcard")
         assert any(e["username"] == uB for e in lb_fc2["entries"]), "User B synced offline flashcard missing from leaderboard"
-        print("[PASS] 7. Blitz/Drill/Review + All-Mode Leaderboard & Profile + Talent DNA (83%) + Public Profile privacy + Offline Sync")
+
+        # 8b. Guest Leaderboard (custom guestName across modes) + X-Guest-Token local access + Login Guest Claim
+        qa_guest_name = f"QA Guest {ts % 10000}"
+        st_g2, _, g2_fc = guest2.json(
+            "POST",
+            "/api/attempts/start",
+            {"mode": "flashcard", "sectionOrSubtest": "scorable", "questionCount": 12, "guestName": qa_guest_name},
+        )
+        assert st_g2 == 200 and g2_fc["isGuest"] is True and g2_fc.get("guestName") == qa_guest_name, f"Custom guest start failed: {g2_fc}"
+        g2_tok = g2_fc["guestToken"]
+        g2_fc_id, g2_fc_n = g2_fc["attemptId"], g2_fc["sessionNonce"]
+        wrong_seen = False
+        right_seen = False
+        for c_i in range(12):
+            _, _, g2_st = guest2.json("GET", f"/api/attempts/{g2_fc_id}/state", headers={"X-Attempt-Nonce": g2_fc_n})
+            g2_card = g2_st["currentCard"]
+            chosen_key = g2_card["options"][c_i % len(g2_card["options"])]["key"]
+            _, _, g2_ans = guest2.json(
+                "POST",
+                f"/api/attempts/{g2_fc_id}/answer",
+                {"itemId": g2_card["itemId"], "selectedDisplayKey": chosen_key},
+                headers={"X-Attempt-Nonce": g2_fc_n},
+            )
+            if g2_ans.get("isCorrect"):
+                right_seen = True
+            else:
+                wrong_seen = True
+            if c_i < 11:
+                guest2.json("POST", f"/api/attempts/{g2_fc_id}/next-card", {}, headers={"X-Attempt-Nonce": g2_fc_n})
+            if wrong_seen and right_seen and c_i >= 2:
+                break
+        assert wrong_seen, "Failed to record at least 1 wrong guest answer for review_salah test"
+        guest2.json("POST", f"/api/attempts/{g2_fc_id}/finish", {}, headers={"X-Attempt-Nonce": g2_fc_n})
+
+        _, _, g2_bz = guest2.json("POST", "/api/attempts/start", {"mode": "blitz_sprint", "guestName": qa_guest_name})
+        g2_bz_id, g2_bz_n = g2_bz["attemptId"], g2_bz["sessionNonce"]
+        _, _, g2_bz_st = guest2.json("GET", f"/api/attempts/{g2_bz_id}/state", headers={"X-Attempt-Nonce": g2_bz_n})
+        guest2.json("POST", f"/api/attempts/{g2_bz_id}/answer", {"itemId": g2_bz_st["questions"][0]["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": g2_bz_n})
+        guest2.json("POST", f"/api/attempts/{g2_bz_id}/finish", {}, headers={"X-Attempt-Nonce": g2_bz_n})
+
+        _, _, g2_dr = guest2.json("POST", "/api/attempts/start", {"mode": "subtes_drill", "sectionOrSubtest": "pot_tes2_numerik", "questionCount": 5, "guestName": qa_guest_name})
+        g2_dr_id, g2_dr_n = g2_dr["attemptId"], g2_dr["sessionNonce"]
+        _, _, g2_dr_st = guest2.json("GET", f"/api/attempts/{g2_dr_id}/state", headers={"X-Attempt-Nonce": g2_dr_n})
+        guest2.json("POST", f"/api/attempts/{g2_dr_id}/answer", {"itemId": g2_dr_st["questions"][0]["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": g2_dr_n})
+        guest2.json("POST", f"/api/attempts/{g2_dr_id}/finish", {}, headers={"X-Attempt-Nonce": g2_dr_n})
+
+        st_g2_rv, _, g2_rv = guest2.json("POST", "/api/attempts/start", {"mode": "review_salah", "guestName": qa_guest_name})
+        assert st_g2_rv == 200 and g2_rv["totalQuestions"] >= 1, f"Guest review_salah failed: {st_g2_rv} {g2_rv}"
+        g2_rv_id, g2_rv_n = g2_rv["attemptId"], g2_rv["sessionNonce"]
+        _, _, g2_rv_st = guest2.json("GET", f"/api/attempts/{g2_rv_id}/state", headers={"X-Attempt-Nonce": g2_rv_n})
+        guest2.json("POST", f"/api/attempts/{g2_rv_id}/answer", {"itemId": g2_rv_st["questions"][0]["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": g2_rv_n})
+        guest2.json("POST", f"/api/attempts/{g2_rv_id}/finish", {}, headers={"X-Attempt-Nonce": g2_rv_n})
+
+        # Verify guest appears cleanly across ALL corresponding Leaderboard tabs without leaking guest_token_hash
+        for tab_url in (
+            "/api/leaderboard?tab=akumulasi",
+            "/api/leaderboard?tab=flashcard",
+            "/api/leaderboard?tab=blitz&view=best",
+            "/api/leaderboard?tab=blitz&view=attempts",
+            "/api/leaderboard?tab=drill",
+            "/api/leaderboard?tab=drill&subtest=pot_tes2_numerik",
+            "/api/leaderboard?tab=review",
+        ):
+            _, _, g_lb = cA.json("GET", tab_url)
+            lb_dump = json.dumps(g_lb)
+            assert "guest_token_hash" not in lb_dump, f"Leak check failed on {tab_url}"
+            hit = next((e for e in g_lb.get("entries", []) if e.get("name") == qa_guest_name), None)
+            assert hit is not None and hit.get("isGuest") is True and hit.get("username") == "" and hit.get("avatarValue") == "asn-16", (
+                f"Expected guest {qa_guest_name} on {tab_url}, got {g_lb.get('entries', [])[:5]}"
+            )
+
+        # Verify cookie-less local X-Guest-Token result access & IDOR protection
+        cookieless_client = Client()
+        st_cl_ok, _, cl_res = cookieless_client.json(
+            "GET",
+            f"/api/attempts/{g2_fc_id}/result?review=1",
+            headers={"X-Guest-Token": g2_tok},
+        )
+        assert st_cl_ok == 200 and cl_res["isGuest"] is True and cl_res.get("guestName") == qa_guest_name and len(cl_res.get("reviewItems", [])) > 0, (
+            f"Cookieless X-Guest-Token result access failed: {st_cl_ok} {cl_res}"
+        )
+        st_cl_deny, _, _ = Client().json("GET", f"/api/attempts/{g2_fc_id}/result?review=1")
+        assert st_cl_deny == 403, f"Unauthenticated client must get 403 on guest result, got {st_cl_deny}"
+
+        st_glk, _, glk_res = cookieless_client.json("POST", "/api/attempts/guest-lookup", {"guestTokens": [g2_tok]})
+        assert st_glk == 200 and {a["id"] for a in glk_res.get("attempts", [])} >= {g2_fc_id, g2_bz_id, g2_dr_id, g2_rv_id}
+
+        # Wrong-token claim must skip & leave ownership unchanged
+        _, _, cB_prof_before = cB.json("GET", "/api/profile/me?tab=akumulasi")
+        xp_before = cB_prof_before["user"]["xp"]
+        st_bad_claim, _, bad_claim = cB.json(
+            "POST",
+            "/api/attempts/guest-claim",
+            {"attemptIds": [g2_fc_id], "guestTokens": ["gst_wrongtoken000000000000"]},
+        )
+        assert st_bad_claim == 200 and bad_claim.get("claimedIds") == [] and g2_fc_id in bad_claim.get("skippedIds", [])
+
+        # Preview & Claim all 4 guest attempts to User B
+        st_prev, _, prev_res = cB.json("POST", "/api/attempts/guest-claim/preview", {"guestTokens": [g2_tok]})
+        assert st_prev == 200 and {a["id"] for a in prev_res.get("attempts", [])} >= {g2_fc_id, g2_bz_id, g2_dr_id, g2_rv_id}
+
+        st_claim, _, claim_res = cB.json(
+            "POST",
+            "/api/attempts/guest-claim",
+            {"attemptIds": [g2_fc_id, g2_bz_id, g2_dr_id, g2_rv_id], "guestTokens": [g2_tok]},
+        )
+        assert st_claim == 200 and len(claim_res.get("claimedIds", [])) == 4 and claim_res.get("xpAdded", 0) > 0, (
+            f"Guest claim failed: {st_claim} {claim_res}"
+        )
+        assert claim_res["user"]["xp"] > xp_before, "User B XP did not increase after guest claim"
+
+        _, _, cB_prof_after = cB.json("GET", "/api/profile/me?tab=akumulasi")
+        assert cB_prof_after.get("weakSpotCount", 0) >= 1, f"Expected claimed wrong items in weakSpotCount, got {cB_prof_after}"
+        for tchk in ("/api/leaderboard?tab=akumulasi", "/api/leaderboard?tab=flashcard"):
+            _, _, lb_post = cA.json("GET", tchk)
+            assert not any(e.get("name") == qa_guest_name for e in lb_post.get("entries", [])), (
+                f"Guest duplicate {qa_guest_name} remained on {tchk} after claim!"
+            )
+
+        print("[PASS] 7. Blitz/Drill/Review + All-Mode Leaderboard (inc. Guest) + Local X-Guest-Token + Guest Claim + Privacy + Offline Sync")
         all_passed = True
     finally:
+        for gcli, tok_val in ((guest, g_tok), (guest2, g2_tok)):
+            if tok_val:
+                try:
+                    gcli.json("DELETE", "/api/attempts/guest-session", {"guestTokens": [tok_val]})
+                except Exception:
+                    pass
         for cli in (cA, cB):
             try:
                 st_del, _, _ = cli.json("DELETE", "/api/auth/me")
@@ -586,7 +718,7 @@ def main() -> None:
                     raise
                 print(f"[WARN] Cleanup failed for test user: {exc}")
         if all_passed:
-            print("[PASS] 8. QA test accounts cleanly deleted via DELETE /api/auth/me")
+            print("[PASS] 8. QA test accounts and QA guest sessions cleanly deleted")
 
 
 if __name__ == "__main__":

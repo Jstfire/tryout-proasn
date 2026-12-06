@@ -1,13 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { apiFetch, formatMinutesLabel, saveAttemptNonce } from '../lib/api';
+import { useGuest } from '../context/GuestContext';
+import { apiFetch, formatMinutesLabel } from '../lib/api';
 import type { ExamSet, SubtestMeta } from '../lib/types';
 import { ChevronRightIcon, ShieldCheckIcon } from '../components/Icons';
 
 export const SimulasiHubPage: React.FC = () => {
   const { user } = useAuth();
-  const nav = useNavigate();
+  const { requestStartAttempt } = useGuest();
   const [sets, setSets] = useState<ExamSet[]>([]);
   const [subtests, setSubtests] = useState<SubtestMeta[]>([]);
   const [userStats, setUserStats] = useState<Record<string, { attempts: number; bestScore: number | null }>>({});
@@ -15,7 +16,7 @@ export const SimulasiHubPage: React.FC = () => {
   const [startingSet, setStartingSet] = useState<string | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const loadSets = useCallback(() => {
     apiFetch<{
       sets: ExamSet[];
       subtests: SubtestMeta[];
@@ -30,18 +31,26 @@ export const SimulasiHubPage: React.FC = () => {
       .finally(() => setLoading(false));
   }, []);
 
-  const startSimulasi = async (setId: string) => {
+  useEffect(() => {
+    loadSets();
+  }, [user?.id, loadSets]);
+
+  useEffect(() => {
+    const onClaimed = () => loadSets();
+    window.addEventListener('proasn:guest-claimed', onClaimed);
+    return () => window.removeEventListener('proasn:guest-claimed', onClaimed);
+  }, [loadSets]);
+
+  const startSimulasi = async (setId: string, setTitle: string) => {
     setStartingSet(setId);
     setError('');
     try {
-      const res = await apiFetch<{ attemptId: string; sessionNonce: string }>('/api/attempts/start', {
-        method: 'POST',
-        body: JSON.stringify({ mode: 'simulasi_penuh', setId }),
+      await requestStartAttempt({
+        mode: 'simulasi_penuh',
+        setId,
+        title: `Simulasi Penuh - ${setTitle}`,
+        onError: (msg) => setError(msg),
       });
-      saveAttemptNonce(res.attemptId, res.sessionNonce);
-      nav(`/AsesmenProASN/exam/${res.attemptId}`);
-    } catch (e: any) {
-      setError(e.message || 'Gagal memulai simulasi');
     } finally {
       setStartingSet(null);
     }
@@ -129,7 +138,7 @@ export const SimulasiHubPage: React.FC = () => {
                     <button
                       type="button"
                       disabled={startingSet === s.id}
-                      onClick={() => startSimulasi(s.id)}
+                      onClick={() => startSimulasi(s.id, s.title)}
                       className="btn btn-primary btn-sm"
                     >
                       {startingSet === s.id ? 'Menyiapkan CAT...' : `Mulai Paket ${s.code}`}

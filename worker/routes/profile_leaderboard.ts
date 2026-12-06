@@ -1,6 +1,12 @@
 import { Hono } from 'hono';
 import type { AppVariables, AttemptRow, Env, UserRow } from '../types';
 import { getQuestionBank } from '../lib/question_cache';
+import {
+  GUEST_AVATAR_VALUE,
+  opaqueGuestPublicId,
+  resolveGuestDisplayName,
+  sanitizeGuestName,
+} from '../lib/guest';
 import { computeMyAsnReport, type ScoredAnswerRow } from '../lib/scoring';
 import { storeRpc, type StoredAttempt, type UserProgressMap } from '../store_do';
 import { sanitizeUser } from './auth';
@@ -455,7 +461,9 @@ leaderboardRoutes.get('/', async (c) => {
 
   interface LbAtt {
     id: string;
-    user_id: string;
+    user_id: string | null;
+    guest_token_hash: string | null;
+    guest_name: string | null;
     mode: string;
     set_id: string | null;
     subtest_filter: string | null;
@@ -472,10 +480,12 @@ leaderboardRoutes.get('/', async (c) => {
 
   const attMap = new Map<string, LbAtt>();
   for (const a of doAttempts) {
-    if (!a.user_id || a.status !== 'completed' || a.integrity_status === 'flagged') continue;
+    if (a.status !== 'completed' || a.integrity_status === 'flagged') continue;
     attMap.set(a.id, {
       id: a.id,
       user_id: a.user_id,
+      guest_token_hash: a.guest_token_hash ?? null,
+      guest_name: a.guest_name ?? null,
       mode: a.mode,
       set_id: a.set_id,
       subtest_filter: a.subtest_filter,
@@ -493,23 +503,74 @@ leaderboardRoutes.get('/', async (c) => {
 
   try {
     const d1Atts = await c.env.DB.prepare(
-      `SELECT id, user_id, mode, set_id, subtest_filter, score_overall, jpm_percent, jpm_category,
+      `SELECT id, user_id, guest_token_hash, mode, set_id, subtest_filter, score_overall, jpm_percent, jpm_category,
               points_total, answered_count, correct_count, streak_best, integrity_status, finished_at
        FROM attempts
-       WHERE user_id IS NOT NULL AND status = 'completed' AND integrity_status != 'flagged'
+       WHERE status = 'completed' AND integrity_status != 'flagged'
          AND score_overall IS NOT NULL AND answered_count > 0
        ORDER BY finished_at DESC LIMIT 300`
-    ).all<LbAtt>();
+    ).all<Omit<LbAtt, 'guest_name'>>();
     for (const a of d1Atts.results) {
-      if (!attMap.has(a.id)) attMap.set(a.id, a);
+      if (!attMap.has(a.id)) attMap.set(a.id, { ...a, guest_name: null });
     }
   } catch {
     // ignore D1 error
   }
 
   const cleanAtts = Array.from(attMap.values()).filter(
-    (a) => a.score_overall !== null && a.answered_count > 0 && userMap.has(a.user_id)
+    (a) => a.score_overall !== null && a.answered_count > 0 && (a.user_id ? userMap.has(a.user_id) : true)
   );
+
+  const ownerKeyOf = (a: LbAtt): string => {
+    if (a.user_id) return a.user_id;
+    return a.guest_token_hash ? `guest:${a.guest_token_hash}` : `guest_att:${a.id}`;
+  };
+
+  const guestLatestNameMap = new Map<string, { name: string; ts: number }>();
+  const guestSampleMap = new Map<string, LbAtt>();
+  for (const a of cleanAtts) {
+    if (a.user_id) continue;
+    const key = ownerKeyOf(a);
+    const ts = a.finished_at ?? 0;
+    const prevSample = guestSampleMap.get(key);
+    if (!prevSample || ts >= (prevSample.finished_at ?? 0)) {
+      guestSampleMap.set(key, a);
+    }
+    const cleanName = sanitizeGuestName(a.guest_name);
+    if (cleanName) {
+      const prev = guestLatestNameMap.get(key);
+      if (!prev || ts >= prev.ts) {
+        guestLatestNameMap.set(key, { name: cleanName, ts });
+      }
+    }
+  }
+
+  const resolveParticipant = (ownerKey: string, sampleAtt?: LbAtt) => {
+    const u = userMap.get(ownerKey);
+    if (u) {
+      return {
+        isGuest: false,
+        userId: u.id,
+        name: u.name,
+        username: u.username,
+        avatarType: u.avatar_type,
+        avatarValue: u.avatar_value,
+        instansi: u.instansi,
+      };
+    }
+    const attRef = sampleAtt || guestSampleMap.get(ownerKey);
+    const seed = attRef?.guest_token_hash || attRef?.id || ownerKey;
+    const preferredName = attRef?.guest_name || guestLatestNameMap.get(ownerKey)?.name || null;
+    return {
+      isGuest: true,
+      userId: opaqueGuestPublicId(ownerKey),
+      name: resolveGuestDisplayName(preferredName, seed),
+      username: '',
+      avatarType: 'preset',
+      avatarValue: GUEST_AVATAR_VALUE,
+      instansi: 'Mode Guest',
+    };
+  };
 
   const sectionSubtestIds = new Map<string, Set<string>>();
   for (const s of bank.subtests) {
@@ -548,17 +609,18 @@ leaderboardRoutes.get('/', async (c) => {
         setId,
         view,
         entries: simAtts.slice(0, 50).map((r, i) => {
-          const u = userMap.get(r.user_id)!;
+          const p = resolveParticipant(ownerKeyOf(r), r);
           return {
             rank: i + 1,
             attemptId: r.id,
             setId: r.set_id,
-            userId: u.id,
-            name: u.name,
-            username: u.username,
-            avatarType: u.avatar_type,
-            avatarValue: u.avatar_value,
-            instansi: u.instansi,
+            isGuest: p.isGuest,
+            userId: p.userId,
+            name: p.name,
+            username: p.username,
+            avatarType: p.avatarType,
+            avatarValue: p.avatarValue,
+            instansi: p.instansi,
             score: Math.round((r.score_overall ?? 0) * 10) / 10,
             jpmPercent: r.jpm_percent,
             jpmCategory: r.jpm_category,
@@ -575,10 +637,11 @@ leaderboardRoutes.get('/', async (c) => {
       { bestScore: number; bestJpm: number | null; count: number; bestPoints: number; lastAt: number }
     >();
     for (const a of simAtts) {
-      const prev = bestByUser.get(a.user_id);
+      const oKey = ownerKeyOf(a);
+      const prev = bestByUser.get(oKey);
       const sc = a.score_overall ?? 0;
       if (!prev) {
-        bestByUser.set(a.user_id, {
+        bestByUser.set(oKey, {
           bestScore: sc,
           bestJpm: a.jpm_percent,
           count: 1,
@@ -586,7 +649,7 @@ leaderboardRoutes.get('/', async (c) => {
           lastAt: a.finished_at ?? 0,
         });
       } else {
-        bestByUser.set(a.user_id, {
+        bestByUser.set(oKey, {
           bestScore: Math.max(prev.bestScore, sc),
           bestJpm: Math.max(prev.bestJpm ?? 0, a.jpm_percent ?? 0) || prev.bestJpm,
           count: prev.count + 1,
@@ -604,16 +667,17 @@ leaderboardRoutes.get('/', async (c) => {
       tab,
       setId,
       view: 'best',
-      entries: sortedBest.slice(0, 50).map(([uid, agg], i) => {
-        const u = userMap.get(uid)!;
+      entries: sortedBest.slice(0, 50).map(([oKey, agg], i) => {
+        const p = resolveParticipant(oKey);
         return {
           rank: i + 1,
-          userId: uid,
-          name: u.name,
-          username: u.username,
-          avatarType: u.avatar_type,
-          avatarValue: u.avatar_value,
-          instansi: u.instansi,
+          isGuest: p.isGuest,
+          userId: p.userId,
+          name: p.name,
+          username: p.username,
+          avatarType: p.avatarType,
+          avatarValue: p.avatarValue,
+          instansi: p.instansi,
           score: Math.round(agg.bestScore * 10) / 10,
           jpmPercent: agg.bestJpm ? Math.round(agg.bestJpm * 10) / 10 : null,
           attemptCount: agg.count,
@@ -631,14 +695,15 @@ leaderboardRoutes.get('/', async (c) => {
       { totalPoints: number; totalCards: number; totalCorrect: number; bestStreak: number; count: number }
     >();
     for (const a of fcAtts) {
-      const prev = byUser.get(a.user_id) || {
+      const oKey = ownerKeyOf(a);
+      const prev = byUser.get(oKey) || {
         totalPoints: 0,
         totalCards: 0,
         totalCorrect: 0,
         bestStreak: 0,
         count: 0,
       };
-      byUser.set(a.user_id, {
+      byUser.set(oKey, {
         totalPoints: prev.totalPoints + a.points_total,
         totalCards: prev.totalCards + a.answered_count,
         totalCorrect: prev.totalCorrect + a.correct_count,
@@ -652,17 +717,18 @@ leaderboardRoutes.get('/', async (c) => {
     return c.json({
       ok: true,
       tab,
-      entries: sorted.slice(0, 50).map(([uid, agg], i) => {
-        const u = userMap.get(uid)!;
+      entries: sorted.slice(0, 50).map(([oKey, agg], i) => {
+        const p = resolveParticipant(oKey);
         const cards = Math.max(1, agg.totalCards);
         return {
           rank: i + 1,
-          userId: uid,
-          name: u.name,
-          username: u.username,
-          avatarType: u.avatar_type,
-          avatarValue: u.avatar_value,
-          instansi: u.instansi,
+          isGuest: p.isGuest,
+          userId: p.userId,
+          name: p.name,
+          username: p.username,
+          avatarType: p.avatarType,
+          avatarValue: p.avatarValue,
+          instansi: p.instansi,
           score: Math.round((agg.totalCorrect / cards) * 1000) / 10,
           points: agg.totalPoints,
           totalCards: agg.totalCards,
@@ -688,16 +754,17 @@ leaderboardRoutes.get('/', async (c) => {
         tab,
         view,
         entries: bzAtts.slice(0, 50).map((r, i) => {
-          const u = userMap.get(r.user_id)!;
+          const p = resolveParticipant(ownerKeyOf(r), r);
           return {
             rank: i + 1,
             attemptId: r.id,
-            userId: u.id,
-            name: u.name,
-            username: u.username,
-            avatarType: u.avatar_type,
-            avatarValue: u.avatar_value,
-            instansi: u.instansi,
+            isGuest: p.isGuest,
+            userId: p.userId,
+            name: p.name,
+            username: p.username,
+            avatarType: p.avatarType,
+            avatarValue: p.avatarValue,
+            instansi: p.instansi,
             score: Math.round((r.score_overall ?? 0) * 10) / 10,
             points: r.points_total,
             answeredCount: r.answered_count,
@@ -714,10 +781,11 @@ leaderboardRoutes.get('/', async (c) => {
       { bestScore: number; bestPoints: number; totalPoints: number; bestStreak: number; count: number; lastAt: number }
     >();
     for (const a of bzAtts) {
-      const prev = bestByUser.get(a.user_id);
+      const oKey = ownerKeyOf(a);
+      const prev = bestByUser.get(oKey);
       const sc = a.score_overall ?? 0;
       if (!prev) {
-        bestByUser.set(a.user_id, {
+        bestByUser.set(oKey, {
           bestScore: sc,
           bestPoints: a.points_total,
           totalPoints: a.points_total,
@@ -726,7 +794,7 @@ leaderboardRoutes.get('/', async (c) => {
           lastAt: a.finished_at ?? 0,
         });
       } else {
-        bestByUser.set(a.user_id, {
+        bestByUser.set(oKey, {
           bestScore: Math.max(prev.bestScore, sc),
           bestPoints: Math.max(prev.bestPoints, a.points_total),
           totalPoints: prev.totalPoints + a.points_total,
@@ -744,16 +812,17 @@ leaderboardRoutes.get('/', async (c) => {
       ok: true,
       tab,
       view: 'best',
-      entries: sortedBest.slice(0, 50).map(([uid, agg], i) => {
-        const u = userMap.get(uid)!;
+      entries: sortedBest.slice(0, 50).map(([oKey, agg], i) => {
+        const p = resolveParticipant(oKey);
         return {
           rank: i + 1,
-          userId: uid,
-          name: u.name,
-          username: u.username,
-          avatarType: u.avatar_type,
-          avatarValue: u.avatar_value,
-          instansi: u.instansi,
+          isGuest: p.isGuest,
+          userId: p.userId,
+          name: p.name,
+          username: p.username,
+          avatarType: p.avatarType,
+          avatarValue: p.avatarValue,
+          instansi: p.instansi,
           score: Math.round(agg.bestScore * 10) / 10,
           points: agg.bestPoints,
           totalPoints: agg.totalPoints,
@@ -787,7 +856,8 @@ leaderboardRoutes.get('/', async (c) => {
       }
     >();
     for (const a of drillAtts) {
-      const prev = byUser.get(a.user_id) || {
+      const oKey = ownerKeyOf(a);
+      const prev = byUser.get(oKey) || {
         totalPoints: 0,
         scoreSum: 0,
         totalAnswered: 0,
@@ -797,7 +867,7 @@ leaderboardRoutes.get('/', async (c) => {
         subtests: new Set<string>(),
       };
       if (a.subtest_filter) prev.subtests.add(a.subtest_filter);
-      byUser.set(a.user_id, {
+      byUser.set(oKey, {
         totalPoints: prev.totalPoints + a.points_total,
         scoreSum: prev.scoreSum + (a.score_overall ?? 0),
         totalAnswered: prev.totalAnswered + a.answered_count,
@@ -818,16 +888,17 @@ leaderboardRoutes.get('/', async (c) => {
       tab,
       subtest,
       subtestOptions,
-      entries: sorted.slice(0, 50).map(([uid, agg], i) => {
-        const u = userMap.get(uid)!;
+      entries: sorted.slice(0, 50).map(([oKey, agg], i) => {
+        const p = resolveParticipant(oKey);
         return {
           rank: i + 1,
-          userId: uid,
-          name: u.name,
-          username: u.username,
-          avatarType: u.avatar_type,
-          avatarValue: u.avatar_value,
-          instansi: u.instansi,
+          isGuest: p.isGuest,
+          userId: p.userId,
+          name: p.name,
+          username: p.username,
+          avatarType: p.avatarType,
+          avatarValue: p.avatarValue,
+          instansi: p.instansi,
           score: Math.round((agg.scoreSum / Math.max(1, agg.count)) * 10) / 10,
           points: agg.totalPoints,
           totalAnswered: agg.totalAnswered,
@@ -847,14 +918,15 @@ leaderboardRoutes.get('/', async (c) => {
       { totalPoints: number; totalAnswered: number; totalCorrect: number; bestStreak: number; count: number }
     >();
     for (const a of revAtts) {
-      const prev = byUser.get(a.user_id) || {
+      const oKey = ownerKeyOf(a);
+      const prev = byUser.get(oKey) || {
         totalPoints: 0,
         totalAnswered: 0,
         totalCorrect: 0,
         bestStreak: 0,
         count: 0,
       };
-      byUser.set(a.user_id, {
+      byUser.set(oKey, {
         totalPoints: prev.totalPoints + a.points_total,
         totalAnswered: prev.totalAnswered + a.answered_count,
         totalCorrect: prev.totalCorrect + a.correct_count,
@@ -868,17 +940,18 @@ leaderboardRoutes.get('/', async (c) => {
     return c.json({
       ok: true,
       tab,
-      entries: sorted.slice(0, 50).map(([uid, agg], i) => {
-        const u = userMap.get(uid)!;
+      entries: sorted.slice(0, 50).map(([oKey, agg], i) => {
+        const p = resolveParticipant(oKey);
         const ans = Math.max(1, agg.totalAnswered);
         return {
           rank: i + 1,
-          userId: uid,
-          name: u.name,
-          username: u.username,
-          avatarType: u.avatar_type,
-          avatarValue: u.avatar_value,
-          instansi: u.instansi,
+          isGuest: p.isGuest,
+          userId: p.userId,
+          name: p.name,
+          username: p.username,
+          avatarType: p.avatarType,
+          avatarValue: p.avatarValue,
+          instansi: p.instansi,
           score: Math.round((agg.totalCorrect / ans) * 1000) / 10,
           points: agg.totalPoints,
           totalAnswered: agg.totalAnswered,
@@ -903,7 +976,8 @@ leaderboardRoutes.get('/', async (c) => {
     }
   >();
   for (const a of cleanAtts) {
-    const prev = akByUser.get(a.user_id) || {
+    const oKey = ownerKeyOf(a);
+    const prev = akByUser.get(oKey) || {
       totalPoints: 0,
       scoreSum: 0,
       totalAnswered: 0,
@@ -920,7 +994,7 @@ leaderboardRoutes.get('/', async (c) => {
     if (a.mode in prev.modeCounts) {
       prev.modeCounts[a.mode as TrainingMode] += 1;
     }
-    akByUser.set(a.user_id, {
+    akByUser.set(oKey, {
       totalPoints: prev.totalPoints + a.points_total,
       scoreSum: prev.scoreSum + (a.score_overall ?? 0),
       totalAnswered: prev.totalAnswered + a.answered_count,
@@ -937,16 +1011,17 @@ leaderboardRoutes.get('/', async (c) => {
   return c.json({
     ok: true,
     tab: 'akumulasi',
-    entries: akSorted.slice(0, 50).map(([uid, agg], i) => {
-      const u = userMap.get(uid)!;
+    entries: akSorted.slice(0, 50).map(([oKey, agg], i) => {
+      const p = resolveParticipant(oKey);
       return {
         rank: i + 1,
-        userId: uid,
-        name: u.name,
-        username: u.username,
-        avatarType: u.avatar_type,
-        avatarValue: u.avatar_value,
-        instansi: u.instansi,
+        isGuest: p.isGuest,
+        userId: p.userId,
+        name: p.name,
+        username: p.username,
+        avatarType: p.avatarType,
+        avatarValue: p.avatarValue,
+        instansi: p.instansi,
         score: Math.round((agg.scoreSum / Math.max(1, agg.count)) * 10) / 10,
         points: agg.totalPoints,
         totalAnswered: agg.totalAnswered,

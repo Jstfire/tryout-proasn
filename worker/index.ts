@@ -20,6 +20,7 @@ import { buildMetaHeadHtml, resolveCanonicalRedirect, resolveRouteSeoMeta } from
 import { authRoutes, avatarRoutes } from './routes/auth';
 import { examRoutes } from './routes/exam';
 import { leaderboardRoutes, profileMeRoutes, publicProfileRoutes } from './routes/profile_leaderboard';
+import { GUEST_TOKEN_REGEX } from './lib/guest';
 import { storeRpc } from './store_do';
 export { ProAsnStoreDO } from './store_do';
 
@@ -200,11 +201,15 @@ app.use('/api/*', async (c, next) => {
 
   let guestTokenHash: string | null = null;
   let rawGuestToken: string | null = null;
+  const headerGuest = (c.req.header('x-guest-token') || '').trim();
   const rawGuest = cookies['tryout_guest'];
-  if (rawGuest && !user) {
+  if (headerGuest && GUEST_TOKEN_REGEX.test(headerGuest)) {
+    rawGuestToken = headerGuest;
+    guestTokenHash = await sha256Hex(headerGuest);
+  } else if (rawGuest) {
     rawGuestToken = rawGuest;
     guestTokenHash = await sha256Hex(rawGuest);
-  } else if (cookies['tryout_guest_sig'] && !user) {
+  } else if (cookies['tryout_guest_sig']) {
     const verified = await hmacVerify(cookies['tryout_guest_sig'], getSessionSecret(c.env));
     if (verified) {
       rawGuestToken = verified;

@@ -3,6 +3,8 @@ import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } fro
 import { ThemeProvider } from './context/ThemeContext';
 import { PwaProvider } from './context/PwaContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { GuestProvider } from './context/GuestContext';
+import { GuestClaimModal } from './components/GuestClaimModal';
 import { usePageSeo } from './lib/seo';
 import { Navbar } from './components/Navbar';
 import { SidebarShell } from './components/SidebarShell';
@@ -37,6 +39,7 @@ const ProAsnLayout: React.FC = () => {
   if (user) {
     return (
       <SidebarShell>
+        <GuestClaimModal />
         <Outlet />
       </SidebarShell>
     );
@@ -92,24 +95,26 @@ export function App() {
       <PwaProvider>
         <AuthProvider>
           <BrowserRouter>
-            <Routes>
-              <Route path="/" element={<HubPage />} />
-              <Route path="/AsesmenProASN" element={<ProAsnLayout />}>
-                <Route index element={<ProAsnHomePage />} />
-                <Route path="login" element={<LoginPage />} />
-                <Route path="register" element={<RegisterPage />} />
-                <Route path="simulasi" element={<SimulasiHubPage />} />
-                <Route path="simulasi/:setId/pembahasan" element={<SimulasiPembahasanPage />} />
-                <Route path="subtes" element={<SubtesDrillPage />} />
-                <Route path="exam/:attemptId" element={<ExamArenaPage />} />
-                <Route path="hasil/:attemptId" element={<ResultReportPage />} />
-                <Route path="leaderboard" element={<LeaderboardPage />} />
-                <Route path="profil" element={<MyProfilePage />} />
-                <Route path="profil/:username" element={<PublicProfilePage />} />
-              </Route>
-              <Route path="/asesmenproasn/*" element={<Navigate to="/AsesmenProASN" replace />} />
-              <Route path="*" element={<Navigate to="/AsesmenProASN" replace />} />
-            </Routes>
+            <GuestProvider>
+              <Routes>
+                <Route path="/" element={<HubPage />} />
+                <Route path="/AsesmenProASN" element={<ProAsnLayout />}>
+                  <Route index element={<ProAsnHomePage />} />
+                  <Route path="login" element={<LoginPage />} />
+                  <Route path="register" element={<RegisterPage />} />
+                  <Route path="simulasi" element={<SimulasiHubPage />} />
+                  <Route path="simulasi/:setId/pembahasan" element={<SimulasiPembahasanPage />} />
+                  <Route path="subtes" element={<SubtesDrillPage />} />
+                  <Route path="exam/:attemptId" element={<ExamArenaPage />} />
+                  <Route path="hasil/:attemptId" element={<ResultReportPage />} />
+                  <Route path="leaderboard" element={<LeaderboardPage />} />
+                  <Route path="profil" element={<MyProfilePage />} />
+                  <Route path="profil/:username" element={<PublicProfilePage />} />
+                </Route>
+                <Route path="/asesmenproasn/*" element={<Navigate to="/AsesmenProASN" replace />} />
+                <Route path="*" element={<Navigate to="/AsesmenProASN" replace />} />
+              </Routes>
+            </GuestProvider>
           </BrowserRouter>
         </AuthProvider>
       </PwaProvider>

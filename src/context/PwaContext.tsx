@@ -202,6 +202,9 @@ export const PwaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         void syncPendingResults();
       }
     };
+    const onGuestClaimed = () => {
+      void refreshPendingCount();
+    };
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
@@ -220,6 +223,7 @@ export const PwaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('proasn:offline-attempt-completed', onAttemptCompleted);
     window.addEventListener('proasn:auth-changed', onAuthChanged);
+    window.addEventListener('proasn:guest-claimed', onGuestClaimed);
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
     mql?.addEventListener?.('change', onDisplayChange);
@@ -230,6 +234,7 @@ export const PwaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('proasn:offline-attempt-completed', onAttemptCompleted);
       window.removeEventListener('proasn:auth-changed', onAuthChanged);
+      window.removeEventListener('proasn:guest-claimed', onGuestClaimed);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onInstalled);
       mql?.removeEventListener?.('change', onDisplayChange);

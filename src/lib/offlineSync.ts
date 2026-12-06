@@ -60,12 +60,24 @@ function buildSyncPayload(attempt: OfflineAttempt, bookmarkedIds: string[]) {
   };
 }
 
-async function runSyncQueue(): Promise<SyncBatchSummary> {
+export interface SyncOptions {
+  includeGuestOffline?: boolean;
+  onlyAttemptIds?: string[];
+}
+
+async function runSyncQueue(opts: SyncOptions = {}): Promise<SyncBatchSummary> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { attempted: 0, synced: 0, alreadySynced: 0, needsLogin: false, offline: true, error: null };
   }
 
-  const pending = await listUnsyncedOfflineAttempts();
+  let pending = await listUnsyncedOfflineAttempts();
+  if (!opts.includeGuestOffline) {
+    pending = pending.filter((a) => a.user_id !== null);
+  }
+  if (opts.onlyAttemptIds && opts.onlyAttemptIds.length > 0) {
+    const idSet = new Set(opts.onlyAttemptIds);
+    pending = pending.filter((a) => idSet.has(a.id));
+  }
   if (pending.length === 0) {
     return { attempted: 0, synced: 0, alreadySynced: 0, needsLogin: false, offline: false, error: null };
   }
@@ -148,9 +160,15 @@ async function runSyncQueue(): Promise<SyncBatchSummary> {
   };
 }
 
-export async function syncPendingOfflineAttempts(): Promise<SyncBatchSummary> {
+export async function syncPendingOfflineAttempts(opts: SyncOptions = {}): Promise<SyncBatchSummary> {
+  if (opts.includeGuestOffline || (opts.onlyAttemptIds && opts.onlyAttemptIds.length > 0)) {
+    if (inFlightSync) {
+      await inFlightSync.catch(() => {});
+    }
+    return runSyncQueue(opts);
+  }
   if (inFlightSync) return inFlightSync;
-  inFlightSync = runSyncQueue().finally(() => {
+  inFlightSync = runSyncQueue({ includeGuestOffline: false }).finally(() => {
     inFlightSync = null;
   });
   return inFlightSync;

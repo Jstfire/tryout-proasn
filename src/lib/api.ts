@@ -1,8 +1,14 @@
+import { getDeviceGuestToken, getGuestTokenForAttempt } from './guestPersistence';
 import { handleOfflineApi } from './offlineEngine';
 import { hasOfflineAttempt, saveApiSnapshot } from './offlineStore';
 
 function extractOfflineAttemptId(path: string): string | null {
   const match = path.match(/\/attempts\/(off_att_[a-zA-Z0-9_-]+)/);
+  return match ? match[1] : null;
+}
+
+function extractOnlineAttemptId(path: string): string | null {
+  const match = path.match(/\/attempts\/(att_[a-zA-Z0-9_-]+)/);
   return match ? match[1] : null;
 }
 
@@ -42,6 +48,11 @@ export async function apiFetch<T = any>(
   }
   if (options.attemptNonce) {
     headers.set('X-Attempt-Nonce', options.attemptNonce);
+  }
+  const onlineAttId = extractOnlineAttemptId(path);
+  const guestTok = onlineAttId ? getGuestTokenForAttempt(onlineAttId) : getDeviceGuestToken();
+  if (guestTok && !headers.has('X-Guest-Token')) {
+    headers.set('X-Guest-Token', guestTok);
   }
 
   let res: Response;

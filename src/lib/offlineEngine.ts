@@ -1,3 +1,8 @@
+import {
+  generateRandomGuestName,
+  resolveGuestDisplayName,
+  sanitizeGuestName,
+} from '../../worker/lib/guest';
 import { computeMyAsnReport, type ScoredAnswerRow } from '../../worker/lib/scoring';
 import {
   getApiSnapshot,
@@ -538,6 +543,7 @@ export async function handleOfflineApi<T = any>(
       setId?: string;
       sectionOrSubtest?: string;
       questionCount?: number;
+      guestName?: string;
     }>(options);
     const mode = body.mode || 'simulasi_penuh';
     if (!['simulasi_penuh', 'flashcard', 'subtes_drill', 'blitz_sprint', 'review_salah'].includes(mode)) {
@@ -744,9 +750,13 @@ export async function handleOfflineApi<T = any>(
       }
     }
 
+    const resolvedGuestName = cachedUser
+      ? null
+      : sanitizeGuestName(body.guestName) || generateRandomGuestName();
     const stored: OfflineAttempt = {
       id: attemptId,
       user_id: cachedUser?.id ?? null,
+      guest_name: resolvedGuestName,
       mode,
       set_id: body.setId || null,
       subtest_filter: body.sectionOrSubtest || null,
@@ -790,6 +800,7 @@ export async function handleOfflineApi<T = any>(
       totalQuestions,
       isGuest: !cachedUser,
       isOffline: true,
+      ...(cachedUser ? {} : { guestName: resolvedGuestName ?? undefined }),
     } as T;
   }
 
@@ -1321,13 +1332,16 @@ export async function handleOfflineApi<T = any>(
           .filter(Boolean);
       }
 
+      const guestName = attempt.user_id ? null : resolveGuestDisplayName(attempt.guest_name, attempt.id);
       return {
         ok: true,
         isGuest: !attempt.user_id,
+        guestName,
         isOffline: true,
         syncedAt: attempt.synced_at ?? null,
         attempt: {
           id: attempt.id,
+          guestName,
           mode: attempt.mode,
           setId: attempt.set_id,
           totalQuestions: attempt.total_questions,

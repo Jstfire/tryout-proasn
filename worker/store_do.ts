@@ -39,6 +39,7 @@ export interface StoredAttempt {
   id: string;
   user_id: string | null;
   guest_token_hash: string | null;
+  guest_name?: string | null;
   mode: string;
   set_id: string | null;
   subtest_filter: string | null;
@@ -375,6 +376,7 @@ export class ProAsnStoreDO implements DurableObject {
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              user_id = excluded.user_id,
+             guest_token_hash = excluded.guest_token_hash,
              status = excluded.status,
              score_overall = excluded.score_overall,
              points_total = excluded.points_total,
@@ -479,9 +481,184 @@ export class ProAsnStoreDO implements DurableObject {
 
       case 'listCompletedAttempts': {
         const rows = this.allRows<{ data_json: string }>(
-          "SELECT data_json FROM attempts_do WHERE user_id IS NOT NULL AND status = 'completed' ORDER BY finished_at DESC LIMIT 500"
+          "SELECT data_json FROM attempts_do WHERE status = 'completed' AND integrity_status != 'flagged' AND score_overall IS NOT NULL AND answered_count > 0 ORDER BY finished_at DESC LIMIT 1000"
         );
         return Response.json({ ok: true, attempts: rows.map((r) => JSON.parse(r.data_json) as StoredAttempt) });
+      }
+
+      case 'listGuestAttemptsByHashes': {
+        const rawHashes = Array.isArray(data?.guestTokenHashes) ? data.guestTokenHashes : [];
+        const hashes = Array.from(
+          new Set(rawHashes.map((h: unknown) => (typeof h === 'string' ? h.trim() : '')).filter(Boolean))
+        ).slice(0, 30);
+        if (hashes.length === 0) {
+          return Response.json({ ok: true, attempts: [] });
+        }
+        const placeholders = hashes.map(() => '?').join(',');
+        const rows = this.allRows<{ data_json: string }>(
+          `SELECT data_json FROM attempts_do WHERE user_id IS NULL AND guest_token_hash IN (${placeholders}) ORDER BY started_at DESC LIMIT 100`,
+          ...hashes
+        );
+        let attempts = rows.map((r) => JSON.parse(r.data_json) as StoredAttempt);
+        const rawIds = Array.isArray(data?.attemptIds) ? data.attemptIds : [];
+        const idFilter = rawIds.filter((x: unknown): x is string => typeof x === 'string' && x.length > 0);
+        if (idFilter.length > 0) {
+          const idSet = new Set(idFilter);
+          attempts = attempts.filter((a) => idSet.has(a.id));
+        }
+        return Response.json({ ok: true, attempts });
+      }
+
+      case 'claimGuestAttempts': {
+        const { userId, attemptIds, allowedGuestTokenHashes, recomputedReports, now } = data as {
+          userId: string;
+          attemptIds: string[];
+          allowedGuestTokenHashes: string[];
+          recomputedReports?: Record<string, ComputedReport>;
+          now: number;
+        };
+        const uRow = this.firstRow<{ data_json: string }>('SELECT data_json FROM users_do WHERE id = ?', userId);
+        if (!uRow) {
+          return Response.json({ ok: false, error: 'Akun tidak ditemukan' });
+        }
+        const u = JSON.parse(uRow.data_json) as UserRow;
+        const allowedSet = new Set(
+          (Array.isArray(allowedGuestTokenHashes) ? allowedGuestTokenHashes : []).filter(
+            (h): h is string => typeof h === 'string' && h.length > 0
+          )
+        );
+        const uniqueIds = Array.from(
+          new Set((Array.isArray(attemptIds) ? attemptIds : []).filter((x): x is string => typeof x === 'string' && x.length > 0))
+        ).slice(0, 50);
+
+        const progRow = this.firstRow<{ progress_json: string }>('SELECT progress_json FROM uqp_do WHERE user_id = ?', userId);
+        const progressMap: UserProgressMap = progRow ? JSON.parse(progRow.progress_json) : {};
+
+        const claimedIds: string[] = [];
+        const skippedIds: string[] = [];
+        let xpGain = 0;
+        let maxStreak = 0;
+        let progressTouched = false;
+
+        for (const aid of uniqueIds) {
+          const aRow = this.firstRow<{ data_json: string }>('SELECT data_json FROM attempts_do WHERE id = ?', aid);
+          if (!aRow) {
+            skippedIds.push(aid);
+            continue;
+          }
+          const att = JSON.parse(aRow.data_json) as StoredAttempt;
+          if (
+            att.user_id !== null ||
+            !att.guest_token_hash ||
+            !allowedSet.has(att.guest_token_hash) ||
+            att.status !== 'completed'
+          ) {
+            skippedIds.push(aid);
+            continue;
+          }
+
+          att.user_id = userId;
+          att.guest_token_hash = null;
+          const rep = recomputedReports?.[att.id];
+          if (rep) {
+            att.score_overall = rep.scoreOverall;
+            att.score_potensi = rep.scorePotensi;
+            att.score_mansoskul = rep.scoreMansoskul;
+            att.score_literasi = rep.scoreLiterasi;
+            att.jpm_percent = rep.jpmPercent;
+            att.jpm_category = rep.jpmCategory;
+            att.nine_box_pos = rep.nineBoxPos;
+            att.riasec = rep.riasec;
+            att.talentDna = rep.talentDna;
+            att.detail = rep.detail;
+          }
+
+          this.sql.exec(
+            'UPDATE attempts_do SET user_id = ?, guest_token_hash = NULL, score_overall = ?, data_json = ? WHERE id = ?',
+            userId,
+            att.score_overall,
+            JSON.stringify(att),
+            att.id
+          );
+
+          if (att.integrity_status !== 'flagged') {
+            xpGain += Math.max(10, att.points_total || 0);
+            maxStreak = Math.max(maxStreak, att.streak_best || 0);
+          }
+
+          for (const it of att.items || []) {
+            if (it.answered_at !== null && it.is_correct !== null) {
+              const prev = progressMap[it.question_id] || {
+                seen: 0,
+                corr: 0,
+                wrong: 0,
+                lastOk: null,
+                bm: 0,
+                updatedAt: now,
+              };
+              progressMap[it.question_id] = {
+                seen: prev.seen + 1,
+                corr: prev.corr + (it.is_correct === 1 ? 1 : 0),
+                wrong: prev.wrong + (it.is_correct === 0 ? 1 : 0),
+                lastOk: it.is_correct,
+                bm: prev.bm,
+                updatedAt: now,
+              };
+              progressTouched = true;
+            }
+          }
+
+          claimedIds.push(att.id);
+        }
+
+        if (claimedIds.length > 0) {
+          u.xp = (u.xp || 0) + xpGain;
+          u.streak_best = Math.max(u.streak_best || 0, maxStreak);
+          u.updated_at = now;
+          this.sql.exec(
+            'UPDATE users_do SET data_json = ?, updated_at = ? WHERE id = ?',
+            JSON.stringify(u),
+            now,
+            userId
+          );
+          if (progressTouched) {
+            this.sql.exec(
+              `INSERT INTO uqp_do (user_id, progress_json, updated_at) VALUES (?, ?, ?)
+               ON CONFLICT(user_id) DO UPDATE SET progress_json = excluded.progress_json, updated_at = excluded.updated_at`,
+              userId,
+              JSON.stringify(progressMap),
+              now
+            );
+          }
+        }
+
+        return Response.json({ ok: true, claimedIds, skippedIds, xpAdded: xpGain, user: u });
+      }
+
+      case 'deleteGuestAttemptsByHashes': {
+        const rawHashes = Array.isArray(data?.guestTokenHashes) ? data.guestTokenHashes : [];
+        const hashes = Array.from(
+          new Set(rawHashes.map((h: unknown) => (typeof h === 'string' ? h.trim() : '')).filter(Boolean))
+        ).slice(0, 30);
+        if (hashes.length === 0) {
+          return Response.json({ ok: true, deleted: false });
+        }
+        const hPh = hashes.map(() => '?').join(',');
+        const rawIds = Array.isArray(data?.attemptIds) ? data.attemptIds : [];
+        const ids = Array.from(
+          new Set(rawIds.filter((x: unknown): x is string => typeof x === 'string' && x.length > 0))
+        ).slice(0, 50);
+        if (ids.length > 0) {
+          const idPh = ids.map(() => '?').join(',');
+          this.sql.exec(
+            `DELETE FROM attempts_do WHERE user_id IS NULL AND guest_token_hash IN (${hPh}) AND id IN (${idPh})`,
+            ...hashes,
+            ...ids
+          );
+        } else {
+          this.sql.exec(`DELETE FROM attempts_do WHERE user_id IS NULL AND guest_token_hash IN (${hPh})`, ...hashes);
+        }
+        return Response.json({ ok: true, deleted: true });
       }
 
       case 'getUserProgress': {

@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { apiFetch, formatMinutesLabel, saveAttemptNonce } from '../lib/api';
+import { useGuest } from '../context/GuestContext';
+import { apiFetch, formatMinutesLabel } from '../lib/api';
 import type { SubtestMeta } from '../lib/types';
 
 export const SubtesDrillPage: React.FC = () => {
   const { user } = useAuth();
-  const nav = useNavigate();
+  const { requestStartAttempt } = useGuest();
   const [subtests, setSubtests] = useState<SubtestMeta[]>([]);
   const [launching, setLaunching] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -21,19 +21,19 @@ export const SubtesDrillPage: React.FC = () => {
     mode: 'subtes_drill' | 'flashcard' | 'blitz_sprint',
     sectionOrSubtest?: string,
     questionCount?: number,
-    tag = ''
+    tag = '',
+    title?: string
   ) => {
     setError('');
     setLaunching(tag || mode);
     try {
-      const res = await apiFetch<{ attemptId: string; sessionNonce: string }>('/api/attempts/start', {
-        method: 'POST',
-        body: JSON.stringify({ mode, sectionOrSubtest, questionCount }),
+      await requestStartAttempt({
+        mode,
+        sectionOrSubtest,
+        questionCount,
+        title,
+        onError: (msg) => setError(msg),
       });
-      saveAttemptNonce(res.attemptId, res.sessionNonce);
-      nav(`/AsesmenProASN/exam/${res.attemptId}`);
-    } catch (e: any) {
-      setError(e.message || 'Gagal memulai latihan');
     } finally {
       setLaunching(null);
     }
@@ -87,7 +87,7 @@ export const SubtesDrillPage: React.FC = () => {
             <button
               type="button"
               disabled={launching === 'tripatha'}
-              onClick={() => startMode('subtes_drill', 'tripatha', 168, 'tripatha')}
+              onClick={() => startMode('subtes_drill', 'tripatha', 168, 'tripatha', 'Tripatha Karier (RIASEC) - 168 Butir')}
               className="btn btn-primary btn-sm w-full"
             >
               {launching === 'tripatha' ? 'Memuat...' : 'Mulai Tes (168)'}
@@ -95,7 +95,7 @@ export const SubtesDrillPage: React.FC = () => {
             <button
               type="button"
               disabled={launching === 'fc_tripatha'}
-              onClick={() => startMode('flashcard', 'tripatha', 168, 'fc_tripatha')}
+              onClick={() => startMode('flashcard', 'tripatha', 168, 'fc_tripatha', 'Flash Card Tripatha Karier')}
               className="btn btn-secondary btn-sm w-full"
             >
               {launching === 'fc_tripatha' ? 'Menyiapkan...' : 'Flash Card'}
@@ -119,7 +119,7 @@ export const SubtesDrillPage: React.FC = () => {
             <button
               type="button"
               disabled={launching === 'talent_dna'}
-              onClick={() => startMode('subtes_drill', 'talent_dna', 90, 'talent_dna')}
+              onClick={() => startMode('subtes_drill', 'talent_dna', 90, 'talent_dna', 'Talent DNA Lengkap (90 Butir)')}
               className="btn btn-ink btn-sm w-full"
             >
               {launching === 'talent_dna' ? 'Memuat...' : 'Mulai Tes (90)'}
@@ -127,7 +127,7 @@ export const SubtesDrillPage: React.FC = () => {
             <button
               type="button"
               disabled={launching === 'fc_talent_dna'}
-              onClick={() => startMode('flashcard', 'talent_dna', 90, 'fc_talent_dna')}
+              onClick={() => startMode('flashcard', 'talent_dna', 90, 'fc_talent_dna', 'Flash Card Talent DNA')}
               className="btn btn-secondary btn-sm w-full"
             >
               {launching === 'fc_talent_dna' ? 'Menyiapkan...' : 'Flash Card'}
@@ -150,7 +150,7 @@ export const SubtesDrillPage: React.FC = () => {
           <button
             type="button"
             disabled={launching === 'blitz'}
-            onClick={() => startMode('blitz_sprint', undefined, undefined, 'blitz')}
+            onClick={() => startMode('blitz_sprint', undefined, undefined, 'blitz', 'Blitz Sprint Adaptasi (25 Soal)')}
             className="btn btn-secondary btn-sm w-full"
           >
             {launching === 'blitz' ? 'Memulai...' : 'Mulai Blitz Sprint'}
@@ -191,7 +191,15 @@ export const SubtesDrillPage: React.FC = () => {
                       <button
                         type="button"
                         disabled={launching === `drill_${st.id}`}
-                        onClick={() => startMode('subtes_drill', st.id, Math.min(20, st.question_count), `drill_${st.id}`)}
+                        onClick={() =>
+                          startMode(
+                            'subtes_drill',
+                            st.id,
+                            Math.min(20, st.question_count),
+                            `drill_${st.id}`,
+                            `Drill Subtes: ${st.title}`
+                          )
+                        }
                         className="btn btn-ink btn-sm"
                       >
                         Drill {Math.min(20, st.question_count)} Soal
@@ -199,7 +207,15 @@ export const SubtesDrillPage: React.FC = () => {
                       <button
                         type="button"
                         disabled={launching === `fc_${st.id}`}
-                        onClick={() => startMode('flashcard', st.id, Math.min(30, st.question_count), `fc_${st.id}`)}
+                        onClick={() =>
+                          startMode(
+                            'flashcard',
+                            st.id,
+                            Math.min(30, st.question_count),
+                            `fc_${st.id}`,
+                            `Flash Card: ${st.title}`
+                          )
+                        }
                         className="btn btn-secondary btn-sm"
                       >
                         {launching === `fc_${st.id}` ? 'Menyiapkan...' : 'Flash Card'}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
@@ -67,7 +67,7 @@ export const LeaderboardPage: React.FC = () => {
   const [entries, setEntries] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const loadLeaderboard = useCallback(() => {
     setLoading(true);
     const qs = new URLSearchParams({ tab });
     if (tab === 'simulasi') {
@@ -88,6 +88,16 @@ export const LeaderboardPage: React.FC = () => {
       .catch(() => setEntries([]))
       .finally(() => setLoading(false));
   }, [tab, setId, view, subtest]);
+
+  useEffect(() => {
+    loadLeaderboard();
+  }, [loadLeaderboard]);
+
+  useEffect(() => {
+    const onClaimed = () => loadLeaderboard();
+    window.addEventListener('proasn:guest-claimed', onClaimed);
+    return () => window.removeEventListener('proasn:guest-claimed', onClaimed);
+  }, [loadLeaderboard]);
 
   const containerCls = user
     ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter'
@@ -113,7 +123,7 @@ export const LeaderboardPage: React.FC = () => {
             Papan Peringkat ProASN
           </h1>
           <p className="text-sm text-[var(--text-secondary)]">
-            Merekap seluruh metode latihan bernilai (Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, dan Review Salah) pada sesi bersih terverifikasi.
+            Merekap seluruh metode latihan bernilai (Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, dan Review Salah) dari akun terdaftar maupun peserta Mode Guest pada sesi bersih terverifikasi.
           </p>
         </div>
 
@@ -237,7 +247,7 @@ export const LeaderboardPage: React.FC = () => {
               Belum Ada Data Peringkat di Kategori Ini
             </div>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-              Masuk akun dan selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah untuk mencatat skor di Leaderboard.
+              Selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah (akun terdaftar maupun Mode Guest) untuk mencatat skor di Leaderboard.
             </p>
           </div>
           <Link to={ctaTarget} className="btn btn-primary btn-sm shrink-0">
@@ -247,77 +257,134 @@ export const LeaderboardPage: React.FC = () => {
       ) : (
         <div className="space-y-5 enter-panel">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-            {entries.slice(0, 3).map((e, idx) => (
-              <Link
-                key={`${e.userId}-${e.attemptId || e.rank}`}
-                to={`/AsesmenProASN/profil/${e.username}`}
-                style={{ '--stagger-i': idx } as React.CSSProperties}
-                className={`${
-                  idx === 0
-                    ? 'md:col-span-6 bg-[var(--surface-card)] border-[var(--game-gold)] border-t-2'
-                    : 'md:col-span-3 bg-[var(--surface-card)] border-[var(--border-subtle)]'
-                } rounded-[var(--radius-lg)] border p-4 sm:p-5 flex items-center gap-4 card-lift stagger-item`}
-              >
-                <div className="relative shrink-0">
-                  <UserAvatar
-                    avatarType={e.avatarType}
-                    avatarValue={e.avatarValue}
-                    name={e.name}
-                    sizeClass={idx === 0 ? 'w-14 h-14' : 'w-11 h-11'}
-                  />
-                  <span
-                    className={`absolute -bottom-1 -right-1 w-6 h-6 rounded-full text-xs font-extrabold font-mono-num flex items-center justify-center border-2 border-[var(--surface-card)] ${
-                      idx === 0
-                        ? 'bg-[var(--game-gold)] text-white'
-                        : idx === 1
-                        ? 'bg-[var(--border-strong)] text-[var(--text-primary)]'
-                        : 'bg-[var(--surface-ink)] text-[var(--text-on-ink)]'
-                    }`}
-                  >
-                    {e.rank}
-                  </span>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold text-sm sm:text-base text-[var(--text-primary)] truncate">{e.name}</div>
-                  <div className="text-xs text-[var(--text-muted)] truncate">@{e.username}</div>
-                  <div className="mt-1 flex items-center gap-3 text-xs font-mono-num">
-                    <span className="font-bold text-[var(--accent-text)]">{e.score}%</span>
-                    <span className="text-[var(--text-secondary)]">{e.points} pts</span>
+            {entries.slice(0, 3).map((e, idx) => {
+              const isGuest = Boolean(e.isGuest || !e.username);
+              const cardCls = `${
+                idx === 0
+                  ? 'md:col-span-6 bg-[var(--surface-card)] border-[var(--game-gold)] border-t-2'
+                  : 'md:col-span-3 bg-[var(--surface-card)] border-[var(--border-subtle)]'
+              } rounded-[var(--radius-lg)] border p-4 sm:p-5 flex items-center gap-4 stagger-item ${
+                isGuest ? '' : 'card-lift'
+              }`;
+              const cardContent = (
+                <>
+                  <div className="relative shrink-0">
+                    <UserAvatar
+                      avatarType={e.avatarType}
+                      avatarValue={e.avatarValue}
+                      name={e.name}
+                      sizeClass={idx === 0 ? 'w-14 h-14' : 'w-11 h-11'}
+                    />
+                    <span
+                      className={`absolute -bottom-1 -right-1 w-6 h-6 rounded-full text-xs font-extrabold font-mono-num flex items-center justify-center border-2 border-[var(--surface-card)] ${
+                        idx === 0
+                          ? 'bg-[var(--game-gold)] text-white'
+                          : idx === 1
+                          ? 'bg-[var(--border-strong)] text-[var(--text-primary)]'
+                          : 'bg-[var(--surface-ink)] text-[var(--text-on-ink)]'
+                      }`}
+                    >
+                      {e.rank}
+                    </span>
                   </div>
-                </div>
-              </Link>
-            ))}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-bold text-sm sm:text-base text-[var(--text-primary)] truncate">{e.name}</span>
+                      {isGuest && (
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)] shrink-0">
+                          Guest
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[var(--text-muted)] truncate">
+                      {isGuest ? 'Peserta Guest' : `@${e.username}`}
+                    </div>
+                    <div className="mt-1 flex items-center gap-3 text-xs font-mono-num">
+                      <span className="font-bold text-[var(--accent-text)]">{e.score}%</span>
+                      <span className="text-[var(--text-secondary)]">{e.points} pts</span>
+                    </div>
+                  </div>
+                </>
+              );
+
+              if (isGuest) {
+                return (
+                  <div
+                    key={`${e.userId}-${e.attemptId || e.rank}`}
+                    style={{ '--stagger-i': idx } as React.CSSProperties}
+                    className={cardCls}
+                  >
+                    {cardContent}
+                  </div>
+                );
+              }
+              return (
+                <Link
+                  key={`${e.userId}-${e.attemptId || e.rank}`}
+                  to={`/AsesmenProASN/profil/${e.username}`}
+                  style={{ '--stagger-i': idx } as React.CSSProperties}
+                  className={cardCls}
+                >
+                  {cardContent}
+                </Link>
+              );
+            })}
           </div>
 
           <div className="surface-panel overflow-hidden">
             <div className="md:hidden divide-y divide-[var(--border-subtle)]">
-              {entries.map((e) => (
-                <Link
-                  key={`m-${e.userId}-${e.attemptId || e.rank}`}
-                  to={`/AsesmenProASN/profil/${e.username}`}
-                  className="p-3.5 flex items-start justify-between gap-3 interactive-row"
-                >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <span className="mt-0.5 min-w-[2rem] px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-center text-xs font-mono-num font-bold text-[var(--text-primary)] shrink-0">
-                      #{e.rank}
-                    </span>
-                    <UserAvatar avatarType={e.avatarType} avatarValue={e.avatarValue} name={e.name} sizeClass="w-8 h-8" />
-                    <div className="min-w-0">
-                      <div className="font-semibold text-xs text-[var(--text-primary)] truncate">{e.name}</div>
-                      <div className="text-[11px] text-[var(--text-muted)] truncate">
-                        @{e.username}{e.instansi ? ` - ${e.instansi}` : ''}
-                      </div>
-                      <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                        {renderEntryDetail(e, tab, view)}
+              {entries.map((e) => {
+                const isGuest = Boolean(e.isGuest || !e.username);
+                const rowBody = (
+                  <>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="mt-0.5 min-w-[2rem] px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-center text-xs font-mono-num font-bold text-[var(--text-primary)] shrink-0">
+                        #{e.rank}
+                      </span>
+                      <UserAvatar avatarType={e.avatarType} avatarValue={e.avatarValue} name={e.name} sizeClass="w-8 h-8" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-semibold text-xs text-[var(--text-primary)] truncate">{e.name}</span>
+                          {isGuest && (
+                            <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)] shrink-0">
+                              Guest
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {isGuest ? 'Mode Guest' : `@${e.username}${e.instansi ? ` - ${e.instansi}` : ''}`}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                          {renderEntryDetail(e, tab, view)}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-mono-num font-bold text-sm text-[var(--accent-text)]">{e.score}%</div>
-                    <div className="font-mono-num text-[11px] font-semibold text-[var(--text-primary)]">{e.points} pts</div>
-                  </div>
-                </Link>
-              ))}
+                    <div className="text-right shrink-0">
+                      <div className="font-mono-num font-bold text-sm text-[var(--accent-text)]">{e.score}%</div>
+                      <div className="font-mono-num text-[11px] font-semibold text-[var(--text-primary)]">{e.points} pts</div>
+                    </div>
+                  </>
+                );
+                if (isGuest) {
+                  return (
+                    <div
+                      key={`m-${e.userId}-${e.attemptId || e.rank}`}
+                      className="p-3.5 flex items-start justify-between gap-3"
+                    >
+                      {rowBody}
+                    </div>
+                  );
+                }
+                return (
+                  <Link
+                    key={`m-${e.userId}-${e.attemptId || e.rank}`}
+                    to={`/AsesmenProASN/profil/${e.username}`}
+                    className="p-3.5 flex items-start justify-between gap-3 interactive-row"
+                  >
+                    {rowBody}
+                  </Link>
+                );
+              })}
             </div>
 
             <div className="hidden md:block overflow-x-auto">
@@ -333,32 +400,52 @@ export const LeaderboardPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {entries.map((e) => (
-                    <tr key={`${e.userId}-${e.attemptId || e.rank}`} className="interactive-row transition-colors duration-100">
-                      <td className="py-2.5 px-4 font-mono-num font-bold text-[var(--text-primary)]">#{e.rank}</td>
-                      <td className="py-2.5 px-4">
-                        <Link to={`/AsesmenProASN/profil/${e.username}`} className="flex items-center gap-2.5 group">
-                          <UserAvatar avatarType={e.avatarType} avatarValue={e.avatarValue} name={e.name} sizeClass="w-8 h-8" />
-                          <div>
-                            <div className="font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-text)]">
-                              {e.name}
+                  {entries.map((e) => {
+                    const isGuest = Boolean(e.isGuest || !e.username);
+                    return (
+                      <tr key={`${e.userId}-${e.attemptId || e.rank}`} className="interactive-row transition-colors duration-100">
+                        <td className="py-2.5 px-4 font-mono-num font-bold text-[var(--text-primary)]">#{e.rank}</td>
+                        <td className="py-2.5 px-4">
+                          {isGuest ? (
+                            <div className="flex items-center gap-2.5">
+                              <UserAvatar avatarType={e.avatarType} avatarValue={e.avatarValue} name={e.name} sizeClass="w-8 h-8" />
+                              <div>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-semibold text-[var(--text-primary)]">{e.name}</span>
+                                  <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)]">
+                                    Guest
+                                  </span>
+                                </div>
+                                <div className="text-xs text-[var(--text-muted)]">Peserta Guest</div>
+                              </div>
                             </div>
-                            <div className="text-xs text-[var(--text-muted)]">@{e.username}</div>
-                          </div>
-                        </Link>
-                      </td>
-                      <td className="py-2.5 px-4 text-[var(--text-secondary)] text-xs">{e.instansi || '-'}</td>
-                      <td className="py-2.5 px-4 font-mono-num font-bold text-[var(--accent-text)] text-right">
-                        {e.score}%
-                      </td>
-                      <td className="py-2.5 px-4 font-mono-num font-semibold text-[var(--text-primary)] text-right">
-                        {e.points}
-                      </td>
-                      <td className="py-2.5 px-4 text-xs text-[var(--text-muted)]">
-                        {renderEntryDetail(e, tab, view)}
-                      </td>
-                    </tr>
-                  ))}
+                          ) : (
+                            <Link to={`/AsesmenProASN/profil/${e.username}`} className="flex items-center gap-2.5 group">
+                              <UserAvatar avatarType={e.avatarType} avatarValue={e.avatarValue} name={e.name} sizeClass="w-8 h-8" />
+                              <div>
+                                <div className="font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-text)]">
+                                  {e.name}
+                                </div>
+                                <div className="text-xs text-[var(--text-muted)]">@{e.username}</div>
+                              </div>
+                            </Link>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-[var(--text-secondary)] text-xs">
+                          {isGuest ? 'Mode Guest' : e.instansi || '-'}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono-num font-bold text-[var(--accent-text)] text-right">
+                          {e.score}%
+                        </td>
+                        <td className="py-2.5 px-4 font-mono-num font-semibold text-[var(--text-primary)] text-right">
+                          {e.points}
+                        </td>
+                        <td className="py-2.5 px-4 text-xs text-[var(--text-muted)]">
+                          {renderEntryDetail(e, tab, view)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
