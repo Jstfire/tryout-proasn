@@ -413,7 +413,7 @@ export const ResultReportPage: React.FC = () => {
         >
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-primary)] text-[var(--text-on-accent)] font-bold uppercase tracking-wide">
+              <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-primary)] text-[var(--text-on-accent)] font-bold uppercase tracking-wide whitespace-nowrap shrink-0">
                 Inspeksi Superadmin
               </span>
               <span className="font-bold text-[var(--text-primary)] truncate">{adminOwnerMeta.name}</span>
@@ -461,7 +461,7 @@ export const ResultReportPage: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-              <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)] uppercase tracking-wide">
+              <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)] uppercase tracking-wide whitespace-nowrap shrink-0">
                 {modeLabel}
               </span>
               {att.setId && (
@@ -801,7 +801,7 @@ export const ResultReportPage: React.FC = () => {
                     <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
                       Tripatha Karier & RIASEC
                     </h2>
-                    <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)] text-xs font-mono-num font-bold">
+                    <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)] text-xs font-mono-num font-bold whitespace-nowrap shrink-0">
                       Kode: {riasec.hollandCode}
                     </span>
                   </div>
@@ -1096,26 +1096,26 @@ export const ResultReportPage: React.FC = () => {
                                   </div>
 
                                   {status === 'unanswered' ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-warning-soft)] border border-[var(--status-warning-border)] text-[var(--status-warning-text)] font-semibold">
-                                      <AlertTriangleIcon className="w-3.5 h-3.5" />
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-warning-soft)] border border-[var(--status-warning-border)] text-[var(--status-warning-text)] font-semibold whitespace-nowrap shrink-0">
+                                      <AlertTriangleIcon className="w-3.5 h-3.5 shrink-0" />
                                       Belum Dijawab{it.correctDisplayKey ? ` | Kunci: ${it.correctDisplayKey}` : ''}
                                     </span>
                                   ) : status === 'profile' ? (
-                                    <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[var(--status-info-text)] font-semibold">
+                                    <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[var(--status-info-text)] font-semibold whitespace-nowrap shrink-0">
                                       {it.questionType === 'likert_dna'
                                         ? `Skor Kesesuaian: ${it.earnedScore}%`
                                         : `Pilihan Anda: ${it.selectedDisplayKey || '-'}`}
                                     </span>
                                   ) : status === 'correct' ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-success-soft)] text-[var(--status-success-text)] font-semibold">
-                                      <CheckCircleIcon className="w-3.5 h-3.5" /> Benar ({it.selectedDisplayKey})
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-success-soft)] text-[var(--status-success-text)] font-semibold whitespace-nowrap shrink-0">
+                                      <CheckCircleIcon className="w-3.5 h-3.5 shrink-0" /> Benar ({it.selectedDisplayKey})
                                       {it.questionType === 'sjt' && it.maxScore > 1
                                         ? ` - Skor ${it.earnedScore}/${it.maxScore}`
                                         : ''}
                                     </span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)] font-semibold">
-                                      <XCircleIcon className="w-3.5 h-3.5" /> Anda: {it.selectedDisplayKey || '-'}
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)] font-semibold whitespace-nowrap shrink-0">
+                                      <XCircleIcon className="w-3.5 h-3.5 shrink-0" /> Anda: {it.selectedDisplayKey || '-'}
                                       {it.correctDisplayKey ? ` | Kunci: ${it.correctDisplayKey}` : ''}
                                       {it.questionType === 'sjt' && it.maxScore > 1
                                         ? ` - Skor ${it.earnedScore}/${it.maxScore}`

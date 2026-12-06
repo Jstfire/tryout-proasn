@@ -362,12 +362,12 @@ export const GuestClaimModal: React.FC = () => {
                           <span>|</span>
                           <span>{formatDateTimeShort(c.finishedAt || c.startedAt)}</span>
                           {c.source === 'offline' && (
-                            <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] font-semibold">
+                            <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] font-semibold whitespace-nowrap shrink-0">
                               Offline
                             </span>
                           )}
                           {c.integrityStatus === 'flagged' && (
-                            <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)] font-bold">
+                            <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)] font-bold whitespace-nowrap shrink-0">
                               Flagged (Privat)
                             </span>
                           )}

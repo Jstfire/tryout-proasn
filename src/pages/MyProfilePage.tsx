@@ -751,7 +751,7 @@ export const MyProfilePage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base font-bold text-[var(--text-primary)]">Tripatha Karier (RIASEC)</h2>
                 {report.riasec && (
-                  <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)] text-xs font-mono-num font-bold">
+                  <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)] text-xs font-mono-num font-bold whitespace-nowrap shrink-0">
                     Kode: {report.riasec.hollandCode}
                   </span>
                 )}
@@ -835,7 +835,7 @@ export const MyProfilePage: React.FC = () => {
               {recentAttempts.length} sesi terbaru
             </span>
           </div>
-          <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+          <div className="lg:hidden divide-y divide-[var(--border-subtle)]">
             {recentAttempts.map((a) => (
               <div key={`m-${a.id}`} className="p-3.5 space-y-2">
                 <div className="flex items-start justify-between gap-2">
@@ -843,12 +843,12 @@ export const MyProfilePage: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold text-xs text-[var(--text-primary)]">
                       <span>{MODE_LABELS[a.mode] || a.mode}</span>
                       {a.finish_reason === 'auto_expired' && (
-                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] border border-[var(--status-info-border)] text-[10px] font-semibold text-[var(--status-info-text)]">
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] border border-[var(--status-info-border)] text-[10px] font-semibold text-[var(--status-info-text)] whitespace-nowrap shrink-0">
                           Otomatis
                         </span>
                       )}
                       {a.integrity_status === 'flagged' && (
-                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[10px] font-bold text-[var(--status-danger-text)]">
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[10px] font-bold text-[var(--status-danger-text)] whitespace-nowrap shrink-0">
                           Flagged (Privat)
                         </span>
                       )}
@@ -874,7 +874,7 @@ export const MyProfilePage: React.FC = () => {
             ))}
           </div>
 
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden lg:block overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-[var(--surface-subtle)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                 <tr>
@@ -893,12 +893,12 @@ export const MyProfilePage: React.FC = () => {
                     <td className="py-2.5 px-4 font-semibold text-[var(--text-primary)] whitespace-nowrap">
                       <span>{MODE_LABELS[a.mode] || a.mode}</span>
                       {a.finish_reason === 'auto_expired' && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] border border-[var(--status-info-border)] text-[10px] font-semibold text-[var(--status-info-text)] align-middle">
+                        <span className="ml-2 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] border border-[var(--status-info-border)] text-[10px] font-semibold text-[var(--status-info-text)] align-middle whitespace-nowrap shrink-0">
                           Otomatis
                         </span>
                       )}
                       {a.integrity_status === 'flagged' && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[10px] font-bold text-[var(--status-danger-text)] align-middle">
+                        <span className="ml-2 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[10px] font-bold text-[var(--status-danger-text)] align-middle whitespace-nowrap shrink-0">
                           Flagged (Privat)
                         </span>
                       )}

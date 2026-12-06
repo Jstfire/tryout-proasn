@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 import type { IntegrityEventItem } from '../lib/types';
 import { UserAvatar } from '../components/PresetAvatars';
 import { describeIntegrityEvent } from '../components/IntegrityNotice';
+import { Listbox } from '../components/Listbox';
+import { Checkbox } from '../components/Checkbox';
 import {
   AlertTriangleIcon,
   ArrowDownIcon,
@@ -177,6 +180,12 @@ function formatModePacket(a: AdminAttemptRow): string {
   return modeLabel;
 }
 
+function formatAttemptStatusLabel(status: string): string {
+  if (status === 'completed') return 'Selesai';
+  if (status === 'abandoned') return 'Diarsipkan';
+  return 'Aktif';
+}
+
 function compareNullableNum(a: number | null | undefined, b: number | null | undefined, dir: SortDir): number {
   const aValid = typeof a === 'number' && Number.isFinite(a);
   const bValid = typeof b === 'number' && Number.isFinite(b);
@@ -192,6 +201,7 @@ function compareText(a: string | null | undefined, b: string | null | undefined,
 }
 
 function SortControl<T extends string>({
+  id,
   label,
   options,
   sortBy,
@@ -199,6 +209,7 @@ function SortControl<T extends string>({
   onChangeSortBy,
   onToggleDir,
 }: {
+  id: string;
   label: string;
   options: Array<{ value: T; label: string }>;
   sortBy: T;
@@ -208,24 +219,22 @@ function SortControl<T extends string>({
 }) {
   return (
     <div className="flex items-center gap-1.5 min-w-0">
-      <select
+      <Listbox
+        id={id}
+        size="sm"
+        prefix="Urut:"
+        ariaLabel={label}
         value={sortBy}
-        onChange={(e) => onChangeSortBy(e.target.value as T)}
-        aria-label={label}
-        className="field-input flex-1 min-w-0"
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            Urut: {opt.label}
-          </option>
-        ))}
-      </select>
+        options={options}
+        onChange={(val) => onChangeSortBy(val as T)}
+        className="flex-1 min-w-0"
+      />
       <button
         type="button"
         onClick={onToggleDir}
         aria-label={`Ubah arah urutan (${sortDir === 'asc' ? 'Naik ke Turun' : 'Turun ke Naik'})`}
         title={sortDir === 'asc' ? 'Urutan Naik (A-Z / Kecil-Besar)' : 'Urutan Turun (Terbaru / Terbesar)'}
-        className="btn btn-secondary btn-sm px-2.5 shrink-0 font-mono-num"
+        className="btn btn-secondary btn-sm px-2.5 shrink-0 font-mono-num whitespace-nowrap"
       >
         {sortDir === 'asc' ? <ArrowUpIcon className="w-3.5 h-3.5" /> : <ArrowDownIcon className="w-3.5 h-3.5" />}
         <span>{sortDir === 'asc' ? 'Naik' : 'Turun'}</span>
@@ -254,7 +263,7 @@ function SortTh({
       <button
         type="button"
         onClick={onClick}
-        className={`inline-flex items-center gap-1 uppercase tracking-wider hover:text-[var(--text-primary)] transition-colors ${
+        className={`inline-flex items-center gap-1 uppercase tracking-wider whitespace-nowrap hover:text-[var(--text-primary)] transition-colors ${
           active ? 'text-[var(--accent-text)] font-bold' : 'text-[var(--text-muted)]'
         }`}
       >
@@ -276,7 +285,7 @@ function SortTh({
 function IntegrityPill({ status, violationCount, appealApproved }: { status: string; violationCount: number; appealApproved: boolean }) {
   if (status === 'flagged') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--status-danger-border)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)] text-[11px] font-bold">
+      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-xs)] border border-[var(--status-danger-border)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)] text-[11px] font-bold leading-none whitespace-nowrap shrink-0">
         <AlertTriangleIcon className="w-3 h-3 shrink-0" />
         Flagged ({violationCount})
       </span>
@@ -284,13 +293,13 @@ function IntegrityPill({ status, violationCount, appealApproved }: { status: str
   }
   if (status === 'warning') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--status-warning-border)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] text-[11px] font-bold">
+      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-xs)] border border-[var(--status-warning-border)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] text-[11px] font-bold leading-none whitespace-nowrap shrink-0">
         Warning ({violationCount})
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--status-success-border)] bg-[var(--status-success-soft)] text-[var(--status-success-text)] text-[11px] font-bold">
+    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-xs)] border border-[var(--status-success-border)] bg-[var(--status-success-soft)] text-[var(--status-success-text)] text-[11px] font-bold leading-none whitespace-nowrap shrink-0">
       <CheckCircleIcon className="w-3 h-3 shrink-0" />
       {appealApproved ? 'Clean (Banding)' : 'Clean'}
     </span>
@@ -443,7 +452,8 @@ export const SuperadminPage: React.FC = () => {
 
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (typeof document !== 'undefined' && document.querySelector('[role="listbox"]')) return;
       if (appealModalAttempt && !appealBusyId) setAppealModalAttempt(null);
       if (createUserOpen && !createBusy) setCreateUserOpen(false);
       if (editUserTarget && !editBusy) setEditUserTarget(null);
@@ -1186,7 +1196,7 @@ export const SuperadminPage: React.FC = () => {
       <header className="surface-panel p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-text)] font-bold uppercase tracking-wide">
+            <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-text)] font-bold uppercase tracking-wide whitespace-nowrap shrink-0">
               Panel Superadmin
             </span>
             <span className="font-mono-num text-[var(--text-muted)]">@{user?.username}</span>
@@ -1375,74 +1385,85 @@ export const SuperadminPage: React.FC = () => {
                     setResultsLimit(50);
                   }}
                   placeholder="Cari nama, @username, guest, token, atau ID sesi..."
-                  className="field-input pl-9"
+                  className="field-input field-input-sm pl-9"
                   aria-label="Cari hasil peserta"
                 />
               </div>
-              <select
+              <Listbox
+                id="sa-res-owner"
+                size="sm"
+                ariaLabel="Filter tipe peserta"
                 value={resultOwnerFilter}
-                onChange={(e) => setResultOwnerFilter(e.target.value as 'all' | 'user' | 'guest')}
-                className="field-input"
-                aria-label="Filter tipe peserta"
-              >
-                <option value="all">Semua Pemilik</option>
-                <option value="user">Akun Terdaftar</option>
-                <option value="guest">Peserta Guest</option>
-              </select>
-              <select
+                onChange={(v) => setResultOwnerFilter(v as 'all' | 'user' | 'guest')}
+                options={[
+                  { value: 'all', label: 'Semua Pemilik' },
+                  { value: 'user', label: 'Akun Terdaftar' },
+                  { value: 'guest', label: 'Peserta Guest' },
+                ]}
+              />
+              <Listbox
+                id="sa-res-mode"
+                size="sm"
+                ariaLabel="Filter mode latihan"
                 value={resultModeFilter}
-                onChange={(e) => setResultModeFilter(e.target.value)}
-                className="field-input"
-                aria-label="Filter mode latihan"
-              >
-                <option value="all">Semua Mode</option>
-                <option value="simulasi_penuh">Simulasi Penuh</option>
-                <option value="flashcard">Flash Card</option>
-                <option value="blitz_sprint">Blitz Sprint</option>
-                <option value="subtes_drill">Drill Subtes</option>
-                <option value="review_salah">Review Salah</option>
-              </select>
+                onChange={setResultModeFilter}
+                options={[
+                  { value: 'all', label: 'Semua Mode' },
+                  { value: 'simulasi_penuh', label: 'Simulasi Penuh' },
+                  { value: 'flashcard', label: 'Flash Card' },
+                  { value: 'blitz_sprint', label: 'Blitz Sprint' },
+                  { value: 'subtes_drill', label: 'Drill Subtes' },
+                  { value: 'review_salah', label: 'Review Salah' },
+                ]}
+              />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <select
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+              <Listbox
+                id="sa-res-set"
+                size="sm"
+                ariaLabel="Filter paket simulasi"
                 value={resultSetFilter}
-                onChange={(e) => setResultSetFilter(e.target.value)}
-                className="field-input"
-                aria-label="Filter paket simulasi"
-              >
-                <option value="all">Semua Paket</option>
-                <option value="set_1">Paket A (SET_1)</option>
-                <option value="set_2">Paket B (SET_2)</option>
-                <option value="set_3">Paket C (SET_3)</option>
-                <option value="set_4">Paket D (SET_4)</option>
-                <option value="set_5">Paket E (SET_5)</option>
-                <option value="none">Tanpa Paket (Drill/FC/Blitz)</option>
-              </select>
-              <select
+                onChange={setResultSetFilter}
+                options={[
+                  { value: 'all', label: 'Semua Paket' },
+                  { value: 'set_1', label: 'Paket A (SET_1)' },
+                  { value: 'set_2', label: 'Paket B (SET_2)' },
+                  { value: 'set_3', label: 'Paket C (SET_3)' },
+                  { value: 'set_4', label: 'Paket D (SET_4)' },
+                  { value: 'set_5', label: 'Paket E (SET_5)' },
+                  { value: 'none', label: 'Tanpa Paket (Drill/FC/Blitz)' },
+                ]}
+              />
+              <Listbox
+                id="sa-res-integrity"
+                size="sm"
+                ariaLabel="Filter integritas"
                 value={resultIntegrityFilter}
-                onChange={(e) => setResultIntegrityFilter(e.target.value)}
-                className="field-input"
-                aria-label="Filter integritas"
-              >
-                <option value="all">Semua Integritas</option>
-                <option value="clean">Clean</option>
-                <option value="warning">Warning</option>
-                <option value="flagged">Flagged</option>
-                <option value="appeal_approved">Clean (Banding Disetujui)</option>
-              </select>
-              <select
+                onChange={setResultIntegrityFilter}
+                options={[
+                  { value: 'all', label: 'Semua Integritas' },
+                  { value: 'clean', label: 'Clean' },
+                  { value: 'warning', label: 'Warning' },
+                  { value: 'flagged', label: 'Flagged' },
+                  { value: 'appeal_approved', label: 'Clean (Banding Disetujui)' },
+                ]}
+              />
+              <Listbox
+                id="sa-res-status"
+                size="sm"
+                ariaLabel="Filter status sesi"
                 value={resultStatusFilter}
-                onChange={(e) => setResultStatusFilter(e.target.value as 'all' | 'completed' | 'active' | 'abandoned')}
-                className="field-input"
-                aria-label="Filter status sesi"
-              >
-                <option value="all">Semua Status</option>
-                <option value="completed">Selesai</option>
-                <option value="active">Aktif</option>
-                <option value="abandoned">Diarsipkan (Kosong Expired)</option>
-              </select>
+                onChange={(v) => setResultStatusFilter(v as 'all' | 'completed' | 'active' | 'abandoned')}
+                options={[
+                  { value: 'all', label: 'Semua Status' },
+                  { value: 'completed', label: 'Selesai' },
+                  { value: 'active', label: 'Aktif' },
+                  { value: 'abandoned', label: 'Diarsipkan (Kosong Expired)' },
+                ]}
+              />
               <SortControl<ResultSortKey>
+                id="sa-res-sort"
                 label="Urutkan hasil"
                 sortBy={resultSortBy}
                 sortDir={resultSortDir}
@@ -1528,12 +1549,12 @@ export const SuperadminPage: React.FC = () => {
                           <span className="font-bold text-sm text-[var(--text-primary)] truncate">
                             {a.ownerName}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-bold font-mono-num text-[var(--text-secondary)]">
+                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-bold font-mono-num text-[var(--text-secondary)] whitespace-nowrap shrink-0">
                             {a.ownerType === 'user' ? `@${a.ownerUsername}` : a.guestPublicId || 'Guest'}
                           </span>
                         </div>
                         <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                          {formatModePacket(a)} - {a.status === 'completed' ? 'Selesai' : 'Aktif'}
+                          {formatModePacket(a)} - {formatAttemptStatusLabel(a.status)}
                         </div>
                       </div>
                       <IntegrityPill
@@ -1575,7 +1596,9 @@ export const SuperadminPage: React.FC = () => {
                           Detail Rapor
                         </Link>
                       ) : (
-                        <span className="text-xs text-[var(--text-muted)] py-2">Sesi masih berlangsung</span>
+                        <span className="text-xs text-[var(--text-muted)] py-2">
+                          {a.status === 'abandoned' ? 'Diarsipkan (kosong)' : 'Sesi masih berlangsung'}
+                        </span>
                       )}
                       {a.integrityStatus === 'flagged' && (
                         <button
@@ -1690,7 +1713,7 @@ export const SuperadminPage: React.FC = () => {
                             - <span className="font-mono-num">{a.id}</span>
                           </div>
                         </td>
-                        <td className="py-3 px-3 font-mono-num">
+                        <td className="py-3 px-3 font-mono-num whitespace-nowrap">
                           <div className="font-bold text-[var(--accent-text)]">
                             {a.scoreOverall !== null ? `${a.scoreOverall.toFixed(1)}%` : 'Profil'}
                           </div>
@@ -1698,34 +1721,36 @@ export const SuperadminPage: React.FC = () => {
                             {a.jpmPercent !== null ? `JPM ${Math.round(a.jpmPercent)}%` : 'Non-JPM'} - {a.pointsTotal} pts
                           </div>
                         </td>
-                        <td className="py-3 px-3 font-mono-num text-[var(--text-secondary)]">
+                        <td className="py-3 px-3 font-mono-num text-[var(--text-secondary)] whitespace-nowrap">
                           <div>{a.answeredCount}/{a.totalQuestions} dijawab</div>
                           <div className="text-[11px] text-[var(--text-muted)]">{a.correctCount} benar/opt</div>
                         </td>
-                        <td className="py-3 px-3">
+                        <td className="py-3 px-3 whitespace-nowrap">
                           <IntegrityPill
                             status={a.integrityStatus}
                             violationCount={a.violationCount}
                             appealApproved={Boolean(a.appealApprovedAt)}
                           />
                         </td>
-                        <td className="py-3 px-3 font-mono-num text-[11px] text-[var(--text-muted)]">
+                        <td className="py-3 px-3 font-mono-num text-[11px] text-[var(--text-muted)] whitespace-nowrap">
                           {formatTs(a.finishedAt || a.startedAt)}
                         </td>
-                        <td className="py-3 px-4 text-right">
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             {a.status === 'completed' ? (
-                              <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-primary btn-sm">
+                              <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-primary btn-sm whitespace-nowrap">
                                 Detail Rapor
                               </Link>
                             ) : (
-                              <span className="text-[11px] text-[var(--text-muted)] px-2">Aktif</span>
+                              <span className="text-[11px] text-[var(--text-muted)] px-2">
+                                {formatAttemptStatusLabel(a.status)}
+                              </span>
                             )}
                             {a.integrityStatus === 'flagged' && (
                               <button
                                 type="button"
                                 onClick={() => openAppealModal(a)}
-                                className="btn btn-secondary btn-sm"
+                                className="btn btn-secondary btn-sm whitespace-nowrap"
                               >
                                 Loloskan
                               </button>
@@ -1737,7 +1762,7 @@ export const SuperadminPage: React.FC = () => {
                                   setSelectedGuestIds(new Set([a.id]));
                                   setActiveTab('guest-assign');
                                 }}
-                                className="btn btn-secondary btn-sm"
+                                className="btn btn-secondary btn-sm whitespace-nowrap"
                               >
                                 Assign
                               </button>
@@ -1810,67 +1835,78 @@ export const SuperadminPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-              <div className="relative sm:col-span-2 lg:col-span-1">
-                <SearchIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={appealSearch}
-                  onChange={(e) => setAppealSearch(e.target.value)}
-                  placeholder="Cari nama, pelanggaran, catatan..."
-                  className="field-input pl-9"
-                  aria-label="Cari sesi banding"
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div className="relative sm:col-span-2">
+                  <SearchIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={appealSearch}
+                    onChange={(e) => setAppealSearch(e.target.value)}
+                    placeholder="Cari nama, pelanggaran, catatan..."
+                    className="field-input field-input-sm pl-9"
+                    aria-label="Cari sesi banding"
+                  />
+                </div>
+                <Listbox
+                  id="sa-app-owner"
+                  size="sm"
+                  ariaLabel="Filter pemilik sesi banding"
+                  value={appealOwnerFilter}
+                  onChange={(v) => setAppealOwnerFilter(v as 'all' | 'user' | 'guest')}
+                  options={[
+                    { value: 'all', label: 'Semua Pemilik' },
+                    { value: 'user', label: 'Akun Terdaftar' },
+                    { value: 'guest', label: 'Peserta Guest' },
+                  ]}
+                />
+                <Listbox
+                  id="sa-app-mode"
+                  size="sm"
+                  ariaLabel="Filter mode sesi banding"
+                  value={appealModeFilter}
+                  onChange={setAppealModeFilter}
+                  options={[
+                    { value: 'all', label: 'Semua Mode' },
+                    { value: 'simulasi_penuh', label: 'Simulasi Penuh' },
+                    { value: 'flashcard', label: 'Flash Card' },
+                    { value: 'blitz_sprint', label: 'Blitz Sprint' },
+                    { value: 'subtes_drill', label: 'Drill Subtes' },
+                    { value: 'review_salah', label: 'Review Salah' },
+                  ]}
                 />
               </div>
-              <select
-                value={appealOwnerFilter}
-                onChange={(e) => setAppealOwnerFilter(e.target.value as 'all' | 'user' | 'guest')}
-                className="field-input"
-                aria-label="Filter pemilik sesi banding"
-              >
-                <option value="all">Semua Pemilik</option>
-                <option value="user">Akun Terdaftar</option>
-                <option value="guest">Peserta Guest</option>
-              </select>
-              <select
-                value={appealModeFilter}
-                onChange={(e) => setAppealModeFilter(e.target.value)}
-                className="field-input"
-                aria-label="Filter mode sesi banding"
-              >
-                <option value="all">Semua Mode</option>
-                <option value="simulasi_penuh">Simulasi Penuh</option>
-                <option value="flashcard">Flash Card</option>
-                <option value="blitz_sprint">Blitz Sprint</option>
-                <option value="subtes_drill">Drill Subtes</option>
-                <option value="review_salah">Review Salah</option>
-              </select>
-              <select
-                value={appealStatusFilter}
-                onChange={(e) => setAppealStatusFilter(e.target.value as 'all' | 'completed' | 'active')}
-                className="field-input"
-                aria-label="Filter status sesi banding"
-              >
-                <option value="all">Semua Status Sesi</option>
-                <option value="completed">Sudah Selesai</option>
-                <option value="active">Masih Aktif</option>
-              </select>
-              <SortControl<AppealSortKey>
-                label="Urutkan sesi banding"
-                sortBy={appealSortBy}
-                sortDir={appealSortDir}
-                onChangeSortBy={(v) => setAppealSortBy(v)}
-                onToggleDir={() => setAppealSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
-                options={[
-                  { value: 'time', label: 'Waktu Sesi' },
-                  { value: 'violations', label: 'Jumlah Pelanggaran' },
-                  { value: 'score', label: 'Skor ProASN (%)' },
-                  { value: 'points', label: 'Total Poin' },
-                  { value: 'answered', label: 'Soal Terjawab' },
-                  { value: 'appeal_time', label: 'Waktu Banding Disetujui' },
-                  { value: 'owner', label: 'Nama Peserta' },
-                ]}
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <Listbox
+                  id="sa-app-status"
+                  size="sm"
+                  ariaLabel="Filter status sesi banding"
+                  value={appealStatusFilter}
+                  onChange={(v) => setAppealStatusFilter(v as 'all' | 'completed' | 'active')}
+                  options={[
+                    { value: 'all', label: 'Semua Status Sesi' },
+                    { value: 'completed', label: 'Sudah Selesai' },
+                    { value: 'active', label: 'Masih Aktif' },
+                  ]}
+                />
+                <SortControl<AppealSortKey>
+                  id="sa-app-sort"
+                  label="Urutkan sesi banding"
+                  sortBy={appealSortBy}
+                  sortDir={appealSortDir}
+                  onChangeSortBy={(v) => setAppealSortBy(v)}
+                  onToggleDir={() => setAppealSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                  options={[
+                    { value: 'time', label: 'Waktu Sesi' },
+                    { value: 'violations', label: 'Jumlah Pelanggaran' },
+                    { value: 'score', label: 'Skor ProASN (%)' },
+                    { value: 'points', label: 'Total Poin' },
+                    { value: 'answered', label: 'Soal Terjawab' },
+                    { value: 'appeal_time', label: 'Waktu Banding Disetujui' },
+                    { value: 'owner', label: 'Nama Peserta' },
+                  ]}
+                />
+              </div>
             </div>
           </div>
 
@@ -1905,7 +1941,7 @@ export const SuperadminPage: React.FC = () => {
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       {a.status === 'completed' && (
-                        <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm">
+                        <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm whitespace-nowrap">
                           Detail Rapor
                         </Link>
                       )}
@@ -1914,7 +1950,7 @@ export const SuperadminPage: React.FC = () => {
                           type="button"
                           disabled={appealBusyId === a.id}
                           onClick={() => openAppealModal(a)}
-                          className="btn btn-primary btn-sm"
+                          className="btn btn-primary btn-sm whitespace-nowrap"
                         >
                           Loloskan Banding (Clean)
                         </button>
@@ -1923,7 +1959,7 @@ export const SuperadminPage: React.FC = () => {
                           type="button"
                           disabled={appealBusyId === a.id}
                           onClick={() => void handleSetIntegrity(a, 'flagged')}
-                          className="btn btn-secondary btn-sm"
+                          className="btn btn-secondary btn-sm whitespace-nowrap"
                         >
                           Tandai Flagged Kembali
                         </button>
@@ -1993,85 +2029,98 @@ export const SuperadminPage: React.FC = () => {
                   value={targetUserSearch}
                   onChange={(e) => setTargetUserSearch(e.target.value)}
                   placeholder="Filter akun tujuan berdasarkan nama / @username..."
-                  className="field-input"
+                  className="field-input field-input-sm"
                 />
-                <select
+                <Listbox
+                  id="sa-guest-target-user"
+                  size="sm"
+                  ariaLabel="Akun login tujuan"
                   value={targetUserId}
-                  onChange={(e) => setTargetUserId(e.target.value)}
-                  className="field-input"
-                  aria-label="Akun login tujuan"
-                >
-                  <option value="">-- Pilih akun peserta terdaftar --</option>
-                  {targetAccountOptions.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} (@{u.username}) - {u.jenjangTarget}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setTargetUserId}
+                  placeholder="-- Pilih akun peserta terdaftar --"
+                  options={[
+                    { value: '', label: '-- Pilih akun peserta terdaftar --' },
+                    ...targetAccountOptions.map((u) => ({
+                      value: u.id,
+                      label: u.name,
+                      meta: `@${u.username} - ${u.jenjangTarget}`,
+                    })),
+                  ]}
+                />
               </div>
 
               <div className="space-y-2.5 flex flex-col justify-between">
                 <div className="space-y-2">
                   <div className="text-xs font-bold text-[var(--text-secondary)]">2. Filter, Urutkan &amp; Opsi Penetapan</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={guestSearch}
-                      onChange={(e) => setGuestSearch(e.target.value)}
-                      placeholder="Cari nama guest, token, atau ID..."
-                      className="field-input"
-                      aria-label="Cari sesi guest"
-                    />
-                    <select
+                    <div className="relative">
+                      <SearchIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={guestSearch}
+                        onChange={(e) => setGuestSearch(e.target.value)}
+                        placeholder="Cari nama guest, token, atau ID..."
+                        className="field-input field-input-sm pl-9"
+                        aria-label="Cari sesi guest"
+                      />
+                    </div>
+                    <Listbox
+                      id="sa-guest-mode"
+                      size="sm"
+                      ariaLabel="Filter mode guest"
                       value={guestModeFilter}
-                      onChange={(e) => setGuestModeFilter(e.target.value)}
-                      className="field-input"
-                      aria-label="Filter mode guest"
-                    >
-                      <option value="all">Semua Mode</option>
-                      <option value="simulasi_penuh">Simulasi Penuh</option>
-                      <option value="flashcard">Flash Card</option>
-                      <option value="blitz_sprint">Blitz Sprint</option>
-                      <option value="subtes_drill">Drill Subtes</option>
-                      <option value="review_salah">Review Salah</option>
-                    </select>
+                      onChange={setGuestModeFilter}
+                      options={[
+                        { value: 'all', label: 'Semua Mode' },
+                        { value: 'simulasi_penuh', label: 'Simulasi Penuh' },
+                        { value: 'flashcard', label: 'Flash Card' },
+                        { value: 'blitz_sprint', label: 'Blitz Sprint' },
+                        { value: 'subtes_drill', label: 'Drill Subtes' },
+                        { value: 'review_salah', label: 'Review Salah' },
+                      ]}
+                    />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <select
+                    <Listbox
+                      id="sa-guest-status"
+                      size="sm"
+                      ariaLabel="Filter status sesi guest"
                       value={guestStatusFilter}
-                      onChange={(e) => setGuestStatusFilter(e.target.value as 'all' | 'completed' | 'active')}
-                      className="field-input"
-                      aria-label="Filter status sesi guest"
-                    >
-                      <option value="all">Semua Status</option>
-                      <option value="completed">Sudah Selesai</option>
-                      <option value="active">Masih Aktif</option>
-                    </select>
-                    <select
+                      onChange={(v) => setGuestStatusFilter(v as 'all' | 'completed' | 'active')}
+                      options={[
+                        { value: 'all', label: 'Semua Status' },
+                        { value: 'completed', label: 'Sudah Selesai' },
+                        { value: 'active', label: 'Masih Aktif' },
+                      ]}
+                    />
+                    <Listbox
+                      id="sa-guest-integrity"
+                      size="sm"
+                      ariaLabel="Filter integritas guest"
                       value={guestIntegrityFilter}
-                      onChange={(e) =>
-                        setGuestIntegrityFilter(e.target.value as 'all' | 'clean' | 'warning' | 'flagged')
-                      }
-                      className="field-input"
-                      aria-label="Filter integritas guest"
-                    >
-                      <option value="all">Semua Integritas</option>
-                      <option value="clean">Clean</option>
-                      <option value="warning">Warning</option>
-                      <option value="flagged">Flagged</option>
-                    </select>
-                    <select
+                      onChange={(v) => setGuestIntegrityFilter(v as 'all' | 'clean' | 'warning' | 'flagged')}
+                      options={[
+                        { value: 'all', label: 'Semua Integritas' },
+                        { value: 'clean', label: 'Clean' },
+                        { value: 'warning', label: 'Warning' },
+                        { value: 'flagged', label: 'Flagged' },
+                      ]}
+                    />
+                    <Listbox
+                      id="sa-guest-answered"
+                      size="sm"
+                      ariaLabel="Filter progres jawaban guest"
                       value={guestAnsweredFilter}
-                      onChange={(e) => setGuestAnsweredFilter(e.target.value as 'all' | 'answered' | 'empty')}
-                      className="field-input"
-                      aria-label="Filter progres jawaban guest"
-                    >
-                      <option value="all">Semua Progres</option>
-                      <option value="answered">Sudah Ada Jawaban</option>
-                      <option value="empty">Kosong (0 Dijawab)</option>
-                    </select>
+                      onChange={(v) => setGuestAnsweredFilter(v as 'all' | 'answered' | 'empty')}
+                      options={[
+                        { value: 'all', label: 'Semua Progres' },
+                        { value: 'answered', label: 'Sudah Ada Jawaban' },
+                        { value: 'empty', label: 'Kosong (0 Dijawab)' },
+                      ]}
+                    />
                   </div>
                   <SortControl<GuestSortKey>
+                    id="sa-guest-sort"
                     label="Urutkan sesi guest"
                     sortBy={guestSortBy}
                     sortDir={guestSortDir}
@@ -2093,12 +2142,11 @@ export const SuperadminPage: React.FC = () => {
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
                   <div className="flex flex-wrap items-center gap-3">
-                    <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                      <input
-                        type="checkbox"
+                    <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                      <Checkbox
                         checked={finalizeActiveOnAssign}
-                        onChange={(e) => setFinalizeActiveOnAssign(e.target.checked)}
-                        className="w-4 h-4 accent-[var(--accent-primary)]"
+                        onChange={setFinalizeActiveOnAssign}
+                        ariaLabel="Finalisasi otomatis sesi aktif yang sudah dijawab"
                       />
                       <span>Finalisasi otomatis sesi aktif yang sudah dijawab</span>
                     </label>
@@ -2151,12 +2199,11 @@ export const SuperadminPage: React.FC = () => {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <label className="flex items-start gap-2.5 cursor-pointer min-w-0">
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             checked={checked}
                             onChange={() => toggleSelectGuestAttempt(a.id)}
-                            aria-label={`Pilih sesi guest ${a.id}`}
-                            className="w-4 h-4 mt-0.5 accent-[var(--accent-primary)] shrink-0"
+                            ariaLabel={`Pilih sesi guest ${a.id}`}
+                            className="mt-0.5"
                           />
                           <div className="min-w-0">
                             <div className="font-bold text-sm text-[var(--text-primary)] truncate">
@@ -2175,7 +2222,7 @@ export const SuperadminPage: React.FC = () => {
                         />
                       </div>
                       <div className="text-xs text-[var(--text-secondary)]">
-                        {formatModePacket(a)} - {a.status === 'completed' ? 'Selesai' : 'Aktif'} -{' '}
+                        {formatModePacket(a)} - {formatAttemptStatusLabel(a.status)} -{' '}
                         <span className="font-mono-num">{formatTs(a.finishedAt || a.startedAt)}</span>
                       </div>
                       <div className="flex items-center justify-between gap-2 pt-1 text-xs font-mono-num">
@@ -2190,7 +2237,7 @@ export const SuperadminPage: React.FC = () => {
                             Lihat Rapor
                           </Link>
                         ) : (
-                          <span className="text-[11px] text-[var(--text-muted)]">Aktif</span>
+                          <span className="text-[11px] text-[var(--text-muted)]">{formatAttemptStatusLabel(a.status)}</span>
                         )}
                       </div>
                     </article>
@@ -2245,12 +2292,10 @@ export const SuperadminPage: React.FC = () => {
                           className={`transition-colors ${checked ? 'bg-[var(--accent-soft)]/50' : 'hover:bg-[var(--surface-subtle)]/70'}`}
                         >
                           <td className="py-3 px-3 text-center">
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               checked={checked}
                               onChange={() => toggleSelectGuestAttempt(a.id)}
-                              aria-label={`Pilih sesi guest ${a.id}`}
-                              className="w-4 h-4 accent-[var(--accent-primary)] cursor-pointer"
+                              ariaLabel={`Pilih sesi guest ${a.id}`}
                             />
                           </td>
                           <td className="py-3 px-3">
@@ -2263,10 +2308,10 @@ export const SuperadminPage: React.FC = () => {
                           <td className="py-3 px-3">
                             <div className="font-semibold text-[var(--text-primary)]">{formatModePacket(a)}</div>
                             <div className="text-[11px] text-[var(--text-muted)]">
-                              {a.status === 'completed' ? 'Selesai' : 'Aktif'}
+                              {formatAttemptStatusLabel(a.status)}
                             </div>
                           </td>
-                          <td className="py-3 px-3 font-mono-num">
+                          <td className="py-3 px-3 font-mono-num whitespace-nowrap">
                             <div className="font-bold text-[var(--accent-text)]">
                               {a.scoreOverall !== null ? `${a.scoreOverall.toFixed(1)}%` : 'Profil'} - {a.pointsTotal} pts
                             </div>
@@ -2274,19 +2319,19 @@ export const SuperadminPage: React.FC = () => {
                               {a.answeredCount}/{a.totalQuestions} dijawab ({a.correctCount} benar)
                             </div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-3 whitespace-nowrap">
                             <IntegrityPill
                               status={a.integrityStatus}
                               violationCount={a.violationCount}
                               appealApproved={Boolean(a.appealApprovedAt)}
                             />
                           </td>
-                          <td className="py-3 px-3 font-mono-num text-[11px] text-[var(--text-muted)]">
+                          <td className="py-3 px-3 font-mono-num text-[11px] text-[var(--text-muted)] whitespace-nowrap">
                             {formatTs(a.finishedAt || a.startedAt)}
                           </td>
-                          <td className="py-3 px-4 text-right">
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
                             {a.status === 'completed' ? (
-                              <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm">
+                              <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm whitespace-nowrap">
                                 Lihat Rapor
                               </Link>
                             ) : (
@@ -2316,7 +2361,7 @@ export const SuperadminPage: React.FC = () => {
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
                   placeholder="Cari nama, @username, email, instansi, jabatan, atau ID..."
-                  className="field-input pl-9"
+                  className="field-input field-input-sm pl-9"
                   aria-label="Cari akun pengguna"
                 />
               </div>
@@ -2330,55 +2375,69 @@ export const SuperadminPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-              <select
-                value={userRoleFilter}
-                onChange={(e) => setUserRoleFilter(e.target.value as 'all' | 'superadmin' | 'user' | 'disabled')}
-                className="field-input"
-                aria-label="Filter role akun"
-              >
-                <option value="all">Semua Role &amp; Status</option>
-                <option value="superadmin">Superadmin</option>
-                <option value="user">Peserta Aktif</option>
-                <option value="disabled">Akun Nonaktif</option>
-              </select>
-              <select
-                value={userJenjangFilter}
-                onChange={(e) => setUserJenjangFilter(e.target.value)}
-                className="field-input"
-                aria-label="Filter jenjang target"
-              >
-                <option value="all">Semua Jenjang</option>
-                {JENJANG_OPTIONS.map((j) => (
-                  <option key={j} value={j}>{j}</option>
-                ))}
-              </select>
-              <select
-                value={userAuthFilter}
-                onChange={(e) => setUserAuthFilter(e.target.value as 'all' | 'password' | 'google' | 'both')}
-                className="field-input"
-                aria-label="Filter metode autentikasi"
-              >
-                <option value="all">Semua Metode Auth</option>
-                <option value="password">Punya Password</option>
-                <option value="google">Terhubung Google</option>
-                <option value="both">Password + Google</option>
-              </select>
-              <select
-                value={userActivityFilter}
-                onChange={(e) =>
-                  setUserActivityFilter(e.target.value as 'all' | 'tested' | 'never_tested' | 'has_flagged')
-                }
-                className="field-input"
-                aria-label="Filter aktivitas akun"
-              >
-                <option value="all">Semua Aktivitas</option>
-                <option value="tested">Sudah Pernah Selesai Tes</option>
-                <option value="never_tested">Belum Pernah Tes</option>
-                <option value="has_flagged">Punya Sesi Flagged</option>
-              </select>
-              <SortControl<UserSortKey>
-                label="Urutkan akun pengguna"
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-2.5">
+              <div className="xl:col-span-2">
+                <Listbox
+                  id="sa-usr-role"
+                  size="sm"
+                  ariaLabel="Filter role akun"
+                  value={userRoleFilter}
+                  onChange={(v) => setUserRoleFilter(v as 'all' | 'superadmin' | 'user' | 'disabled')}
+                  options={[
+                    { value: 'all', label: 'Semua Role & Status' },
+                    { value: 'superadmin', label: 'Superadmin' },
+                    { value: 'user', label: 'Peserta Aktif' },
+                    { value: 'disabled', label: 'Akun Nonaktif' },
+                  ]}
+                />
+              </div>
+              <div className="xl:col-span-2">
+                <Listbox
+                  id="sa-usr-jenjang"
+                  size="sm"
+                  ariaLabel="Filter jenjang target"
+                  value={userJenjangFilter}
+                  onChange={setUserJenjangFilter}
+                  options={[
+                    { value: 'all', label: 'Semua Jenjang' },
+                    ...JENJANG_OPTIONS.map((j) => ({ value: j, label: j })),
+                  ]}
+                />
+              </div>
+              <div className="xl:col-span-2">
+                <Listbox
+                  id="sa-usr-auth"
+                  size="sm"
+                  ariaLabel="Filter metode autentikasi"
+                  value={userAuthFilter}
+                  onChange={(v) => setUserAuthFilter(v as 'all' | 'password' | 'google' | 'both')}
+                  options={[
+                    { value: 'all', label: 'Semua Metode Auth' },
+                    { value: 'password', label: 'Punya Password' },
+                    { value: 'google', label: 'Terhubung Google' },
+                    { value: 'both', label: 'Password + Google' },
+                  ]}
+                />
+              </div>
+              <div className="xl:col-span-3">
+                <Listbox
+                  id="sa-usr-activity"
+                  size="sm"
+                  ariaLabel="Filter aktivitas akun"
+                  value={userActivityFilter}
+                  onChange={(v) => setUserActivityFilter(v as 'all' | 'tested' | 'never_tested' | 'has_flagged')}
+                  options={[
+                    { value: 'all', label: 'Semua Aktivitas' },
+                    { value: 'tested', label: 'Sudah Pernah Selesai Tes' },
+                    { value: 'never_tested', label: 'Belum Pernah Tes' },
+                    { value: 'has_flagged', label: 'Punya Sesi Flagged' },
+                  ]}
+                />
+              </div>
+              <div className="sm:col-span-2 xl:col-span-3">
+                <SortControl<UserSortKey>
+                  id="sa-usr-sort"
+                  label="Urutkan akun pengguna"
                 sortBy={userSortBy}
                 sortDir={userSortDir}
                 onChangeSortBy={(v) => setUserSortBy(v)}
@@ -2399,6 +2458,7 @@ export const SuperadminPage: React.FC = () => {
                   { value: 'role', label: 'Role & Status' },
                 ]}
               />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
@@ -2466,7 +2526,7 @@ export const SuperadminPage: React.FC = () => {
                         </div>
                         <div className="flex flex-col items-end gap-1 shrink-0">
                           <span
-                            className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[10px] font-bold uppercase ${
+                            className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
                               u.role === 'superadmin'
                                 ? 'bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-text)]'
                                 : 'bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)]'
@@ -2475,7 +2535,7 @@ export const SuperadminPage: React.FC = () => {
                             {u.isRootSuperadmin ? 'Superadmin Utama' : u.role === 'superadmin' ? 'Superadmin' : 'Peserta'}
                           </span>
                           {u.isDisabled && (
-                            <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[var(--status-danger-text)] text-[10px] font-bold uppercase">
+                            <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[var(--status-danger-text)] text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
                               Nonaktif
                             </span>
                           )}
@@ -2617,7 +2677,7 @@ export const SuperadminPage: React.FC = () => {
                               </div>
                             </div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-3 min-w-[150px]">
                             <div className="text-[var(--text-primary)]">{u.instansi}</div>
                             <div className="text-[11px] text-[var(--text-muted)]">
                               {u.jabatan} - {u.jenjangTarget}
@@ -2626,10 +2686,10 @@ export const SuperadminPage: React.FC = () => {
                               Auth: {u.hasPassword ? 'Sandi' : ''}{u.hasPassword && u.hasGoogle ? ' + ' : ''}{u.hasGoogle ? 'Google' : ''}
                             </div>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-3 whitespace-nowrap">
                             <div className="flex flex-wrap gap-1">
                               <span
-                                className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[10px] font-bold uppercase ${
+                                className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
                                   u.role === 'superadmin'
                                     ? 'bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-text)]'
                                     : 'bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)]'
@@ -2638,7 +2698,7 @@ export const SuperadminPage: React.FC = () => {
                                 {u.isRootSuperadmin ? 'Superadmin Utama' : u.role === 'superadmin' ? 'Superadmin' : 'Peserta'}
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[10px] font-bold uppercase ${
+                                className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
                                   u.isDisabled
                                     ? 'bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[var(--status-danger-text)]'
                                     : 'bg-[var(--status-success-soft)] border border-[var(--status-success-border)] text-[var(--status-success-text)]'
@@ -2649,7 +2709,7 @@ export const SuperadminPage: React.FC = () => {
                             </div>
                           </td>
                           <td className="py-3 px-3 font-mono-num">
-                            <div className="font-semibold text-[var(--text-primary)]">
+                            <div className="font-semibold text-[var(--text-primary)] whitespace-nowrap">
                               {u.xp} XP - {u.streakBest}x streak - {u.completedAttempts} selesai
                             </div>
                             <div className="text-[11px] text-[var(--text-muted)]">
@@ -2658,19 +2718,19 @@ export const SuperadminPage: React.FC = () => {
                               {u.lastActivityAt ? ` - Aktif ${formatTs(u.lastActivityAt)}` : ''}
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-right">
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => void handleOpenUserDetail(u)}
-                                className="btn btn-primary btn-sm"
+                                className="btn btn-primary btn-sm whitespace-nowrap"
                               >
                                 Detail
                               </button>
                               <button
                                 type="button"
                                 onClick={() => openEditUserModal(u)}
-                                className="btn btn-secondary btn-sm"
+                                className="btn btn-secondary btn-sm whitespace-nowrap"
                               >
                                 Edit
                               </button>
@@ -2681,7 +2741,7 @@ export const SuperadminPage: React.FC = () => {
                                   setResetPwdValue('');
                                   setResetPwdRevoke(!isSelf);
                                 }}
-                                className="btn btn-secondary btn-sm"
+                                className="btn btn-secondary btn-sm whitespace-nowrap"
                                 title="Reset kata sandi"
                               >
                                 <KeyIcon className="w-3.5 h-3.5" />
@@ -2714,68 +2774,76 @@ export const SuperadminPage: React.FC = () => {
       )}
 
       {/* MODAL: APPROVE APPEAL */}
-      {appealModalAttempt && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Konfirmasi Loloskan Banding"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => !appealBusyId && setAppealModalAttempt(null)}
-        >
-          <div className="surface-panel max-w-md w-full p-5 sm:p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">
-              Loloskan Banding Anti-Cheat
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-              Sesi <strong>{appealModalAttempt.ownerName}</strong> ({formatModePacket(appealModalAttempt)}) akan diubah ke status{' '}
-              <strong>Clean</strong>, mengembalikan visibilitas di Papan Peringkat, dan mengkreditkan XP (jika belum pernah dikreditkan).
-            </p>
-            <form onSubmit={handleConfirmApproveAppeal} className="space-y-3">
-              <div>
-                <label htmlFor="appeal-note-input" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                  Catatan Audit Banding (Opsional)
-                </label>
-                <input
-                  id="appeal-note-input"
-                  type="text"
-                  maxLength={300}
-                  value={appealNoteInput}
-                  onChange={(e) => setAppealNoteInput(e.target.value)}
-                  className="field-input"
-                  placeholder="Alasan / keterangan pelolosan banding"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={Boolean(appealBusyId)}
-                  onClick={() => setAppealModalAttempt(null)}
-                  className="btn btn-secondary btn-sm"
-                >
-                  Batal
-                </button>
-                <button type="submit" disabled={Boolean(appealBusyId)} className="btn btn-primary btn-sm">
-                  {appealBusyId ? 'Memproses...' : 'Loloskan Sekarang'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {appealModalAttempt &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Konfirmasi Loloskan Banding"
+            className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => !appealBusyId && setAppealModalAttempt(null)}
+          >
+            <div
+              className="surface-panel shadow-[var(--shadow-modal)] max-w-md w-full p-5 sm:p-6 space-y-4 modal-dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">
+                Loloskan Banding Anti-Cheat
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                Sesi <strong>{appealModalAttempt.ownerName}</strong> ({formatModePacket(appealModalAttempt)}) akan diubah ke status{' '}
+                <strong>Clean</strong>, mengembalikan visibilitas di Papan Peringkat, dan mengkreditkan XP (jika belum pernah dikreditkan).
+              </p>
+              <form onSubmit={handleConfirmApproveAppeal} className="space-y-3">
+                <div>
+                  <label htmlFor="appeal-note-input" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Catatan Audit Banding (Opsional)
+                  </label>
+                  <input
+                    id="appeal-note-input"
+                    type="text"
+                    maxLength={300}
+                    value={appealNoteInput}
+                    onChange={(e) => setAppealNoteInput(e.target.value)}
+                    className="field-input"
+                    placeholder="Alasan / keterangan pelolosan banding"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={Boolean(appealBusyId)}
+                    onClick={() => setAppealModalAttempt(null)}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Batal
+                  </button>
+                  <button type="submit" disabled={Boolean(appealBusyId)} className="btn btn-primary btn-sm">
+                    {appealBusyId ? 'Memproses...' : 'Loloskan Sekarang'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* MODAL: USER DETAIL & ATTEMPTS */}
-      {userDetailModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Detail Akun dan Hasil Peserta"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setUserDetailModal(null)}
-        >
+      {userDetailModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="surface-panel max-w-3xl w-full max-h-[88dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Detail Akun dan Hasil Peserta"
+            className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setUserDetailModal(null)}
           >
+            <div
+              className="surface-panel shadow-[var(--shadow-modal)] max-w-3xl w-full max-h-[88dvh] overflow-y-auto p-5 sm:p-6 space-y-4 modal-dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <UserAvatar
@@ -2926,20 +2994,23 @@ export const SuperadminPage: React.FC = () => {
               </div>
               {userDetailModal.attempts.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <select
+                  <Listbox
+                    id="sa-detail-mode"
+                    size="sm"
+                    ariaLabel="Filter mode riwayat peserta"
                     value={detailModeFilter}
-                    onChange={(e) => setDetailModeFilter(e.target.value)}
-                    aria-label="Filter mode riwayat peserta"
-                    className="field-input"
-                  >
-                    <option value="all">Semua Mode</option>
-                    <option value="simulasi_penuh">Simulasi Penuh</option>
-                    <option value="flashcard">Flash Card</option>
-                    <option value="blitz_sprint">Blitz Sprint</option>
-                    <option value="subtes_drill">Drill Subtes</option>
-                    <option value="review_salah">Review Salah</option>
-                  </select>
+                    onChange={setDetailModeFilter}
+                    options={[
+                      { value: 'all', label: 'Semua Mode' },
+                      { value: 'simulasi_penuh', label: 'Simulasi Penuh' },
+                      { value: 'flashcard', label: 'Flash Card' },
+                      { value: 'blitz_sprint', label: 'Blitz Sprint' },
+                      { value: 'subtes_drill', label: 'Drill Subtes' },
+                      { value: 'review_salah', label: 'Review Salah' },
+                    ]}
+                  />
                   <SortControl<DetailAttemptSortKey>
+                    id="sa-detail-sort"
                     label="Urutkan riwayat peserta"
                     sortBy={detailSortBy}
                     sortDir={detailSortDir}
@@ -2994,158 +3065,160 @@ export const SuperadminPage: React.FC = () => {
                         Buka Rapor &amp; Pembahasan
                       </Link>
                     ) : (
-                      <span className="text-[11px] text-[var(--text-muted)]">Aktif</span>
+                      <span className="text-[11px] text-[var(--text-muted)]">{formatAttemptStatusLabel(a.status)}</span>
                     )}
                   </div>
                 ))}
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL: CREATE USER */}
-      {createUserOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Buat Akun Baru"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => !createBusy && setCreateUserOpen(false)}
-        >
+      {createUserOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="surface-panel max-w-xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Buat Akun Baru"
+            className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => !createBusy && setCreateUserOpen(false)}
           >
-            <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">Buat Akun Baru</h2>
-            <form onSubmit={handleCreateUser} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Nama Lengkap</label>
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    maxLength={80}
-                    value={createForm.name}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
-                    className="field-input"
-                  />
+            <div
+              className="surface-panel shadow-[var(--shadow-modal)] max-w-xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 modal-dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">Buat Akun Baru</h2>
+              <form onSubmit={handleCreateUser} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Nama Lengkap</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={80}
+                      value={createForm.name}
+                      onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
+                      className="field-input"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Username</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={24}
+                      value={createForm.username}
+                      onChange={(e) => setCreateForm((f) => ({ ...f, username: e.target.value }))}
+                      className="field-input"
+                      placeholder="huruf_angka_underscore"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Username</label>
-                  <input
-                    type="text"
-                    required
-                    minLength={3}
-                    maxLength={24}
-                    value={createForm.username}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, username: e.target.value }))}
-                    className="field-input"
-                    placeholder="huruf_angka_underscore"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Email</label>
+                    <input
+                      type="email"
+                      required
+                      value={createForm.email}
+                      onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))}
+                      className="field-input"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Kata Sandi</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={createForm.password}
+                      onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))}
+                      className="field-input"
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Email</label>
-                  <input
-                    type="email"
-                    required
-                    value={createForm.email}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))}
-                    className="field-input"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Kata Sandi</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={createForm.password}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))}
-                    className="field-input"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Jenjang Target</label>
-                  <select
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Listbox
+                    id="sa-create-jenjang"
+                    size="md"
+                    label="Jenjang Target"
                     value={createForm.jenjang_target}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, jenjang_target: e.target.value }))}
-                    className="field-input"
-                  >
-                    {JENJANG_OPTIONS.map((j) => (
-                      <option key={j} value={j}>{j}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Role Akun</label>
-                  <select
+                    onChange={(v) => setCreateForm((f) => ({ ...f, jenjang_target: v }))}
+                    options={JENJANG_OPTIONS.map((j) => ({ value: j, label: j }))}
+                  />
+                  <Listbox
+                    id="sa-create-role"
+                    size="md"
+                    label="Role Akun"
                     value={createForm.role}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, role: e.target.value as 'user' | 'superadmin' }))}
-                    className="field-input"
-                  >
-                    <option value="user">Peserta (user)</option>
-                    <option value="superadmin">Superadmin</option>
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Instansi</label>
-                  <input
-                    type="text"
-                    value={createForm.instansi}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, instansi: e.target.value }))}
-                    className="field-input"
+                    onChange={(v) => setCreateForm((f) => ({ ...f, role: v as 'user' | 'superadmin' }))}
+                    options={[
+                      { value: 'user', label: 'Peserta (user)' },
+                      { value: 'superadmin', label: 'Superadmin' },
+                    ]}
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Jabatan</label>
-                  <input
-                    type="text"
-                    value={createForm.jabatan}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, jabatan: e.target.value }))}
-                    className="field-input"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Instansi</label>
+                    <input
+                      type="text"
+                      value={createForm.instansi}
+                      onChange={(e) => setCreateForm((f) => ({ ...f, instansi: e.target.value }))}
+                      className="field-input"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Jabatan</label>
+                    <input
+                      type="text"
+                      value={createForm.jabatan}
+                      onChange={(e) => setCreateForm((f) => ({ ...f, jabatan: e.target.value }))}
+                      className="field-input"
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" disabled={createBusy} onClick={() => setCreateUserOpen(false)} className="btn btn-secondary btn-sm">
-                  Batal
-                </button>
-                <button type="submit" disabled={createBusy} className="btn btn-primary btn-sm">
-                  {createBusy ? 'Menyimpan...' : 'Buat Akun'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" disabled={createBusy} onClick={() => setCreateUserOpen(false)} className="btn btn-secondary btn-sm">
+                    Batal
+                  </button>
+                  <button type="submit" disabled={createBusy} className="btn btn-primary btn-sm">
+                    {createBusy ? 'Menyimpan...' : 'Buat Akun'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* MODAL: EDIT USER */}
-      {editUserTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Edit Akun Pengguna"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => !editBusy && setEditUserTarget(null)}
-        >
+      {editUserTarget &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="surface-panel max-w-xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit Akun Pengguna"
+            className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => !editBusy && setEditUserTarget(null)}
           >
+            <div
+              className="surface-panel shadow-[var(--shadow-modal)] max-w-xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 modal-dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">
                 Edit Akun @{editUserTarget.username}
               </h2>
               {editUserTarget.isRootSuperadmin && (
-                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-[10px] font-bold uppercase">
+                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
                   Superadmin Utama
                 </span>
               )}
@@ -3227,30 +3300,26 @@ export const SuperadminPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Jenjang Target</label>
-                  <select
-                    value={editForm.jenjang_target}
-                    onChange={(e) => setEditForm((f) => ({ ...f, jenjang_target: e.target.value }))}
-                    className="field-input"
-                  >
-                    {JENJANG_OPTIONS.map((j) => (
-                      <option key={j} value={j}>{j}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Role</label>
-                  <select
-                    value={editForm.role}
-                    disabled={editUserTarget.isRootSuperadmin || editUserTarget.id === user?.id}
-                    onChange={(e) => setEditForm((f) => ({ ...f, role: e.target.value as 'user' | 'superadmin' }))}
-                    className="field-input disabled:opacity-60"
-                  >
-                    <option value="user">Peserta</option>
-                    <option value="superadmin">Superadmin</option>
-                  </select>
-                </div>
+                <Listbox
+                  id="sa-edit-jenjang"
+                  size="md"
+                  label="Jenjang Target"
+                  value={editForm.jenjang_target}
+                  onChange={(v) => setEditForm((f) => ({ ...f, jenjang_target: v }))}
+                  options={JENJANG_OPTIONS.map((j) => ({ value: j, label: j }))}
+                />
+                <Listbox
+                  id="sa-edit-role"
+                  size="md"
+                  label="Role"
+                  value={editForm.role}
+                  disabled={editUserTarget.isRootSuperadmin || editUserTarget.id === user?.id}
+                  onChange={(v) => setEditForm((f) => ({ ...f, role: v as 'user' | 'superadmin' }))}
+                  options={[
+                    { value: 'user', label: 'Peserta' },
+                    { value: 'superadmin', label: 'Superadmin' },
+                  ]}
+                />
                 <div>
                   <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">XP</label>
                   <input
@@ -3290,48 +3359,41 @@ export const SuperadminPage: React.FC = () => {
                     className="field-input"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                    Reset Avatar Preset (Opsional)
-                  </label>
-                  <select
-                    value={editForm.avatar_preset}
-                    onChange={(e) => setEditForm((f) => ({ ...f, avatar_preset: e.target.value }))}
-                    className="field-input"
-                  >
-                    <option value="">Pertahankan Avatar Saat Ini</option>
-                    {Array.from({ length: 16 }, (_, idx) => {
+                <Listbox
+                  id="sa-edit-avatar"
+                  size="md"
+                  label="Reset Avatar Preset (Opsional)"
+                  value={editForm.avatar_preset}
+                  onChange={(v) => setEditForm((f) => ({ ...f, avatar_preset: v }))}
+                  options={[
+                    { value: '', label: 'Pertahankan Avatar Saat Ini' },
+                    ...Array.from({ length: 16 }, (_, idx) => {
                       const code = `asn-${String(idx + 1).padStart(2, '0')}`;
-                      return (
-                        <option key={code} value={code}>
-                          {code.toUpperCase()}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
+                      return { value: code, label: code.toUpperCase() };
+                    }),
+                  ]}
+                />
               </div>
 
-              <div className="space-y-2 pt-1">
+              <div className="space-y-2.5 pt-1">
                 {editUserTarget.hasGoogle && (
-                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                    <Checkbox
                       checked={editForm.unlink_google}
-                      onChange={(e) => setEditForm((f) => ({ ...f, unlink_google: e.target.checked }))}
-                      className="w-4 h-4 accent-[var(--accent-primary)]"
+                      onChange={(checked) => setEditForm((f) => ({ ...f, unlink_google: checked }))}
+                      ariaLabel="Putuskan tautan Login Google"
                     />
                     <span>Putuskan tautan Login Google (google_sub)</span>
                   </label>
                 )}
 
-                <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                  <input
-                    type="checkbox"
+                <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                  <Checkbox
+                    tone="danger"
                     checked={editForm.is_disabled}
                     disabled={editUserTarget.isRootSuperadmin || editUserTarget.id === user?.id}
-                    onChange={(e) => setEditForm((f) => ({ ...f, is_disabled: e.target.checked }))}
-                    className="w-4 h-4 accent-[var(--status-danger)]"
+                    onChange={(checked) => setEditForm((f) => ({ ...f, is_disabled: checked }))}
+                    ariaLabel="Nonaktifkan akun ini"
                   />
                   <span>Nonaktifkan akun ini (cabut semua sesi dan blokir login)</span>
                 </label>
@@ -3353,145 +3415,163 @@ export const SuperadminPage: React.FC = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL: RESET PASSWORD */}
-      {resetPwdTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Reset Kata Sandi"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => !resetPwdBusy && setResetPwdTarget(null)}
-        >
-          <div className="surface-panel max-w-md w-full p-5 sm:p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">
-              Reset Kata Sandi @{resetPwdTarget.username}
-            </h2>
-            <form onSubmit={handleResetPassword} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                  Kata Sandi Baru (minimal 6 karakter)
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  maxLength={100}
-                  value={resetPwdValue}
-                  onChange={(e) => setResetPwdValue(e.target.value)}
-                  className="field-input"
-                  placeholder="Masukkan kata sandi baru"
-                />
-              </div>
-              {resetPwdTarget.id !== user?.id && (
-                <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+      {resetPwdTarget &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reset Kata Sandi"
+            className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => !resetPwdBusy && setResetPwdTarget(null)}
+          >
+            <div
+              className="surface-panel shadow-[var(--shadow-modal)] max-w-md w-full p-5 sm:p-6 space-y-4 modal-dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">
+                Reset Kata Sandi @{resetPwdTarget.username}
+              </h2>
+              <form onSubmit={handleResetPassword} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Kata Sandi Baru (minimal 6 karakter)
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={resetPwdRevoke}
-                    onChange={(e) => setResetPwdRevoke(e.target.checked)}
-                    className="w-4 h-4 accent-[var(--accent-primary)]"
+                    type="password"
+                    required
+                    minLength={6}
+                    maxLength={100}
+                    value={resetPwdValue}
+                    onChange={(e) => setResetPwdValue(e.target.value)}
+                    className="field-input"
+                    placeholder="Masukkan kata sandi baru"
                   />
-                  <span>Cabut seluruh sesi login aktif akun ini</span>
-                </label>
-              )}
-              <div className="flex justify-end gap-2 pt-1">
-                <button type="button" disabled={resetPwdBusy} onClick={() => setResetPwdTarget(null)} className="btn btn-secondary btn-sm">
-                  Batal
-                </button>
-                <button type="submit" disabled={resetPwdBusy} className="btn btn-primary btn-sm">
-                  {resetPwdBusy ? 'Memproses...' : 'Reset Sandi'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+                </div>
+                {resetPwdTarget.id !== user?.id && (
+                  <label className="inline-flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+                    <Checkbox
+                      checked={resetPwdRevoke}
+                      onChange={setResetPwdRevoke}
+                      ariaLabel="Cabut seluruh sesi login aktif akun ini"
+                    />
+                    <span>Cabut seluruh sesi login aktif akun ini</span>
+                  </label>
+                )}
+                <div className="flex justify-end gap-2 pt-1">
+                  <button type="button" disabled={resetPwdBusy} onClick={() => setResetPwdTarget(null)} className="btn btn-secondary btn-sm">
+                    Batal
+                  </button>
+                  <button type="submit" disabled={resetPwdBusy} className="btn btn-primary btn-sm">
+                    {resetPwdBusy ? 'Memproses...' : 'Reset Sandi'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* MODAL: DELETE USER */}
-      {deleteTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Hapus Akun Permanen"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => !deleteBusy && setDeleteTarget(null)}
-        >
-          <div className="surface-panel max-w-md w-full p-5 sm:p-6 space-y-4 border border-[var(--status-danger-border)]" onClick={(e) => e.stopPropagation()}>
-            <h2 className="font-display text-lg font-extrabold text-[var(--status-danger-text)]">
-              Hapus Akun Permanen
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-              Tindakan ini menghapus akun <strong>{deleteTarget.name}</strong> (<code>@{deleteTarget.username}</code>), sesi login, dan seluruh riwayat latihannya secara permanen.
-            </p>
-            <form onSubmit={handleDeleteUser} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                  Ketik <span className="font-mono-num font-bold text-[var(--text-primary)]">{deleteTarget.username}</span> untuk konfirmasi
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={deleteConfirmUsername}
-                  onChange={(e) => setDeleteConfirmUsername(e.target.value)}
-                  className="field-input"
-                  placeholder={deleteTarget.username}
-                />
-              </div>
+      {deleteTarget &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Hapus Akun Permanen"
+            className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => !deleteBusy && setDeleteTarget(null)}
+          >
+            <div
+              className="surface-panel shadow-[var(--shadow-modal)] max-w-md w-full p-5 sm:p-6 space-y-4 border border-[var(--status-danger-border)] modal-dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="font-display text-lg font-extrabold text-[var(--status-danger-text)]">
+                Hapus Akun Permanen
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                Tindakan ini menghapus akun <strong>{deleteTarget.name}</strong> (<code>@{deleteTarget.username}</code>), sesi login, dan seluruh riwayat latihannya secara permanen.
+              </p>
+              <form onSubmit={handleDeleteUser} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                    Ketik <span className="font-mono-num font-bold text-[var(--text-primary)]">{deleteTarget.username}</span> untuk konfirmasi
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={deleteConfirmUsername}
+                    onChange={(e) => setDeleteConfirmUsername(e.target.value)}
+                    className="field-input"
+                    placeholder={deleteTarget.username}
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button type="button" disabled={deleteBusy} onClick={() => setDeleteTarget(null)} className="btn btn-secondary btn-sm">
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={deleteBusy || deleteConfirmUsername.trim() !== deleteTarget.username}
+                    className="btn btn-danger btn-sm"
+                  >
+                    {deleteBusy ? 'Menghapus...' : 'Hapus Permanen'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+      {/* MODAL: DELETE ATTEMPT */}
+      {deleteAttemptTarget &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Hapus Sesi Permanen"
+            className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => !deleteAttemptBusy && setDeleteAttemptTarget(null)}
+          >
+            <div
+              className="surface-panel shadow-[var(--shadow-modal)] max-w-md w-full p-5 sm:p-6 space-y-4 border border-[var(--status-danger-border)] modal-dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="font-display text-lg font-extrabold text-[var(--status-danger-text)]">
+                Hapus Sesi Latihan
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                Sesi <code>{deleteAttemptTarget.id}</code> milik <strong>{deleteAttemptTarget.ownerName}</strong> ({formatModePacket(deleteAttemptTarget)}) akan dihapus permanen dari sistem dan Leaderboard.
+              </p>
               <div className="flex justify-end gap-2 pt-1">
-                <button type="button" disabled={deleteBusy} onClick={() => setDeleteTarget(null)} className="btn btn-secondary btn-sm">
+                <button
+                  type="button"
+                  disabled={deleteAttemptBusy}
+                  onClick={() => setDeleteAttemptTarget(null)}
+                  className="btn btn-secondary btn-sm"
+                >
                   Batal
                 </button>
                 <button
-                  type="submit"
-                  disabled={deleteBusy || deleteConfirmUsername.trim() !== deleteTarget.username}
+                  type="button"
+                  disabled={deleteAttemptBusy}
+                  onClick={() => void handleConfirmDeleteAttempt()}
                   className="btn btn-danger btn-sm"
                 >
-                  {deleteBusy ? 'Menghapus...' : 'Hapus Permanen'}
+                  {deleteAttemptBusy ? 'Menghapus...' : 'Hapus Sesi'}
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-      {/* MODAL: DELETE ATTEMPT */}
-      {deleteAttemptTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Hapus Sesi Permanen"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => !deleteAttemptBusy && setDeleteAttemptTarget(null)}
-        >
-          <div className="surface-panel max-w-md w-full p-5 sm:p-6 space-y-4 border border-[var(--status-danger-border)]" onClick={(e) => e.stopPropagation()}>
-            <h2 className="font-display text-lg font-extrabold text-[var(--status-danger-text)]">
-              Hapus Sesi Latihan
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-              Sesi <code>{deleteAttemptTarget.id}</code> milik <strong>{deleteAttemptTarget.ownerName}</strong> ({formatModePacket(deleteAttemptTarget)}) akan dihapus permanen dari sistem dan Leaderboard.
-            </p>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={deleteAttemptBusy}
-                onClick={() => setDeleteAttemptTarget(null)}
-                className="btn btn-secondary btn-sm"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={deleteAttemptBusy}
-                onClick={() => void handleConfirmDeleteAttempt()}
-                className="btn btn-danger btn-sm"
-              >
-                {deleteAttemptBusy ? 'Menghapus...' : 'Hapus Sesi'}
-              </button>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -110,7 +110,7 @@ export const IntegrityFlagNotice: React.FC<IntegrityFlagNoticeProps> = ({
             </p>
           </div>
         </div>
-        <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger)] text-white text-[11px] font-mono-num font-bold shrink-0">
+        <span className="px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger)] text-white text-[11px] font-mono-num font-bold whitespace-nowrap shrink-0">
           {effectiveCount} pelanggaran
         </span>
       </div>
@@ -140,7 +140,7 @@ export const IntegrityFlagNotice: React.FC<IntegrityFlagNoticeProps> = ({
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
-            className="min-h-[34px] px-3 py-1 rounded-[var(--radius-xs)] border border-[var(--status-danger-border)] bg-[var(--surface-card)] text-xs font-bold text-[var(--status-danger-text)] hover:bg-[var(--surface-subtle)] cursor-pointer touch-manipulation"
+            className="min-h-[34px] px-3 py-1 rounded-[var(--radius-xs)] border border-[var(--status-danger-border)] bg-[var(--surface-card)] text-xs font-bold text-[var(--status-danger-text)] hover:bg-[var(--surface-subtle)] cursor-pointer touch-manipulation whitespace-nowrap"
           >
             {expanded
               ? 'Sembunyikan Daftar Pelanggaran'

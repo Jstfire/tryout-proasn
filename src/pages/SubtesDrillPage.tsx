@@ -125,7 +125,7 @@ export const SubtesDrillPage: React.FC = () => {
                         <span className="text-[var(--text-muted)] font-normal">({a.subtestFilter.replace(/_/g, ' ')})</span>
                       )}
                       {a.attemptId.startsWith('off_att_') && (
-                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[10px] font-semibold text-[var(--status-info-text)]">
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[10px] font-semibold text-[var(--status-info-text)] whitespace-nowrap shrink-0">
                           Offline
                         </span>
                       )}
@@ -294,7 +294,7 @@ export const SubtesDrillPage: React.FC = () => {
                             `Drill Subtes: ${st.title}`
                           )
                         }
-                        className="btn btn-ink btn-sm"
+                        className="btn btn-ink btn-sm whitespace-nowrap sm:min-w-[116px]"
                       >
                         Drill {Math.min(20, st.question_count)} Soal
                       </button>
@@ -310,7 +310,7 @@ export const SubtesDrillPage: React.FC = () => {
                             `Flash Card: ${st.title}`
                           )
                         }
-                        className="btn btn-secondary btn-sm whitespace-nowrap"
+                        className="btn btn-secondary btn-sm whitespace-nowrap sm:min-w-[136px]"
                       >
                         {launching === `fc_${st.id}` ? 'Menyiapkan...' : `Flash (${fcSec}s/soal)`}
                       </button>

@@ -723,16 +723,16 @@ export const MyAsnDetailKompetensi: React.FC<Props> = ({
                           : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-xs font-mono-num font-extrabold text-[var(--text-primary)]">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="text-xs font-mono-num font-extrabold text-[var(--text-primary)] whitespace-nowrap">
                           Level {lvl.level}
                         </span>
                         {isCurrentTarget ? (
-                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-[10px] font-bold">
+                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--myasn-blue)] text-white text-[10px] font-bold whitespace-nowrap shrink-0">
                             Standar Anda
                           </span>
                         ) : isNationalMax ? (
-                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[10px] font-bold">
+                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[10px] font-bold whitespace-nowrap shrink-0">
                             Maks Nasional
                           </span>
                         ) : null}

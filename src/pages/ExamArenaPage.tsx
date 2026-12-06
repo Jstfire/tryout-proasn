@@ -1221,7 +1221,7 @@ export const ExamArenaPage: React.FC = () => {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {mode !== 'simulasi_penuh' && streak >= 2 && (
-              <div className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full bg-[var(--game-gold-soft)] border border-[var(--game-gold)] text-[var(--status-warning-text)] text-xs font-mono-num font-extrabold streak-flame-dance">
+              <div className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full bg-[var(--game-gold-soft)] border border-[var(--game-gold)] text-[var(--status-warning-text)] text-xs font-mono-num font-extrabold streak-flame-dance whitespace-nowrap shrink-0">
                 <FlameIcon className="w-3.5 h-3.5" /> {streak}x
               </div>
             )}
@@ -1577,7 +1577,7 @@ export const ExamArenaPage: React.FC = () => {
                   : activeQuestion.subCategory.replace(/_/g, ' ')}
               </span>
               {mode === 'flashcard' && (
-                <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-mono-num text-[11px] font-semibold">
+                <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-mono-num text-[11px] font-semibold whitespace-nowrap shrink-0">
                   Tempo {flashCardMaxSec} dtk/soal
                 </span>
               )}
@@ -1585,7 +1585,7 @@ export const ExamArenaPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowFlaggedModal(true)}
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[11px] font-bold text-[var(--status-danger-text)] hover:opacity-90 cursor-pointer touch-manipulation"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[11px] font-bold text-[var(--status-danger-text)] hover:opacity-90 cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
                 >
                   <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[var(--status-danger)]" />
                   Flagged ({violationCount}) - Lihat Alasan

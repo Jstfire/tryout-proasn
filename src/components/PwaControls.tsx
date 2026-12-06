@@ -139,12 +139,12 @@ export const OfflineReadyCard: React.FC = () => {
                   : 'Mode Offline Belum Tersimpan'}
               </span>
               {isStandalone && (
-                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-[11px] font-semibold">
+                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-[11px] font-semibold whitespace-nowrap shrink-0">
                   Terinstal
                 </span>
               )}
               {!isOnline && (
-                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] text-[11px] font-semibold">
+                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] text-[11px] font-semibold whitespace-nowrap shrink-0">
                   Offline
                 </span>
               )}

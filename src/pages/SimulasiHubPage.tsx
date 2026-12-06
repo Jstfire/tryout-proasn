@@ -177,7 +177,7 @@ export const SimulasiHubPage: React.FC = () => {
           >
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-bold">
+                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-bold whitespace-nowrap shrink-0">
                   Sesi Simulasi Aktif ({pkgCode})
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs font-mono-num font-bold text-[var(--status-warning-text)]">
@@ -391,7 +391,7 @@ export const SimulasiHubPage: React.FC = () => {
                     </td>
                     <td className="py-2.5 px-4">
                       <span
-                        className={`inline-block px-2 py-0.5 rounded-[var(--radius-xs)] text-xs font-medium ${
+                        className={`inline-block px-2 py-0.5 rounded-[var(--radius-xs)] text-xs font-medium whitespace-nowrap shrink-0 ${
                           st.is_scorable === 1
                             ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
                             : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]'

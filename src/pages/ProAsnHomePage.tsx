@@ -361,17 +361,17 @@ export const ProAsnHomePage: React.FC = () => {
                         {a.guestName}
                       </span>
                       {a.attemptId.startsWith('off_att_') && (
-                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[11px] font-semibold text-[var(--status-info-text)]">
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[11px] font-semibold text-[var(--status-info-text)] whitespace-nowrap shrink-0">
                           Offline
                         </span>
                       )}
                       {a.integrityStatus === 'flagged' && (
-                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] text-[11px] font-bold text-[var(--status-danger-text)]">
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] text-[11px] font-bold text-[var(--status-danger-text)] whitespace-nowrap shrink-0">
                           Flagged (Privat)
                         </span>
                       )}
                       {a.status === 'completed' && a.finishReason === 'auto_expired' && (
-                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[11px] font-semibold text-[var(--status-info-text)]">
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[11px] font-semibold text-[var(--status-info-text)] whitespace-nowrap shrink-0">
                           Selesai Otomatis
                         </span>
                       )}
@@ -428,7 +428,7 @@ export const ProAsnHomePage: React.FC = () => {
           <div className="lg:col-span-7 surface-panel p-5 flex flex-col justify-between gap-4 card-lift">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-xs font-semibold whitespace-nowrap shrink-0">
                   Simulasi Utama
                 </span>
                 <span className="text-xs font-mono-num text-[var(--text-muted)]">5 Paket A - E</span>
@@ -454,7 +454,7 @@ export const ProAsnHomePage: React.FC = () => {
           <div className="lg:col-span-5 surface-panel p-5 flex flex-col justify-between gap-4 card-lift">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] text-xs font-semibold">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] text-xs font-semibold whitespace-nowrap shrink-0">
                   Tempo Sesuai Subtes
                 </span>
                 <span className="text-xs font-mono-num text-[var(--text-muted)]">621 butir / 16 subtes berurutan</span>
@@ -575,7 +575,7 @@ export const ProAsnHomePage: React.FC = () => {
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="text-sm font-semibold text-[var(--text-primary)] truncate">{l.name}</span>
                             {isGuestRow && (
-                              <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)] shrink-0">
+                              <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)] whitespace-nowrap shrink-0">
                                 Guest
                               </span>
                             )}

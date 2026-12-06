@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   OFFLINE_BANK_VERSION,
   getOfflineBankMeta,
@@ -314,38 +315,41 @@ export const PwaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }}
     >
       {children}
-      {showIosGuide && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="ios-pwa-title"
-          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div className="bg-[var(--surface-card)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 space-y-4 modal-dialog">
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="ios-pwa-title" className="font-display text-lg font-bold text-[var(--text-primary)]">
-                Instal ProASN Arena di iOS
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowIosGuide(false)}
-                className="btn btn-ghost btn-sm"
-              >
-                Tutup
-              </button>
+      {showIosGuide &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ios-pwa-title"
+            className="fixed inset-0 z-[70] bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div className="bg-[var(--surface-card)] rounded-[var(--radius-lg)] border border-[var(--border-subtle)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 space-y-4 modal-dialog">
+              <div className="flex items-center justify-between gap-2">
+                <h2 id="ios-pwa-title" className="font-display text-lg font-bold text-[var(--text-primary)]">
+                  Instal ProASN Arena di iOS
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowIosGuide(false)}
+                  className="btn btn-ghost btn-sm"
+                >
+                  Tutup
+                </button>
+              </div>
+              <ol className="space-y-2.5 text-sm text-[var(--text-secondary)] list-decimal pl-5 leading-relaxed">
+                <li>Ketuk ikon Bagikan (Share) pada bilah bawah Safari.</li>
+                <li>Pilih menu Tambah ke Layar Utama (Add to Home Screen), lalu ketuk Tambah.</li>
+              </ol>
+              <div className="flex justify-end pt-1">
+                <button type="button" onClick={() => setShowIosGuide(false)} className="btn btn-primary btn-sm">
+                  Mengerti
+                </button>
+              </div>
             </div>
-            <ol className="space-y-2.5 text-sm text-[var(--text-secondary)] list-decimal pl-5 leading-relaxed">
-              <li>Ketuk ikon Bagikan (Share) pada bilah bawah Safari.</li>
-              <li>Pilih menu Tambah ke Layar Utama (Add to Home Screen), lalu ketuk Tambah.</li>
-            </ol>
-            <div className="flex justify-end pt-1">
-              <button type="button" onClick={() => setShowIosGuide(false)} className="btn btn-primary btn-sm">
-                Mengerti
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </PwaContext.Provider>
   );
 };
