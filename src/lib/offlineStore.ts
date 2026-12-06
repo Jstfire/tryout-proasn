@@ -75,6 +75,8 @@ export interface OfflineAttempt {
   id: string;
   user_id: string | null;
   guest_name?: string | null;
+  guest_token?: string | null;
+  synced_as_guest?: boolean | null;
   mode: string;
   set_id: string | null;
   subtest_filter: string | null;
@@ -235,16 +237,44 @@ export async function hasOfflineAttempt(id: string): Promise<boolean> {
   return Boolean(row);
 }
 
-export async function listUnsyncedOfflineAttempts(): Promise<OfflineAttempt[]> {
-  const rows = await listOfflineAttempts();
-  return rows.filter((a) => a.status === 'completed' && !a.synced_at);
+export function isSyncableOfflineAttempt(a: OfflineAttempt): boolean {
+  if (a.status !== 'completed' || a.synced_at) return false;
+  return a.user_id !== null || a.mode === 'simulasi_penuh' || (a.answered_count || 0) > 0;
 }
 
-export async function markOfflineAttemptSynced(id: string, syncedAt = Date.now()): Promise<void> {
+export async function listUnsyncedOfflineAttempts(filter?: {
+  userId?: string | null;
+  includeGuest?: boolean;
+}): Promise<OfflineAttempt[]> {
+  const rows = await listOfflineAttempts();
+  const base = rows.filter(isSyncableOfflineAttempt);
+  if (!filter) return base;
+  if (filter.userId) {
+    return base.filter((a) => a.user_id === filter.userId || (filter.includeGuest === true && a.user_id === null));
+  }
+  return base.filter((a) => a.user_id === null);
+}
+
+export async function markOfflineAttemptSynced(
+  id: string,
+  syncedAt = Date.now(),
+  meta?: { userId?: string | null; syncedAsGuest?: boolean; guestToken?: string | null }
+): Promise<void> {
   const row = await getOfflineAttempt(id);
   if (!row) return;
   row.synced_at = syncedAt;
   row.sync_error = null;
+  if (meta?.userId) {
+    row.user_id = meta.userId;
+    row.synced_as_guest = false;
+    row.guest_name = null;
+    row.guest_token = null;
+  } else if (meta?.syncedAsGuest) {
+    row.synced_as_guest = true;
+    if (meta.guestToken) {
+      row.guest_token = meta.guestToken;
+    }
+  }
   await saveOfflineAttempt(row);
 }
 

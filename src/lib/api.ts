@@ -1,15 +1,19 @@
 import { getDeviceGuestToken, getGuestTokenForAttempt } from './guestPersistence';
 import { handleOfflineApi } from './offlineEngine';
-import { hasOfflineAttempt, saveApiSnapshot } from './offlineStore';
+import { getOfflineAttempt, hasOfflineAttempt, saveApiSnapshot } from './offlineStore';
 
 function extractOfflineAttemptId(path: string): string | null {
   const match = path.match(/\/attempts\/(off_att_[a-zA-Z0-9_-]+)/);
   return match ? match[1] : null;
 }
 
-function extractOnlineAttemptId(path: string): string | null {
-  const match = path.match(/\/attempts\/(att_[a-zA-Z0-9_-]+)/);
+function extractAnyAttemptId(path: string): string | null {
+  const match = path.match(/\/attempts\/((?:off_)?att_[a-zA-Z0-9_-]+)/);
   return match ? match[1] : null;
+}
+
+function isResultReadPath(path: string): boolean {
+  return /\/attempts\/(?:off_)?att_[a-zA-Z0-9_-]+\/result(?:\?|$)/.test(path);
 }
 
 function resolveSnapshotKey(path: string): string | null {
@@ -36,10 +40,36 @@ export async function apiFetch<T = any>(
   path: string,
   options: RequestInit & { attemptNonce?: string } = {}
 ): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
   const offline = typeof navigator !== 'undefined' && !navigator.onLine;
   const offlineAttemptId = extractOfflineAttemptId(path);
-  if (offline || (offlineAttemptId && (await hasOfflineAttempt(offlineAttemptId)))) {
+  const anyAttemptId = extractAnyAttemptId(path);
+  const onlineAttemptId = anyAttemptId && !offlineAttemptId ? anyAttemptId : null;
+
+  if (offline) {
+    if (onlineAttemptId) {
+      const err = new Error('Koneksi internet terputus sementara. Menunggu jaringan kembali...') as Error & {
+        status?: number;
+        code?: string;
+      };
+      err.status = 0;
+      err.code = 'NETWORK_OFFLINE';
+      throw err;
+    }
     return handleOfflineApi<T>(path, options);
+  }
+
+  let localOfflineRecord: Awaited<ReturnType<typeof getOfflineAttempt>> = null;
+  if (offlineAttemptId) {
+    if (method === 'GET' && isResultReadPath(path)) {
+      localOfflineRecord = await getOfflineAttempt(offlineAttemptId);
+      if (localOfflineRecord && !localOfflineRecord.synced_at) {
+        return handleOfflineApi<T>(path, options);
+      }
+      // If already synced (or not stored locally), prefer fresh server state first!
+    } else if (await hasOfflineAttempt(offlineAttemptId)) {
+      return handleOfflineApi<T>(path, options);
+    }
   }
 
   const headers = new Headers(options.headers || {});
@@ -49,8 +79,7 @@ export async function apiFetch<T = any>(
   if (options.attemptNonce) {
     headers.set('X-Attempt-Nonce', options.attemptNonce);
   }
-  const onlineAttId = extractOnlineAttemptId(path);
-  const guestTok = onlineAttId ? getGuestTokenForAttempt(onlineAttId) : getDeviceGuestToken();
+  const guestTok = anyAttemptId ? getGuestTokenForAttempt(anyAttemptId) : getDeviceGuestToken();
   if (guestTok && !headers.has('X-Guest-Token')) {
     headers.set('X-Guest-Token', guestTok);
   }
@@ -64,9 +93,22 @@ export async function apiFetch<T = any>(
     });
   } catch (err) {
     if (err instanceof TypeError) {
+      if (onlineAttemptId) {
+        const netErr = new Error('Koneksi internet terputus sementara. Menunggu jaringan kembali...') as Error & {
+          status?: number;
+          code?: string;
+        };
+        netErr.status = 0;
+        netErr.code = 'NETWORK_OFFLINE';
+        throw netErr;
+      }
       return handleOfflineApi<T>(path, options);
     }
     throw err;
+  }
+
+  if (res.status === 404 && offlineAttemptId && method === 'GET' && isResultReadPath(path) && localOfflineRecord) {
+    return handleOfflineApi<T>(path, options);
   }
 
   const data = await res.json().catch(() => ({
@@ -86,7 +128,6 @@ export async function apiFetch<T = any>(
     throw err;
   }
 
-  const method = (options.method || 'GET').toUpperCase();
   if (method === 'GET') {
     const snapKey = resolveSnapshotKey(path);
     if (snapKey) {

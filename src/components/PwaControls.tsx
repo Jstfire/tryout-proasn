@@ -32,7 +32,9 @@ export const OfflineStatusBanner: React.FC = () => {
     pendingSyncCount,
     syncingResults,
     lastSyncedCount,
+    lastSyncedGuestCount,
     syncNeedsLogin,
+    syncResultsError,
     syncPendingResults,
   } = usePwa();
 
@@ -58,16 +60,18 @@ export const OfflineStatusBanner: React.FC = () => {
     );
   }
 
-  if (!syncingResults && pendingSyncCount === 0 && lastSyncedCount === 0) {
+  if (!syncingResults && pendingSyncCount === 0 && lastSyncedCount === 0 && lastSyncedGuestCount === 0 && !syncResultsError) {
     return null;
   }
 
-  const isDoneState = !syncingResults && pendingSyncCount === 0 && lastSyncedCount > 0;
+  const isDoneUserState = !syncingResults && pendingSyncCount === 0 && lastSyncedCount > 0;
+  const isDoneGuestState = !syncingResults && pendingSyncCount === 0 && lastSyncedCount === 0 && lastSyncedGuestCount > 0;
+  const isDoneState = isDoneUserState || isDoneGuestState;
   return (
     <div
       role="status"
       className={
-        isDoneState
+        isDoneState && !syncResultsError
           ? 'border-b border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)] px-4 py-2 text-xs font-medium'
           : 'border-b border-[var(--status-warning-border)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] px-4 py-2 text-xs font-medium'
       }
@@ -77,12 +81,16 @@ export const OfflineStatusBanner: React.FC = () => {
           <RefreshCwIcon className={`w-3.5 h-3.5 shrink-0 ${syncingResults ? 'animate-spin' : ''}`} />
           <span>
             {syncingResults
-              ? `Mengunggah ${pendingSyncCount || ''} hasil latihan offline ke akun Anda...`
+              ? `Mengunggah ${pendingSyncCount || ''} hasil latihan offline ke server...`
               : pendingSyncCount > 0 && syncNeedsLogin
               ? `${pendingSyncCount} hasil latihan offline siap diunggah. Login untuk masuk Profil & Leaderboard.`
+              : pendingSyncCount > 0 && syncResultsError
+              ? `Sinkronisasi tertunda: ${syncResultsError}`
               : pendingSyncCount > 0
               ? `${pendingSyncCount} hasil latihan offline menunggu sinkronisasi otomatis.`
-              : `${lastSyncedCount} hasil latihan offline berhasil diunggah otomatis ke Profil & Leaderboard.`}
+              : isDoneUserState
+              ? `${lastSyncedCount} hasil latihan offline berhasil diunggah otomatis ke Profil & Leaderboard.`
+              : `${lastSyncedGuestCount} hasil latihan Guest offline berhasil disimpan ke server. Login untuk memindahkan ke Profil & Leaderboard Akun.`}
           </span>
         </span>
         <div className="flex items-center gap-2 shrink-0">
@@ -92,8 +100,12 @@ export const OfflineStatusBanner: React.FC = () => {
             </Link>
           ) : pendingSyncCount > 0 && !syncingResults ? (
             <button type="button" onClick={() => void syncPendingResults()} className="btn btn-secondary btn-sm">
-              Unggah Sekarang
+              {syncResultsError ? 'Coba Lagi' : 'Unggah Sekarang'}
             </button>
+          ) : isDoneGuestState ? (
+            <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm">
+              Login & Simpan ke Akun
+            </Link>
           ) : null}
         </div>
       </div>
@@ -114,6 +126,7 @@ export const OfflineReadyCard: React.FC = () => {
     pendingSyncCount,
     syncingResults,
     lastSyncedCount,
+    lastSyncedGuestCount,
     syncNeedsLogin,
     syncResultsError,
     syncPendingResults,
@@ -188,7 +201,7 @@ export const OfflineReadyCard: React.FC = () => {
         </div>
       )}
 
-      {(pendingSyncCount > 0 || syncingResults || syncResultsError || lastSyncedCount > 0) && (
+      {(pendingSyncCount > 0 || syncingResults || syncResultsError || lastSyncedCount > 0 || lastSyncedGuestCount > 0) && (
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
           <div className="space-y-0.5">
             <div className="font-semibold text-[var(--text-primary)]">
@@ -196,7 +209,9 @@ export const OfflineReadyCard: React.FC = () => {
                 ? 'Sedang mengunggah hasil latihan offline ke server...'
                 : pendingSyncCount > 0
                 ? `${pendingSyncCount} hasil latihan offline belum tersinkronisasi`
-                : `${lastSyncedCount} hasil latihan offline berhasil diunggah otomatis`}
+                : lastSyncedCount > 0
+                ? `${lastSyncedCount} hasil latihan offline berhasil diunggah otomatis`
+                : `${lastSyncedGuestCount} hasil latihan Guest offline tersimpan ke database server`}
             </div>
             <div className="text-[var(--text-secondary)]">
               {syncResultsError
@@ -207,7 +222,9 @@ export const OfflineReadyCard: React.FC = () => {
                 ? 'Akan terunggah otomatis begitu perangkat kembali terhubung ke internet.'
                 : pendingSyncCount > 0
                 ? 'Klik Unggah Hasil jika ingin memaksa sinkronisasi sekarang.'
-                : 'Rapor, XP, dan Leaderboard Anda sudah diperbarui.'}
+                : lastSyncedCount > 0
+                ? 'Rapor, XP, dan Leaderboard Anda sudah diperbarui.'
+                : 'Hasil Guest sudah masuk Leaderboard Guest. Login untuk memindahkan ke akun Anda.'}
             </div>
           </div>
           {isOnline && pendingSyncCount > 0 && (

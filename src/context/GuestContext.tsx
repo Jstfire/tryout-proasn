@@ -77,13 +77,17 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const refreshLocalAttempts = useCallback(async () => {
     // Reconcile local offline Guest attempts (all 5 modes) from IndexedDB
     try {
+      const existingLocal = loadLocalGuestAttempts();
+      const existingMap = new Map(existingLocal.map((item) => [item.attemptId, item]));
+      const fallbackToken = getDeviceGuestToken() || '';
       const offlineList = await listOfflineAttempts();
       for (const oa of offlineList) {
         if (oa.user_id !== null) continue;
+        const prev = existingMap.get(oa.id);
         upsertLocalGuestAttempt({
           attemptId: oa.id,
-          guestToken: '',
-          guestName: oa.guest_name || 'Guest Offline',
+          guestToken: oa.guest_token || prev?.guestToken || fallbackToken,
+          guestName: oa.guest_name || prev?.guestName || 'Guest Offline',
           mode: oa.mode,
           setId: oa.set_id ?? null,
           subtestFilter: oa.subtest_filter ?? null,
@@ -114,8 +118,7 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     const guestTokens = getAllKnownGuestTokens();
-    const attemptIds = local.filter((a) => !a.attemptId.startsWith('off_att_')).map((a) => a.attemptId);
-    if (guestTokens.length === 0 && attemptIds.length === 0) {
+    if (guestTokens.length === 0) {
       return;
     }
 
@@ -143,7 +146,7 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }>;
       }>('/api/attempts/guest-lookup', {
         method: 'POST',
-        body: JSON.stringify({ guestTokens, attemptIds }),
+        body: JSON.stringify({ guestTokens }),
       });
 
       const localMap = new Map(local.map((item) => [item.attemptId, item]));
@@ -184,13 +187,22 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onLocalChange = () => syncFromStorage();
+    const onOfflineRefresh = () => {
+      void refreshLocalAttempts();
+    };
     window.addEventListener('proasn:guest-local-updated', onLocalChange);
     window.addEventListener('proasn:guest-claimed', onLocalChange);
+    window.addEventListener('proasn:offline-attempt-completed', onOfflineRefresh);
+    window.addEventListener('proasn:offline-synced', onOfflineRefresh);
+    window.addEventListener('online', onOfflineRefresh);
     return () => {
       window.removeEventListener('proasn:guest-local-updated', onLocalChange);
       window.removeEventListener('proasn:guest-claimed', onLocalChange);
+      window.removeEventListener('proasn:offline-attempt-completed', onOfflineRefresh);
+      window.removeEventListener('proasn:offline-synced', onOfflineRefresh);
+      window.removeEventListener('online', onOfflineRefresh);
     };
-  }, [syncFromStorage]);
+  }, [syncFromStorage, refreshLocalAttempts]);
 
   const modalOpen = Boolean(pendingStart) || editOnlyOpen;
 

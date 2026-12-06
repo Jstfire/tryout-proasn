@@ -70,7 +70,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
             if (restored.user) {
               setUser(restored.user);
-              void savePersistentSession(restored.sessionToken || savedToken, restored.user);
+              await savePersistentSession(restored.sessionToken || savedToken, restored.user);
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(
+                  new CustomEvent('proasn:auth-changed', {
+                    detail: { userId: restored.user.id, restored: true },
+                  })
+                );
+              }
               return;
             }
           } catch (restoreErr: any) {
@@ -157,6 +164,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       await clearPersistentSession();
       setUser(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('proasn:auth-changed', { detail: { userId: null } }));
+      }
     }
   }, []);
 

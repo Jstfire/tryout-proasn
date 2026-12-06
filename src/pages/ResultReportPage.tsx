@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { usePwa } from '../context/PwaContext';
 import { apiFetch } from '../lib/api';
 import {
   getAllKnownGuestTokens,
@@ -9,6 +10,7 @@ import {
   removeLocalGuestAttempts,
   upsertLocalGuestAttempt,
 } from '../lib/guestPersistence';
+import { getOfflineAttempt, markOfflineAttemptSynced } from '../lib/offlineStore';
 import { syncPendingOfflineAttempts } from '../lib/offlineSync';
 import type { MyAsnDetailReport, RiasecProfile, TalentDnaProfile } from '../lib/types';
 import {
@@ -61,6 +63,7 @@ const POTENSI_LABELS: Record<string, string> = {
 
 export const ResultReportPage: React.FC = () => {
   const { user, refreshUser } = useAuth();
+  const { isOnline, syncingResults, syncPendingResults } = usePwa();
   const { attemptId = '' } = useParams();
   const [searchParams] = useSearchParams();
   const adminQueryFlag = searchParams.get('admin') === '1';
@@ -84,11 +87,13 @@ export const ResultReportPage: React.FC = () => {
     apiFetch(`/api/attempts/${attemptId}/result${qs}`)
       .then((res) => {
         setData(res);
-        if (res?.isGuest && !res?.isAdminView && res?.attempt && (res.attempt.status === 'completed' || res.attempt.status === 'abandoned')) {
+        if (!user && res?.isGuest && !res?.isAdminView && res?.attempt && (res.attempt.status === 'completed' || res.attempt.status === 'abandoned')) {
           const a = res.attempt;
           upsertLocalGuestAttempt({
             attemptId: a.id || attemptId,
-            guestToken: attemptId.startsWith('off_att_') ? '' : getGuestTokenForAttempt(attemptId) || getDeviceGuestToken() || '',
+            guestToken:
+              getGuestTokenForAttempt(attemptId) ||
+              (!attemptId.startsWith('off_att_') || res.syncedAt ? getDeviceGuestToken() || '' : ''),
             guestName: a.guestName || res.guestName || 'Guest',
             mode: a.mode,
             setId: a.setId ?? null,
@@ -113,7 +118,7 @@ export const ResultReportPage: React.FC = () => {
         setLoading(false);
         setRefreshingProvisional(false);
       });
-  }, [attemptId, adminQueryFlag]);
+  }, [attemptId, adminQueryFlag, user?.id]);
 
   useEffect(() => {
     setSelectedSubtestId('all');
@@ -124,9 +129,13 @@ export const ResultReportPage: React.FC = () => {
   }, [attemptId, loadResult]);
 
   useEffect(() => {
-    const onClaimed = () => loadResult();
-    window.addEventListener('proasn:guest-claimed', onClaimed);
-    return () => window.removeEventListener('proasn:guest-claimed', onClaimed);
+    const onRefresh = () => loadResult();
+    window.addEventListener('proasn:guest-claimed', onRefresh);
+    window.addEventListener('proasn:offline-synced', onRefresh);
+    return () => {
+      window.removeEventListener('proasn:guest-claimed', onRefresh);
+      window.removeEventListener('proasn:offline-synced', onRefresh);
+    };
   }, [loadResult]);
 
   interface EnrichedReviewEntry {
@@ -370,17 +379,29 @@ export const ResultReportPage: React.FC = () => {
     setClaimFeedback('');
     try {
       if (isOffline) {
-        const synced = await syncPendingOfflineAttempts({ includeGuestOffline: true, onlyAttemptIds: [attemptId] });
-        if (synced.synced > 0 || synced.alreadySynced > 0) {
-          removeLocalGuestAttempts([attemptId]);
-          await refreshUser().catch(() => {});
-          window.dispatchEvent(new CustomEvent('proasn:guest-claimed', { detail: { claimedIds: [attemptId] } }));
-          setClaimFeedback(`Berhasil disinkronkan ke akun @${user.username} dan masuk Leaderboard Akun Login.`);
-          loadResult();
-        } else {
-          setClaimFeedback('Hubungkan perangkat ke internet untuk memindahkan hasil offline ke akun.');
+        const localRow = await getOfflineAttempt(attemptId);
+        if (localRow && !localRow.synced_at) {
+          const synced = await syncPendingOfflineAttempts({
+            includeGuestOffline: true,
+            onlyAttemptIds: [attemptId],
+            currentUserId: user.id,
+          });
+          if (synced.syncedIds.includes(attemptId)) {
+            removeLocalGuestAttempts([attemptId]);
+            await refreshUser().catch(() => {});
+            window.dispatchEvent(new CustomEvent('proasn:guest-claimed', { detail: { claimedIds: [attemptId] } }));
+            setClaimFeedback(`Berhasil disinkronkan ke akun @${user.username} dan masuk Leaderboard Akun Login.`);
+            loadResult();
+          } else {
+            setClaimFeedback(
+              synced.error ||
+                (synced.offline
+                  ? 'Perangkat sedang offline. Hubungkan internet untuk memindahkan hasil offline ke akun.'
+                  : 'Gagal memindahkan hasil offline ke akun.')
+            );
+          }
+          return;
         }
-        return;
       }
       const tokens = getAllKnownGuestTokens();
       const singleTok = getGuestTokenForAttempt(attemptId);
@@ -390,6 +411,9 @@ export const ResultReportPage: React.FC = () => {
         body: JSON.stringify({ attemptIds: [attemptId], guestTokens }),
       });
       if ((res.claimedIds || []).length > 0) {
+        if (attemptId.startsWith('off_att_')) {
+          await markOfflineAttemptSynced(attemptId, Date.now(), { userId: user.id, syncedAsGuest: false });
+        }
         removeLocalGuestAttempts(res.claimedIds);
         await refreshUser().catch(() => {});
         window.dispatchEvent(new CustomEvent('proasn:guest-claimed', { detail: { claimedIds: res.claimedIds } }));
@@ -600,63 +624,50 @@ export const ResultReportPage: React.FC = () => {
           </div>
         )}
 
-        {isOffline ? (
+        {isOffline && !isGuest && (
           <div className="pt-3.5 border-t border-[var(--border-subtle)] space-y-3 text-xs sm:text-sm">
             {data.syncedAt ? (
               <span className="text-[var(--accent-text)] font-medium block">
                 Hasil latihan offline ini sudah otomatis tersinkronisasi ke Profil MyASN &amp; Leaderboard akun Anda.
               </span>
             ) : (
-              <div className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="rounded-[var(--radius-md)] border border-[var(--status-warning-border)] bg-[var(--status-warning-soft)] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1 min-w-0">
-                  <div className="font-bold text-[var(--accent-text)]">
-                    {isGuest ? `Simpan Hasil ${modeLabel} Offline & Masuk Leaderboard Akun Login` : 'Mode Offline - Sinkronisasi Tertunda'}
+                  <div className="font-bold text-[var(--status-warning-text)]">
+                    Mode Offline - Sinkronisasi Tertunda
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                    {isGuest
-                      ? `Hasil ${modeLabel} ini hanya tersimpan sementara di perangkat ini (Mode Guest Offline). Silakan login agar hasil & pembahasan dapat dilihat kembali kapan saja di Profil MyASN dan masuk ke Leaderboard Akun Login atas nama Anda (bukan Guest).`
+                    {isOnline
+                      ? 'Sesi dikerjakan di Mode Offline dan siap diunggah ke akun & Leaderboard Anda.'
                       : 'Sesi dikerjakan di Mode Offline. Hasil akan otomatis diunggah ke akun & Leaderboard saat perangkat kembali online.'}
                   </p>
-                  {claimFeedback && <p className="text-xs font-semibold text-[var(--accent-text)]">{claimFeedback}</p>}
                 </div>
-                {isGuest && (
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {user ? (
-                      <button
-                        type="button"
-                        disabled={claimingGuest}
-                        onClick={handleDirectClaimGuestResult}
-                        className="btn btn-primary btn-sm"
-                      >
-                        {claimingGuest ? 'Menyimpan...' : `Simpan ke Akun @${user.username}`}
-                      </button>
-                    ) : (
-                      <>
-                        <Link
-                          to={`/AsesmenProASN/login?next=${encodeURIComponent(nextReturnPath)}`}
-                          className="btn btn-primary btn-sm"
-                        >
-                          Login &amp; Simpan ke Akun
-                        </Link>
-                        <Link
-                          to={`/AsesmenProASN/register?next=${encodeURIComponent(nextReturnPath)}`}
-                          className="btn btn-secondary btn-sm"
-                        >
-                          Daftar Akun Gratis
-                        </Link>
-                      </>
-                    )}
-                  </div>
+                {isOnline && (
+                  <button
+                    type="button"
+                    disabled={syncingResults}
+                    onClick={() => void syncPendingResults().then(() => loadResult())}
+                    className="btn btn-secondary btn-sm shrink-0"
+                  >
+                    <RefreshCwIcon className={`w-3.5 h-3.5 ${syncingResults ? 'animate-spin' : ''}`} />
+                    <span>{syncingResults ? 'Mengunggah...' : 'Unggah Sekarang'}</span>
+                  </button>
                 )}
               </div>
             )}
           </div>
-        ) : isGuest && !isAdminView && !isArchived && !isProvisional && (
+        )}
+
+        {isGuest && !isAdminView && !isArchived && !isProvisional && (
           <div className="pt-3.5 border-t border-[var(--border-subtle)]">
             <div className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="space-y-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[var(--accent-text)]">
-                  <span>Saran: Login untuk Menyimpan Hasil &amp; Peringkat Akun</span>
+                  <span>
+                    {isOffline
+                      ? `Simpan Hasil ${modeLabel} Offline & Masuk Leaderboard Akun Login`
+                      : 'Saran: Login untuk Menyimpan Hasil & Peringkat Akun'}
+                  </span>
                   {att.guestName && (
                     <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[11px] font-semibold text-[var(--text-primary)]">
                       {att.guestName}
@@ -664,7 +675,11 @@ export const ResultReportPage: React.FC = () => {
                   )}
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  Hasil {modeLabel} Anda saat ini hanya tersimpan sementara di browser/perangkat ini (Mode Guest). Silakan login atau daftar agar hasil test &amp; pembahasan dapat dilihat kembali kapan saja di Profil MyASN, serta masuk ke Leaderboard Akun Login atas nama Anda (bukan Guest).
+                  {isOffline
+                    ? data.syncedAt
+                      ? `Hasil ${modeLabel} offline ini sudah tersimpan di server sebagai Guest (tampil di Leaderboard Guest). Silakan login agar hasil & pembahasan dapat dipindahkan ke Profil MyASN atas nama akun Anda (bukan Guest).`
+                      : `Hasil ${modeLabel} ini masih tersimpan di perangkat (Mode Guest Offline) dan akan otomatis dicadangkan ke database Guest saat online. Silakan login agar hasil & pembahasan masuk ke Profil MyASN dan Leaderboard Akun Login atas nama Anda.`
+                    : `Hasil ${modeLabel} Anda saat ini hanya tersimpan sementara di browser/perangkat ini (Mode Guest). Silakan login atau daftar agar hasil test & pembahasan dapat dilihat kembali kapan saja di Profil MyASN, serta masuk ke Leaderboard Akun Login atas nama Anda (bukan Guest).`}
                 </p>
                 {claimFeedback && <p className="text-xs font-semibold text-[var(--accent-text)]">{claimFeedback}</p>}
               </div>

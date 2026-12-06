@@ -122,8 +122,10 @@ def main() -> None:
     cA = Client()
     cB = Client()
     guest2 = Client()
+    guest_off: Client | None = None
     g2_tok: str | None = None
     g_tok: str | None = None
+    g_off_tok: str | None = None
 
     st, hdr_reg, regA = cA.json("POST", "/api/auth/register", {
         "name": "Andi QA ProASN",
@@ -448,12 +450,21 @@ def main() -> None:
         _, _, dna_s = cA.json("POST", "/api/attempts/start", {"mode": "subtes_drill", "sectionOrSubtest": "talent_dna", "questionCount": 5})
         dna_id, dna_n = dna_s["attemptId"], dna_s["sessionNonce"]
         _, _, dna_state = cA.json("GET", f"/api/attempts/{dna_id}/state", headers={"X-Attempt-Nonce": dna_n})
-        for q in dna_state["questions"]:
-            st_da, _, da_res = cA.json("POST", f"/api/attempts/{dna_id}/answer", {"itemId": q["itemId"], "selectedDisplayKey": "E", "sliderValue": 83}, headers={"X-Attempt-Nonce": dna_n})
-            assert st_da == 200 and da_res["earnedScore"] == 83, f"Slider value not saved: {da_res}"
+        for idx_q, q in enumerate(dna_state["questions"]):
+            payload_dna = {"itemId": q["itemId"], "selectedDisplayKey": "E"}
+            if idx_q == 0:
+                payload_dna["sliderValue"] = None
+            else:
+                payload_dna["sliderValue"] = 83
+            st_da, _, da_res = cA.json("POST", f"/api/attempts/{dna_id}/answer", payload_dna, headers={"X-Attempt-Nonce": dna_n})
+            assert st_da == 200, f"Talent DNA answer failed (inc. null sliderValue): {st_da} {da_res}"
+            if idx_q > 0:
+                assert da_res["earnedScore"] == 83, f"Slider value not saved: {da_res}"
         cA.json("POST", f"/api/attempts/{dna_id}/finish", {}, headers={"X-Attempt-Nonce": dna_n})
         _, _, dna_fin = cA.json("GET", f"/api/attempts/{dna_id}/result")
-        assert dna_fin["attempt"]["talentDna"] and dna_fin["attempt"]["talentDna"]["top10"][0]["score"] == 83.0, f"Talent DNA slider avg != 83: {dna_fin}"
+        assert dna_fin["attempt"]["talentDna"] and any(
+            t["score"] == 83.0 for t in dna_fin["attempt"]["talentDna"]["top10"]
+        ), f"Talent DNA slider 83 missing: {dna_fin}"
 
         # Blitz Sprint check (25 items, proportional subtest durations [210, 24, 120, 258, 150], answer lock on repeat -> 409 ALREADY_ANSWERED, and finish -> result)
         _, _, bz_s = cA.json("POST", "/api/attempts/start", {"mode": "blitz_sprint"})
@@ -589,6 +600,61 @@ def main() -> None:
         assert st_pb == 200 and any(a["id"] == sync_att_id for a in prof_b.get("recentAttempts", [])), "Synced offline attempt missing from User B profile"
         _, _, lb_fc2 = cA.json("GET", "/api/leaderboard?tab=flashcard")
         assert any(e["username"] == uB for e in lb_fc2["entries"]), "User B synced offline flashcard missing from leaderboard"
+
+        # 8a2. Guest Offline Sync (asGuest: true) -> idempotent -> cross-guest 403 -> Guest Leaderboard -> upgrade to User B
+        guest_off = Client()
+        guest_off2 = Client()
+        g_off_name = f"QA OffGuest {ts % 10000}"
+        g_off_id_1 = f"off_att_gst1_{uuid4().hex[:10]}"
+        g_off_payload_1 = {
+            **sync_payload,
+            "clientAttemptId": g_off_id_1,
+            "asGuest": True,
+            "guestName": g_off_name,
+        }
+        st_go1, _, go1 = guest_off.json("POST", "/api/attempts/sync-offline", g_off_payload_1)
+        assert st_go1 == 200 and go1.get("isGuest") is True and go1.get("guestToken", "").startswith("gst_"), (
+            f"Guest offline sync failed: {st_go1} {go1}"
+        )
+        g_off_tok = go1["guestToken"]
+        st_go_rep, _, go_rep = guest_off.json("POST", "/api/attempts/sync-offline", g_off_payload_1)
+        assert st_go_rep == 200 and go_rep.get("alreadySynced") is True, f"Guest offline idempotent replay failed: {go_rep}"
+        st_go_hijack, _, _ = guest_off2.json("POST", "/api/attempts/sync-offline", g_off_payload_1)
+        assert st_go_hijack == 403, f"Expected 403 cross-guest sync block, got {st_go_hijack}"
+
+        _, _, lb_go_def = cA.json("GET", "/api/leaderboard?tab=flashcard")
+        assert not any(e.get("name") == g_off_name for e in lb_go_def.get("entries", [])), "Offline guest leaked to user leaderboard!"
+        _, _, lb_go_gst = cA.json("GET", "/api/leaderboard?tab=flashcard&participant=guest")
+        assert any(e.get("name") == g_off_name for e in lb_go_gst.get("entries", [])), "Offline guest missing from guest leaderboard!"
+
+        # User B upgrades guest-synced attempt directly via sync-offline with guestTokens
+        xp_pre_upgrade = cB.json("GET", "/api/profile/me?tab=akumulasi")[2]["user"]["xp"]
+        st_upg, _, upg_res = cB.json(
+            "POST",
+            "/api/attempts/sync-offline",
+            {**g_off_payload_1, "asGuest": False, "guestTokens": [g_off_tok]},
+        )
+        assert st_upg == 200 and upg_res.get("claimedFromGuest") is True and upg_res.get("xpAwarded", 0) > 0, (
+            f"Guest->User sync-offline upgrade failed: {st_upg} {upg_res}"
+        )
+        xp_post_upgrade = cB.json("GET", "/api/profile/me?tab=akumulasi")[2]["user"]["xp"]
+        assert xp_post_upgrade > xp_pre_upgrade, "User B XP did not increase on guest->user sync-offline upgrade"
+        _, _, lb_go_post = cA.json("GET", "/api/leaderboard?tab=flashcard&participant=guest")
+        assert not any(e.get("name") == g_off_name for e in lb_go_post.get("entries", [])), "Claimed offline guest remained on guest leaderboard!"
+
+        # Second guest offline attempt claimed via standard guest-claim endpoint
+        g_off_id_2 = f"off_att_gst2_{uuid4().hex[:10]}"
+        st_go2, _, go2 = guest_off.json(
+            "POST",
+            "/api/attempts/sync-offline",
+            {**sync_payload, "clientAttemptId": g_off_id_2, "asGuest": True, "guestName": g_off_name},
+            headers={"X-Guest-Token": g_off_tok},
+        )
+        assert st_go2 == 200 and go2.get("isGuest") is True
+        st_prev_off, _, prev_off = cB.json("POST", "/api/attempts/guest-claim/preview", {"guestTokens": [g_off_tok]})
+        assert st_prev_off == 200 and any(a["id"] == g_off_id_2 for a in prev_off.get("attempts", []))
+        st_clm_off, _, clm_off = cB.json("POST", "/api/attempts/guest-claim", {"attemptIds": [g_off_id_2], "guestTokens": [g_off_tok]})
+        assert st_clm_off == 200 and g_off_id_2 in clm_off.get("claimedIds", [])
 
         # 8b. Guest Leaderboard (custom guestName across modes) + X-Guest-Token local access + Login Guest Claim
         qa_guest_name = f"QA Guest {ts % 10000}"
@@ -750,8 +816,8 @@ def main() -> None:
         print("[PASS] 8. Superadmin Access Control (401 unauth, 403 regular user, no role escalation, /admin 200 noindex)")
         all_passed = True
     finally:
-        for gcli, tok_val in ((guest, g_tok), (guest2, g2_tok)):
-            if tok_val:
+        for gcli, tok_val in ((guest, g_tok), (guest2, g2_tok), (guest_off, g_off_tok)):
+            if gcli and tok_val:
                 try:
                     gcli.json("DELETE", "/api/attempts/guest-session", {"guestTokens": [tok_val]})
                 except Exception:

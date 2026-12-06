@@ -8,6 +8,7 @@ import { UserAvatar } from '../components/PresetAvatars';
 import { describeIntegrityEvent } from '../components/IntegrityNotice';
 import { Listbox } from '../components/Listbox';
 import { Checkbox } from '../components/Checkbox';
+import { PaginationBar, paginateSlice } from '../components/PaginationBar';
 import {
   AlertTriangleIcon,
   ArrowDownIcon,
@@ -376,7 +377,8 @@ export const SuperadminPage: React.FC = () => {
   const [resultUserFilterId, setResultUserFilterId] = useState<string>('');
   const [resultSortBy, setResultSortBy] = useState<ResultSortKey>('time');
   const [resultSortDir, setResultSortDir] = useState<SortDir>('desc');
-  const [resultsLimit, setResultsLimit] = useState(50);
+  const [resultsPage, setResultsPage] = useState(1);
+  const [resultsPageSize, setResultsPageSize] = useState(20);
 
   // Appeals state, filters & sort
   const [appealSubFilter, setAppealSubFilter] = useState<AppealSubFilter>('flagged');
@@ -386,6 +388,8 @@ export const SuperadminPage: React.FC = () => {
   const [appealStatusFilter, setAppealStatusFilter] = useState<'all' | 'completed' | 'active'>('all');
   const [appealSortBy, setAppealSortBy] = useState<AppealSortKey>('time');
   const [appealSortDir, setAppealSortDir] = useState<SortDir>('desc');
+  const [appealsPage, setAppealsPage] = useState(1);
+  const [appealsPageSize, setAppealsPageSize] = useState(10);
   const [appealModalAttempt, setAppealModalAttempt] = useState<AdminAttemptRow | null>(null);
   const [appealNoteInput, setAppealNoteInput] = useState('');
   const [appealBusyId, setAppealBusyId] = useState<string | null>(null);
@@ -398,6 +402,8 @@ export const SuperadminPage: React.FC = () => {
   const [guestAnsweredFilter, setGuestAnsweredFilter] = useState<'all' | 'answered' | 'empty'>('all');
   const [guestSortBy, setGuestSortBy] = useState<GuestSortKey>('time');
   const [guestSortDir, setGuestSortDir] = useState<SortDir>('desc');
+  const [guestPage, setGuestPage] = useState(1);
+  const [guestPageSize, setGuestPageSize] = useState(20);
   const [selectedGuestIds, setSelectedGuestIds] = useState<Set<string>>(new Set());
   const [targetUserSearch, setTargetUserSearch] = useState('');
   const [targetUserId, setTargetUserId] = useState('');
@@ -412,11 +418,15 @@ export const SuperadminPage: React.FC = () => {
   const [userActivityFilter, setUserActivityFilter] = useState<'all' | 'tested' | 'never_tested' | 'has_flagged'>('all');
   const [userSortBy, setUserSortBy] = useState<UserSortKey>('xp');
   const [userSortDir, setUserSortDir] = useState<SortDir>('desc');
+  const [usersPage, setUsersPage] = useState(1);
+  const [usersPageSize, setUsersPageSize] = useState(20);
 
   // Detail modal session filter & sort
   const [detailModeFilter, setDetailModeFilter] = useState('all');
   const [detailSortBy, setDetailSortBy] = useState<DetailAttemptSortKey>('time');
   const [detailSortDir, setDetailSortDir] = useState<SortDir>('desc');
+  const [detailPage, setDetailPage] = useState(1);
+  const [detailPageSize, setDetailPageSize] = useState(10);
 
   const [userDetailModal, setUserDetailModal] = useState<{
     user: AdminUserRow;
@@ -974,6 +984,7 @@ export const SuperadminPage: React.FC = () => {
     setDetailModeFilter('all');
     setDetailSortBy('time');
     setDetailSortDir('desc');
+    setDetailPage(1);
     setUserDetailLoading(true);
     setUserDetailModal({ user: u, weakSpotCount: 0, attempts: [] });
     try {
@@ -1235,7 +1246,77 @@ export const SuperadminPage: React.FC = () => {
     );
   }
 
-  const visibleResults = filteredAttempts.slice(0, resultsLimit);
+  useEffect(() => {
+    setResultsPage(1);
+  }, [
+    resultQuery,
+    resultOwnerFilter,
+    resultModeFilter,
+    resultSetFilter,
+    resultIntegrityFilter,
+    resultStatusFilter,
+    resultUserFilterId,
+    resultSortBy,
+    resultSortDir,
+    resultsPageSize,
+  ]);
+
+  useEffect(() => {
+    setAppealsPage(1);
+  }, [
+    appealSubFilter,
+    appealSearch,
+    appealOwnerFilter,
+    appealModeFilter,
+    appealStatusFilter,
+    appealSortBy,
+    appealSortDir,
+    appealsPageSize,
+  ]);
+
+  useEffect(() => {
+    setGuestPage(1);
+  }, [
+    guestSearch,
+    guestModeFilter,
+    guestStatusFilter,
+    guestIntegrityFilter,
+    guestAnsweredFilter,
+    guestSortBy,
+    guestSortDir,
+    guestPageSize,
+  ]);
+
+  useEffect(() => {
+    setUsersPage(1);
+  }, [
+    userSearch,
+    userRoleFilter,
+    userJenjangFilter,
+    userAuthFilter,
+    userActivityFilter,
+    userSortBy,
+    userSortDir,
+    usersPageSize,
+  ]);
+
+  useEffect(() => {
+    setDetailPage(1);
+  }, [detailModeFilter, detailSortBy, detailSortDir, detailPageSize]);
+
+  const resultsPagination = paginateSlice(filteredAttempts, resultsPage, resultsPageSize);
+  const appealsPagination = paginateSlice(appealAttempts, appealsPage, appealsPageSize);
+  const guestPagination = paginateSlice(guestAttempts, guestPage, guestPageSize);
+  const usersPagination = paginateSlice(filteredUsers, usersPage, usersPageSize);
+  const detailPagination = paginateSlice(sortedDetailAttempts, detailPage, detailPageSize);
+
+  const visibleResults = resultsPagination.pageItems;
+  const visibleAppeals = appealsPagination.pageItems;
+  const visibleGuestAttempts = guestPagination.pageItems;
+  const visibleUsers = usersPagination.pageItems;
+  const visibleDetailAttempts = detailPagination.pageItems;
+  const allCurrentGuestPageSelected =
+    visibleGuestAttempts.length > 0 && visibleGuestAttempts.every((g) => selectedGuestIds.has(g.id));
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter">
@@ -1429,7 +1510,6 @@ export const SuperadminPage: React.FC = () => {
                   value={resultQuery}
                   onChange={(e) => {
                     setResultQuery(e.target.value);
-                    setResultsLimit(50);
                   }}
                   placeholder="Cari nama, @username, guest, token, atau ID sesi..."
                   className="field-input field-input-sm pl-9"
@@ -1553,7 +1633,7 @@ export const SuperadminPage: React.FC = () => {
                     setResultIntegrityFilter('all');
                     setResultStatusFilter('all');
                     setResultUserFilterId('');
-                    setResultsLimit(50);
+                    setResultsPage(1);
                   }}
                   className="text-xs font-bold text-[var(--accent-text)] hover:underline"
                 >
@@ -1815,17 +1895,18 @@ export const SuperadminPage: React.FC = () => {
                 </table>
               </div>
 
-              {filteredAttempts.length > resultsLimit && (
-                <div className="flex justify-center pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setResultsLimit((prev) => prev + 50)}
-                    className="btn btn-secondary btn-sm"
-                  >
-                    Tampilkan Lebih Banyak ({filteredAttempts.length - resultsLimit} tersisa)
-                  </button>
-                </div>
-              )}
+              <PaginationBar
+                id="sa-res-page"
+                totalItems={filteredAttempts.length}
+                page={resultsPagination.safePage}
+                pageSize={resultsPageSize}
+                onPageChange={setResultsPage}
+                onPageSizeChange={(next) => {
+                  setResultsPageSize(next);
+                  setResultsPage(1);
+                }}
+                itemLabel="sesi"
+              />
             </>
           )}
         </section>
@@ -1947,7 +2028,7 @@ export const SuperadminPage: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-3">
-              {appealAttempts.map((a) => (
+              {visibleAppeals.map((a) => (
                 <article key={a.id} className="surface-panel p-4 sm:p-5 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1 min-w-0">
@@ -2036,6 +2117,18 @@ export const SuperadminPage: React.FC = () => {
                   )}
                 </article>
               ))}
+              <PaginationBar
+                id="sa-app-page"
+                totalItems={appealAttempts.length}
+                page={appealsPagination.safePage}
+                pageSize={appealsPageSize}
+                onPageChange={setAppealsPage}
+                onPageSizeChange={(next) => {
+                  setAppealsPageSize(next);
+                  setAppealsPage(1);
+                }}
+                itemLabel="sesi"
+              />
             </div>
           )}
         </section>
@@ -2177,22 +2270,41 @@ export const SuperadminPage: React.FC = () => {
                       />
                       <span>Finalisasi otomatis sesi aktif yang sudah dijawab</span>
                     </label>
-                    {guestAttempts.length > 0 && (
+                    {visibleGuestAttempts.length > 0 && (
                       <button
                         type="button"
                         onClick={() => {
-                          const allVisibleSelected = guestAttempts.every((g) => selectedGuestIds.has(g.id));
-                          if (allVisibleSelected) {
-                            setSelectedGuestIds(new Set());
+                          if (allCurrentGuestPageSelected) {
+                            setSelectedGuestIds((prev) => {
+                              const next = new Set(prev);
+                              for (const g of visibleGuestAttempts) next.delete(g.id);
+                              return next;
+                            });
                           } else {
-                            setSelectedGuestIds(new Set(guestAttempts.slice(0, 50).map((g) => g.id)));
+                            setSelectedGuestIds((prev) => {
+                              const next = new Set(prev);
+                              for (const g of visibleGuestAttempts) {
+                                if (next.size >= 50) break;
+                                next.add(g.id);
+                              }
+                              return next;
+                            });
                           }
                         }}
                         className="text-xs font-bold text-[var(--accent-text)] hover:underline"
                       >
-                        {guestAttempts.every((g) => selectedGuestIds.has(g.id))
-                          ? 'Batal Pilih Semua'
-                          : `Pilih Semua Tampil (${Math.min(50, guestAttempts.length)})`}
+                        {allCurrentGuestPageSelected
+                          ? 'Batal Pilih Halaman Ini'
+                          : `Pilih Halaman Ini (${visibleGuestAttempts.length})`}
+                      </button>
+                    )}
+                    {selectedGuestIds.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGuestIds(new Set())}
+                        className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] underline"
+                      >
+                        Bersihkan Pilihan ({selectedGuestIds.size})
                       </button>
                     )}
                   </div>
@@ -2217,7 +2329,7 @@ export const SuperadminPage: React.FC = () => {
             <>
               {/* Mobile Guest Cards (< lg) */}
               <div className="lg:hidden space-y-3">
-                {guestAttempts.map((a) => {
+                {visibleGuestAttempts.map((a) => {
                   const checked = selectedGuestIds.has(a.id);
                   return (
                     <article
@@ -2305,7 +2417,7 @@ export const SuperadminPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {guestAttempts.map((a) => {
+                    {visibleGuestAttempts.map((a) => {
                       const checked = selectedGuestIds.has(a.id);
                       return (
                         <tr
@@ -2359,6 +2471,18 @@ export const SuperadminPage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              <PaginationBar
+                id="sa-guest-page"
+                totalItems={guestAttempts.length}
+                page={guestPagination.safePage}
+                pageSize={guestPageSize}
+                onPageChange={setGuestPage}
+                onPageSizeChange={(next) => {
+                  setGuestPageSize(next);
+                  setGuestPage(1);
+                }}
+                itemLabel="sesi guest"
+              />
             </>
           )}
         </section>
@@ -2511,7 +2635,7 @@ export const SuperadminPage: React.FC = () => {
             <>
               {/* Mobile Cards (< lg) */}
               <div className="lg:hidden space-y-3">
-                {filteredUsers.map((u) => {
+                {visibleUsers.map((u) => {
                   const isSelf = u.id === user?.id;
                   const protectedUser = u.isRootSuperadmin || isSelf;
                   return (
@@ -2663,7 +2787,7 @@ export const SuperadminPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
-                    {filteredUsers.map((u) => {
+                    {visibleUsers.map((u) => {
                       const isSelf = u.id === user?.id;
                       const protectedUser = u.isRootSuperadmin || isSelf;
                       return (
@@ -2783,6 +2907,18 @@ export const SuperadminPage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              <PaginationBar
+                id="sa-usr-page"
+                totalItems={filteredUsers.length}
+                page={usersPagination.safePage}
+                pageSize={usersPageSize}
+                onPageChange={setUsersPage}
+                onPageSizeChange={(next) => {
+                  setUsersPageSize(next);
+                  setUsersPage(1);
+                }}
+                itemLabel="akun"
+              />
             </>
           )}
         </section>
@@ -3052,7 +3188,7 @@ export const SuperadminPage: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-2">
-                {sortedDetailAttempts.map((a) => (
+                {visibleDetailAttempts.map((a) => (
                   <div
                     key={a.id}
                     className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
@@ -3079,6 +3215,20 @@ export const SuperadminPage: React.FC = () => {
                     />
                   </div>
                 ))}
+                <PaginationBar
+                  id="sa-detail-page"
+                  compact
+                  totalItems={sortedDetailAttempts.length}
+                  page={detailPagination.safePage}
+                  pageSize={detailPageSize}
+                  pageSizeOptions={[5, 10, 20, 50]}
+                  onPageChange={setDetailPage}
+                  onPageSizeChange={(next) => {
+                    setDetailPageSize(next);
+                    setDetailPage(1);
+                  }}
+                  itemLabel="sesi"
+                />
               </div>
             )}
           </div>

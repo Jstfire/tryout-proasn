@@ -67,9 +67,12 @@ export const ExamArenaPage: React.FC = () => {
   const { attemptId = '' } = useParams();
   const nav = useNavigate();
   const [attemptNonce, setAttemptNonce] = useState<string>(() => getStoredNonce(attemptId));
+  const attemptNonceRef = useRef<string>(attemptNonce);
 
   useEffect(() => {
-    setAttemptNonce(getStoredNonce(attemptId));
+    const stored = getStoredNonce(attemptId);
+    attemptNonceRef.current = stored;
+    setAttemptNonce(stored);
   }, [attemptId]);
 
   const [loading, setLoading] = useState(true);
@@ -98,8 +101,11 @@ export const ExamArenaPage: React.FC = () => {
   const [attemptExpiresAt, setAttemptExpiresAt] = useState<number | null>(null);
   const [spareRemainingSec, setSpareRemainingSec] = useState<number | null>(null);
   const [serverSkewMs, setServerSkewMs] = useState(0);
-  const [pendingChoice, setPendingChoice] = useState<{ itemId: string; key: string } | null>(null);
+  const [pendingChoices, setPendingChoices] = useState<Record<string, string>>({});
+  const [inFlightItemIds, setInFlightItemIds] = useState<string[]>([]);
   const [syncingCount, setSyncingCount] = useState(0);
+  const [queueOfflinePaused, setQueueOfflinePaused] = useState(false);
+  const [advancingCard, setAdvancingCard] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [showNavGrid, setShowNavGrid] = useState(false);
@@ -111,7 +117,6 @@ export const ExamArenaPage: React.FC = () => {
   const [showSubtestFinalConfirm, setShowSubtestFinalConfirm] = useState(false);
   const [transitionMsg, setTransitionMsg] = useState('');
   const [timeWarnBanner, setTimeWarnBanner] = useState('');
-  const [navDirection, setNavDirection] = useState<'next' | 'prev' | 'deal'>('deal');
 
   const [burstKey, setBurstKey] = useState(0);
   const [streakMilestoneKey, setStreakMilestoneKey] = useState(0);
@@ -130,11 +135,14 @@ export const ExamArenaPage: React.FC = () => {
   const flaggedModalShownRef = useRef(false);
   const cardStartMsRef = useRef<number>(Date.now());
   const autoAdvanceLockRef = useRef(false);
-  const submittingRef = useRef(false);
+  const advancingCardRef = useRef(false);
+  const activeItemIdRef = useRef<string | null>(null);
+  const inFlightItemsRef = useRef<Set<string>>(new Set());
   const advanceTimerRef = useRef<number | null>(null);
   const questionsRef = useRef<ActiveQuestion[]>([]);
+  const queueVersionRef = useRef(0);
   const answerQueueRef = useRef<
-    Array<{ itemId: string; displayKey: string; sliderValue?: number; responseMs: number }>
+    Array<{ itemId: string; displayKey: string; sliderValue?: number; responseMs: number; version: number }>
   >([]);
   const flushPromiseRef = useRef<Promise<boolean> | null>(null);
   const recentDnaValsRef = useRef<number[]>([]);
@@ -165,25 +173,34 @@ export const ExamArenaPage: React.FC = () => {
     };
   }, []);
 
+  const recoverAttemptNonce = useCallback(async (): Promise<{ completed?: boolean; nonce?: string }> => {
+    const resRec = await apiFetch<{ status: string; sessionNonce?: string }>(
+      `/api/attempts/${attemptId}/resume`,
+      { method: 'POST' }
+    );
+    if (resRec.status === 'completed') {
+      updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
+      soundEngine.stopArenaBgm();
+      nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
+      return { completed: true };
+    }
+    if (resRec.sessionNonce) {
+      saveAttemptNonce(attemptId, resRec.sessionNonce);
+      attemptNonceRef.current = resRec.sessionNonce;
+      setAttemptNonce(resRec.sessionNonce);
+      return { nonce: resRec.sessionNonce };
+    }
+    return {};
+  }, [attemptId, nav]);
+
   const loadState = useCallback(async () => {
     if (!attemptId) return;
     try {
-      let activeNonce = attemptNonce;
+      let activeNonce = attemptNonceRef.current || attemptNonce;
       if (!activeNonce) {
-        const resRec = await apiFetch<{ status: string; sessionNonce?: string }>(`/api/attempts/${attemptId}/resume`, {
-          method: 'POST',
-        });
-        if (resRec.status === 'completed') {
-          updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
-          soundEngine.stopArenaBgm();
-          nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
-          return;
-        }
-        if (resRec.sessionNonce) {
-          saveAttemptNonce(attemptId, resRec.sessionNonce);
-          setAttemptNonce(resRec.sessionNonce);
-          activeNonce = resRec.sessionNonce;
-        }
+        const rec = await recoverAttemptNonce();
+        if (rec.completed) return;
+        if (rec.nonce) activeNonce = rec.nonce;
       }
 
       let res: any;
@@ -193,19 +210,10 @@ export const ExamArenaPage: React.FC = () => {
         });
       } catch (innerErr: any) {
         if (innerErr?.code === 'INVALID_NONCE') {
-          const resRec = await apiFetch<{ status: string; sessionNonce?: string }>(`/api/attempts/${attemptId}/resume`, {
-            method: 'POST',
-          });
-          if (resRec.status === 'completed') {
-            updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
-            soundEngine.stopArenaBgm();
-            nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
-            return;
-          }
-          if (resRec.sessionNonce) {
-            saveAttemptNonce(attemptId, resRec.sessionNonce);
-            setAttemptNonce(resRec.sessionNonce);
-            activeNonce = resRec.sessionNonce;
+          const rec = await recoverAttemptNonce();
+          if (rec.completed) return;
+          if (rec.nonce) {
+            activeNonce = rec.nonce;
             res = await apiFetch<any>(`/api/attempts/${attemptId}/state`, {
               attemptNonce: activeNonce,
             });
@@ -229,7 +237,6 @@ export const ExamArenaPage: React.FC = () => {
       setViewPhase(res.viewPhase || 'ujian');
       setSubtests(res.subtests || []);
       setActiveSubtest(res.activeSubtest || null);
-      setAnsweredCount(res.answeredCount || 0);
       setTotalQuestions(res.totalQuestions || 0);
       setStreak(res.streakCurrent || 0);
       setPoints(res.pointsTotal || 0);
@@ -274,7 +281,7 @@ export const ExamArenaPage: React.FC = () => {
       }
 
       if (res.mode === 'flashcard') {
-        setNavDirection('deal');
+        setAnsweredCount(res.answeredCount || 0);
         setCurrentItemIdx(
           typeof res.currentItemIdx === 'number' ? res.currentItemIdx : res.currentCard?.itemOrder ?? 0
         );
@@ -282,13 +289,26 @@ export const ExamArenaPage: React.FC = () => {
         setFlashFeedback(res.currentCard?.feedback || null);
         cardStartMsRef.current = Date.now();
       } else {
-        setNavDirection('next');
         const loadedQs: ActiveQuestion[] = res.questions || [];
-        questionsRef.current = loadedQs;
-        setQuestions(loadedQs);
+        const pendingQueueMap = new Map(answerQueueRef.current.map((j) => [j.itemId, j]));
+        let extraQueuedUnanswered = 0;
+        const mergedQs = loadedQs.map((q) => {
+          const pending = pendingQueueMap.get(q.itemId);
+          if (!pending) return q;
+          if (!q.answered) extraQueuedUnanswered += 1;
+          return {
+            ...q,
+            selectedDisplayKey: pending.displayKey,
+            earnedScore: pending.sliderValue ?? q.earnedScore,
+            answered: true,
+          };
+        });
+        setAnsweredCount((res.answeredCount || 0) + extraQueuedUnanswered);
+        questionsRef.current = mergedQs;
+        setQuestions(mergedQs);
         setCurrentIdx((prev) => {
-          const safeIdx = Math.min(prev, Math.max(0, loadedQs.length - 1));
-          const q = loadedQs[safeIdx];
+          const safeIdx = Math.min(prev, Math.max(0, mergedQs.length - 1));
+          const q = mergedQs[safeIdx];
           setFlashFeedback(q?.feedback || null);
           return safeIdx;
         });
@@ -300,7 +320,7 @@ export const ExamArenaPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [attemptId, attemptNonce, nav]);
+  }, [attemptId, attemptNonce, nav, recoverAttemptNonce]);
 
   useEffect(() => {
     loadState();
@@ -351,11 +371,28 @@ export const ExamArenaPage: React.FC = () => {
   });
 
   const handleNextCard = useCallback(async () => {
+    if (advancingCardRef.current) return;
+    advancingCardRef.current = true;
+    setAdvancingCard(true);
     try {
-      const res = await apiFetch<{ completed: boolean }>(`/api/attempts/${attemptId}/next-card`, {
-        method: 'POST',
-        attemptNonce,
-      });
+      let res: { completed: boolean };
+      try {
+        res = await apiFetch<{ completed: boolean }>(`/api/attempts/${attemptId}/next-card`, {
+          method: 'POST',
+          attemptNonce: attemptNonceRef.current || attemptNonce,
+        });
+      } catch (e: any) {
+        if (e?.code === 'INVALID_NONCE') {
+          const rec = await recoverAttemptNonce();
+          if (rec.completed) return;
+          res = await apiFetch<{ completed: boolean }>(`/api/attempts/${attemptId}/next-card`, {
+            method: 'POST',
+            attemptNonce: rec.nonce || attemptNonceRef.current || attemptNonce,
+          });
+        } else {
+          throw e;
+        }
+      }
       if (res.completed) {
         updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
         soundEngine.stopArenaBgm();
@@ -367,8 +404,11 @@ export const ExamArenaPage: React.FC = () => {
     } catch (e: any) {
       setError(e.message || 'Gagal memuat kartu berikutnya');
       autoAdvanceLockRef.current = false;
+    } finally {
+      advancingCardRef.current = false;
+      setAdvancingCard(false);
     }
-  }, [attemptId, attemptNonce, nav, loadState]);
+  }, [attemptId, attemptNonce, nav, loadState, recoverAttemptNonce]);
 
   // Countdown tick, server timer sync & urgent SFX/VFX trigger
   useEffect(() => {
@@ -501,6 +541,10 @@ export const ExamArenaPage: React.FC = () => {
 
   const activeQuestion: ActiveQuestion | null =
     mode === 'flashcard' ? currentCard : viewPhase === 'ujian' ? questions[currentIdx] ?? null : null;
+
+  useEffect(() => {
+    activeItemIdRef.current = activeQuestion?.itemId ?? null;
+  }, [activeQuestion?.itemId]);
 
   // Reset per-question timer baseline across ALL exam modes (fixes >1h responseMs error)
   useEffect(() => {
@@ -676,28 +720,56 @@ export const ExamArenaPage: React.FC = () => {
     const runner = (async () => {
       let okAll = true;
       while (answerQueueRef.current.length > 0) {
-        const job = answerQueueRef.current[0];
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setQueueOfflinePaused(true);
+          okAll = false;
+          break;
+        }
+
+        const head = answerQueueRef.current[0];
+        if (!head) break;
+        const snap = { ...head };
         let delivered = false;
         let lastErr: any = null;
+        let recoveredNonceThisJob = false;
 
         for (let attempt = 0; attempt < 2; attempt += 1) {
           try {
             await apiFetch<any>(`/api/attempts/${attemptId}/answer`, {
               method: 'POST',
-              attemptNonce,
+              attemptNonce: attemptNonceRef.current || attemptNonce,
               body: JSON.stringify({
-                itemId: job.itemId,
-                selectedDisplayKey: job.displayKey,
-                ...(job.sliderValue !== undefined ? { sliderValue: job.sliderValue } : {}),
-                responseMs: job.responseMs,
+                itemId: snap.itemId,
+                selectedDisplayKey: snap.displayKey,
+                ...(snap.sliderValue !== undefined ? { sliderValue: snap.sliderValue } : {}),
+                responseMs: snap.responseMs,
               }),
             });
             delivered = true;
             break;
           } catch (e: any) {
             lastErr = e;
-            const isTransient = !e?.status || e.status >= 500;
-            if (attempt === 0 && isTransient) {
+            if (e?.code === 'INVALID_NONCE' && !recoveredNonceThisJob) {
+              recoveredNonceThisJob = true;
+              try {
+                const rec = await recoverAttemptNonce();
+                if (rec.completed) {
+                  answerQueueRef.current = [];
+                  setSyncingCount(0);
+                  setQueueOfflinePaused(false);
+                  return true;
+                }
+                if (rec.nonce) {
+                  attempt -= 1;
+                  continue;
+                }
+              } catch {
+                // fall through
+              }
+            }
+            const isTransient =
+              !e?.status || e.status === 0 || e.status >= 500 || e?.code === 'NETWORK_OFFLINE';
+            if (attempt === 0 && isTransient && (typeof navigator === 'undefined' || navigator.onLine)) {
               await new Promise((r) => window.setTimeout(r, 250));
               continue;
             }
@@ -706,20 +778,43 @@ export const ExamArenaPage: React.FC = () => {
         }
 
         if (delivered) {
-          answerQueueRef.current.shift();
+          if (
+            answerQueueRef.current[0]?.itemId === snap.itemId &&
+            answerQueueRef.current[0]?.version === snap.version
+          ) {
+            answerQueueRef.current.shift();
+          }
+          setQueueOfflinePaused(false);
           setSyncingCount(answerQueueRef.current.length);
         } else if (
           lastErr?.code === 'SUBTEST_EXPIRED' ||
           lastErr?.code === 'QUESTION_EXPIRED' ||
-          lastErr?.code === 'ATTEMPT_CLOSED'
+          lastErr?.code === 'ATTEMPT_CLOSED' ||
+          lastErr?.code === 'SUBTEST_LOCKED'
         ) {
           answerQueueRef.current = [];
           setSyncingCount(0);
+          setQueueOfflinePaused(false);
           okAll = false;
           await loadState();
           break;
+        } else if (
+          !lastErr?.status ||
+          lastErr.status === 0 ||
+          lastErr.status >= 500 ||
+          lastErr?.code === 'NETWORK_OFFLINE'
+        ) {
+          // Keep item queued so it flushes cleanly as soon as connectivity returns
+          setQueueOfflinePaused(true);
+          okAll = false;
+          break;
         } else {
-          answerQueueRef.current.shift();
+          if (
+            answerQueueRef.current[0]?.itemId === snap.itemId &&
+            answerQueueRef.current[0]?.version === snap.version
+          ) {
+            answerQueueRef.current.shift();
+          }
           setSyncingCount(answerQueueRef.current.length);
           okAll = false;
           setError(lastErr?.message || 'Gagal mengirim jawaban');
@@ -735,12 +830,30 @@ export const ExamArenaPage: React.FC = () => {
       flushPromiseRef.current = null;
       setSyncingCount(answerQueueRef.current.length);
     }
-  }, [attemptId, attemptNonce, loadState]);
+  }, [attemptId, attemptNonce, loadState, recoverAttemptNonce]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const retryQueue = () => {
+      if (navigator.onLine && answerQueueRef.current.length > 0 && !flushPromiseRef.current) {
+        void flushAnswerQueue();
+      }
+    };
+    window.addEventListener('online', retryQueue);
+    const interval = window.setInterval(retryQueue, 4000);
+    return () => {
+      window.removeEventListener('online', retryQueue);
+      window.clearInterval(interval);
+    };
+  }, [flushAnswerQueue]);
 
   const submitAnswer = useCallback(
     async (displayKey: string, sliderValue?: number) => {
       if (!activeQuestion || finishing) return;
-      const isProfileQ = activeQuestion.questionType === 'likert_dna' || activeQuestion.questionType === 'riasec_pair';
+      const targetItemId = activeQuestion.itemId;
+      const targetQuestionType = activeQuestion.questionType;
+      const targetSubCategory = activeQuestion.subCategory;
+      const isProfileQ = targetQuestionType === 'likert_dna' || targetQuestionType === 'riasec_pair';
       if (mode === 'flashcard' && flashFeedback) return;
       if (mode !== 'simulasi_penuh' && !isProfileQ && activeQuestion.answered) return;
 
@@ -750,22 +863,23 @@ export const ExamArenaPage: React.FC = () => {
           : undefined;
       const responseMs = Math.min(3_600_000, Math.max(0, Math.round(Date.now() - cardStartMsRef.current)));
 
-      // Simulasi Penuh: zero-delay optimistic update + serialized background FIFO sync
+      // Simulasi Penuh: zero-delay optimistic update + versioned FIFO background sync
       if (mode === 'simulasi_penuh') {
         if (viewPhase !== 'ujian') return;
         clearAdvanceTimer();
         setError('');
         soundEngine.playClick();
 
-        if (activeQuestion.questionType === 'likert_dna' && cleanSlider !== undefined) {
+        if (targetQuestionType === 'likert_dna' && cleanSlider !== undefined) {
           const hist = [...recentDnaValsRef.current, cleanSlider].slice(-5);
           recentDnaValsRef.current = hist;
           setDnaRepeatWarn(hist.length >= 5 && hist.every((v) => v === cleanSlider));
         }
 
         const baseQs = questionsRef.current.length > 0 ? questionsRef.current : questions;
+        const wasPreviouslyAnswered = Boolean(baseQs.find((q) => q.itemId === targetItemId)?.answered);
         const nextQs = baseQs.map((q) =>
-          q.itemId === activeQuestion.itemId
+          q.itemId === targetItemId
             ? {
                 ...q,
                 selectedDisplayKey: displayKey,
@@ -776,23 +890,28 @@ export const ExamArenaPage: React.FC = () => {
         );
         questionsRef.current = nextQs;
         setQuestions(nextQs);
-        if (!activeQuestion.answered) {
+        if (!wasPreviouslyAnswered) {
           setAnsweredCount((c) => c + 1);
         }
 
-        const existingQueued = answerQueueRef.current.find((j) => j.itemId === activeQuestion.itemId);
+        queueVersionRef.current += 1;
+        const nextVersion = queueVersionRef.current;
+        const existingQueued = answerQueueRef.current.find((j) => j.itemId === targetItemId);
         if (existingQueued) {
           existingQueued.displayKey = displayKey;
           existingQueued.sliderValue = cleanSlider;
           existingQueued.responseMs = responseMs;
+          existingQueued.version = nextVersion;
         } else {
           answerQueueRef.current.push({
-            itemId: activeQuestion.itemId,
+            itemId: targetItemId,
             displayKey,
             sliderValue: cleanSlider,
             responseMs,
+            version: nextVersion,
           });
         }
+        setQueueOfflinePaused(false);
         setSyncingCount(answerQueueRef.current.length);
         void flushAnswerQueue();
 
@@ -810,8 +929,7 @@ export const ExamArenaPage: React.FC = () => {
               ? currentIdx + 1
               : fallbackUnansweredIdx;
           if (targetIdx !== -1 && targetIdx !== currentIdx) {
-            setNavDirection(targetIdx > currentIdx ? 'next' : 'prev');
-            const delayMs = activeQuestion.subCategory === 'komparasi_angka' ? 40 : 75;
+            const delayMs = targetSubCategory === 'komparasi_angka' ? 40 : 75;
             advanceTimerRef.current = window.setTimeout(() => {
               advanceTimerRef.current = null;
               setCurrentIdx(targetIdx);
@@ -821,97 +939,105 @@ export const ExamArenaPage: React.FC = () => {
         return;
       }
 
-      // Flash Card & Practice Modes: instant optimistic highlight before server feedback arrives
-      if (submittingRef.current || submitting) return;
-      submittingRef.current = true;
-      setSubmitting(true);
-      setPendingChoice({ itemId: activeQuestion.itemId, key: displayKey });
+      // Flash Card & Practice Modes: per-item lock + instant optimistic highlight
+      if (inFlightItemsRef.current.has(targetItemId)) return;
+      inFlightItemsRef.current.add(targetItemId);
+      setInFlightItemIds(Array.from(inFlightItemsRef.current));
+      setPendingChoices((prev) => ({ ...prev, [targetItemId]: displayKey }));
       setError('');
       soundEngine.playClick();
 
-      try {
-        const res = await apiFetch<any>(`/api/attempts/${attemptId}/answer`, {
-          method: 'POST',
-          attemptNonce,
-          body: JSON.stringify({
-            itemId: activeQuestion.itemId,
-            selectedDisplayKey: displayKey,
-            ...(cleanSlider !== undefined ? { sliderValue: cleanSlider } : {}),
-            responseMs,
-          }),
-        });
+      const wasAnsweredBefore =
+        mode === 'flashcard'
+          ? Boolean(activeQuestion.answered)
+          : Boolean(questionsRef.current.find((q) => q.itemId === targetItemId)?.answered);
 
-        if (activeQuestion.questionType === 'likert_dna' && cleanSlider !== undefined) {
+      try {
+        const sendAnswer = (nonce: string) =>
+          apiFetch<any>(`/api/attempts/${attemptId}/answer`, {
+            method: 'POST',
+            attemptNonce: nonce,
+            body: JSON.stringify({
+              itemId: targetItemId,
+              selectedDisplayKey: displayKey,
+              ...(cleanSlider !== undefined ? { sliderValue: cleanSlider } : {}),
+              responseMs,
+            }),
+          });
+
+        let res: any;
+        try {
+          res = await sendAnswer(attemptNonceRef.current || attemptNonce);
+        } catch (firstErr: any) {
+          if (firstErr?.code === 'INVALID_NONCE') {
+            const rec = await recoverAttemptNonce();
+            if (rec.completed) return;
+            res = await sendAnswer(rec.nonce || attemptNonceRef.current || attemptNonce);
+          } else {
+            throw firstErr;
+          }
+        }
+
+        if (targetQuestionType === 'likert_dna' && cleanSlider !== undefined) {
           const hist = [...recentDnaValsRef.current, cleanSlider].slice(-5);
           recentDnaValsRef.current = hist;
           setDnaRepeatWarn(hist.length >= 5 && hist.every((v) => v === cleanSlider));
         }
 
+        const fb: QuestionFeedback = {
+          isCorrect: res.isCorrect,
+          isProfileItem: res.isProfileItem,
+          selectedDisplayKey: displayKey,
+          selectedText: res.selectedText || null,
+          correctDisplayKey: res.correctDisplayKey,
+          correctText: res.correctText || null,
+          earnedScore: res.earnedScore ?? 0,
+          maxScore: res.maxScore ?? 1,
+          displayOptionWeights: res.displayOptionWeights || null,
+          earnedPoints: res.earnedPoints || 0,
+          streakCurrent: res.streakCurrent || 0,
+          explanation: res.explanation || '',
+        };
+
         if (mode === 'flashcard') {
-          const fb: QuestionFeedback = {
-            isCorrect: res.isCorrect,
-            isProfileItem: res.isProfileItem,
-            selectedDisplayKey: displayKey,
-            selectedText: res.selectedText || null,
-            correctDisplayKey: res.correctDisplayKey,
-            correctText: res.correctText || null,
-            earnedScore: res.earnedScore ?? 0,
-            maxScore: res.maxScore ?? 1,
-            displayOptionWeights: res.displayOptionWeights || null,
-            earnedPoints: res.earnedPoints || 0,
-            streakCurrent: res.streakCurrent || 0,
-            explanation: res.explanation || '',
-          };
-          setCurrentCard((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  selectedDisplayKey: displayKey,
-                  earnedScore: cleanSlider ?? res.earnedScore ?? prev.earnedScore,
-                  answered: true,
-                  feedback: fb,
-                }
-              : prev
-          );
-          setFlashFeedback(fb);
+          if (activeItemIdRef.current === targetItemId) {
+            setCurrentCard((prev) =>
+              prev && prev.itemId === targetItemId
+                ? {
+                    ...prev,
+                    selectedDisplayKey: displayKey,
+                    earnedScore: cleanSlider ?? res.earnedScore ?? prev.earnedScore,
+                    answered: true,
+                    feedback: fb,
+                  }
+                : prev
+            );
+            setFlashFeedback(fb);
+          }
           setStreak(res.streakCurrent || 0);
           setPoints((p) => p + (res.earnedPoints || 0));
           setAnsweredCount((c) => c + 1);
           triggerAnswerEffects(res.isCorrect, res.isProfileItem, res.earnedPoints || 0, res.streakCurrent || 0);
         } else {
           // blitz_sprint / subtes_drill / review_salah
-          const fb: QuestionFeedback = {
-            isCorrect: res.isCorrect,
-            isProfileItem: res.isProfileItem,
-            selectedDisplayKey: displayKey,
-            selectedText: res.selectedText || null,
-            correctDisplayKey: res.correctDisplayKey,
-            correctText: res.correctText || null,
-            earnedScore: res.earnedScore ?? 0,
-            maxScore: res.maxScore ?? 1,
-            displayOptionWeights: res.displayOptionWeights || null,
-            earnedPoints: res.earnedPoints || 0,
-            streakCurrent: res.streakCurrent || 0,
-            explanation: res.explanation || '',
-          };
-          setQuestions((prev) => {
-            const next = prev.map((q) =>
-              q.itemId === activeQuestion.itemId
-                ? {
-                    ...q,
-                    selectedDisplayKey: displayKey,
-                    earnedScore: cleanSlider ?? res.earnedScore ?? q.earnedScore,
-                    answered: true,
-                    feedback: fb,
-                  }
-                : q
-            );
-            questionsRef.current = next;
-            return next;
-          });
-          setFlashFeedback(fb);
+          const nextQs = (questionsRef.current.length > 0 ? questionsRef.current : questions).map((q) =>
+            q.itemId === targetItemId
+              ? {
+                  ...q,
+                  selectedDisplayKey: displayKey,
+                  earnedScore: cleanSlider ?? res.earnedScore ?? q.earnedScore,
+                  answered: true,
+                  feedback: fb,
+                }
+              : q
+          );
+          questionsRef.current = nextQs;
+          setQuestions(nextQs);
+          if (activeItemIdRef.current === targetItemId) {
+            setFlashFeedback(fb);
+          }
           setStreak(res.streakCurrent || 0);
-          if (!activeQuestion.answered) {
+          if (!wasAnsweredBefore) {
             setPoints((p) => p + (res.earnedPoints || 0));
             setAnsweredCount((c) => c + 1);
           }
@@ -924,9 +1050,13 @@ export const ExamArenaPage: React.FC = () => {
           setError(e.message || 'Gagal mengirim jawaban');
         }
       } finally {
-        setPendingChoice(null);
-        submittingRef.current = false;
-        setSubmitting(false);
+        inFlightItemsRef.current.delete(targetItemId);
+        setInFlightItemIds(Array.from(inFlightItemsRef.current));
+        setPendingChoices((prev) => {
+          const next = { ...prev };
+          delete next[targetItemId];
+          return next;
+        });
       }
     },
     [
@@ -939,9 +1069,9 @@ export const ExamArenaPage: React.FC = () => {
       questions,
       flushAnswerQueue,
       currentIdx,
-      submitting,
       attemptId,
       attemptNonce,
+      recoverAttemptNonce,
       loadState,
       triggerAnswerEffects,
     ]
@@ -952,10 +1082,14 @@ export const ExamArenaPage: React.FC = () => {
     setSubmitting(true);
     setError('');
     try {
-      await flushAnswerQueue();
+      const flushed = await flushAnswerQueue();
+      if (!flushed || answerQueueRef.current.length > 0) {
+        setError('Sebagian jawaban masih menunggu koneksi untuk tersimpan. Pastikan internet aktif lalu coba lagi.');
+        return;
+      }
       const res = await apiFetch<{ completed: boolean }>(`/api/attempts/${attemptId}/next-subtest`, {
         method: 'POST',
-        attemptNonce,
+        attemptNonce: attemptNonceRef.current || attemptNonce,
       });
       if (res.completed) {
         updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
@@ -980,10 +1114,15 @@ export const ExamArenaPage: React.FC = () => {
     setFinishing(true);
     setError('');
     try {
-      await flushAnswerQueue();
+      const flushed = await flushAnswerQueue();
+      if (!flushed || answerQueueRef.current.length > 0) {
+        setError('Sebagian jawaban masih menunggu koneksi untuk tersimpan. Tunggu jaringan kembali lalu Akhiri lagi.');
+        setFinishing(false);
+        return;
+      }
       await apiFetch(`/api/attempts/${attemptId}/finish`, {
         method: 'POST',
-        attemptNonce,
+        attemptNonce: attemptNonceRef.current || attemptNonce,
       });
       updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
       soundEngine.stopArenaBgm();
@@ -1012,7 +1151,6 @@ export const ExamArenaPage: React.FC = () => {
         : currentIdx < questions.length - 1
         ? currentIdx + 1
         : 0;
-    setNavDirection(nextIdx >= currentIdx ? 'next' : 'prev');
     setCurrentIdx(nextIdx);
   };
 
@@ -1084,7 +1222,6 @@ export const ExamArenaPage: React.FC = () => {
           handleNextCard();
         } else if (mode !== 'flashcard' && currentIdx < questions.length - 1) {
           clearAdvanceTimer();
-          setNavDirection('next');
           setCurrentIdx((i) => i + 1);
         }
       }
@@ -1184,6 +1321,8 @@ export const ExamArenaPage: React.FC = () => {
 
   const isProfileQuestion =
     activeQuestion?.questionType === 'likert_dna' || activeQuestion?.questionType === 'riasec_pair';
+  const isItemSubmitting = Boolean(activeQuestion && inFlightItemIds.includes(activeQuestion.itemId));
+  const pendingKeyForActive = activeQuestion ? pendingChoices[activeQuestion.itemId] : undefined;
   const scorableLockedInPractice =
     mode !== 'simulasi_penuh' && !isProfileQuestion && Boolean(activeQuestion?.answered);
 
@@ -1624,8 +1763,14 @@ export const ExamArenaPage: React.FC = () => {
 
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {mode === 'simulasi_penuh' && syncingCount > 0 && (
-                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[11px] font-mono-num font-semibold text-[var(--accent-text)] whitespace-nowrap shrink-0">
-                  Menyimpan ({syncingCount})
+                <span
+                  className={`px-2 py-0.5 rounded-[var(--radius-xs)] border text-[11px] font-mono-num font-semibold whitespace-nowrap shrink-0 ${
+                    queueOfflinePaused
+                      ? 'bg-[var(--status-warning-soft)] border-[var(--status-warning-border)] text-[var(--status-warning-text)]'
+                      : 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-text)]'
+                  }`}
+                >
+                  {queueOfflinePaused ? `Antrean offline (${syncingCount})` : `Menyimpan (${syncingCount})`}
                 </span>
               )}
               <span className="px-2.5 py-1 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] font-mono-num font-bold text-[var(--text-primary)] shadow-[var(--shadow-sm)] whitespace-nowrap shrink-0">
@@ -1697,7 +1842,6 @@ export const ExamArenaPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       clearAdvanceTimer();
-                      setNavDirection(idx >= currentIdx ? 'next' : 'prev');
                       setCurrentIdx(idx);
                       setShowNavGrid(false);
                     }}
@@ -1725,19 +1869,11 @@ export const ExamArenaPage: React.FC = () => {
               isProfile={scorePop.isProfile}
             />
 
-            <section
-              key={activeQuestion.itemId}
-              className={`surface-panel shadow-[var(--shadow-md)] p-4 sm:p-6 space-y-5 select-none ${
-                mode === 'flashcard'
-                  ? 'flashcard-deal-in'
-                  : navDirection === 'prev'
-                  ? 'question-slide-prev'
-                  : 'question-slide-next'
-              }`}
-            >
+            <section className="surface-panel shadow-[var(--shadow-md)] p-4 sm:p-6 space-y-5 select-none">
               {activeQuestion.svgSpec && (
                 <div className="flex justify-center py-1">
                   <FiguralSvg
+                    key={activeQuestion.itemId}
                     spec={activeQuestion.svgSpec}
                     className={activeQuestion.svgSpec.kind === 'motif' ? 'w-36 h-36 sm:w-44 sm:h-44' : 'w-full'}
                   />
@@ -1768,7 +1904,7 @@ export const ExamArenaPage: React.FC = () => {
                       max={100}
                       step={1}
                       value={dnaSliderVal}
-                      disabled={submitting || (mode === 'flashcard' && Boolean(flashFeedback))}
+                      disabled={(mode !== 'simulasi_penuh' && isItemSubmitting) || (mode === 'flashcard' && Boolean(flashFeedback))}
                       onChange={(e) => setDnaSliderVal(Number(e.target.value))}
                       aria-label="Geser slider kesesuaian Talent DNA antara 0 hingga 100 persen"
                       className="w-full h-2.5 accent-[var(--myasn-pink)] cursor-pointer"
@@ -1791,7 +1927,7 @@ export const ExamArenaPage: React.FC = () => {
                       <button
                         key={preset.pct}
                         type="button"
-                        disabled={(mode !== 'simulasi_penuh' && submitting) || (mode === 'flashcard' && Boolean(flashFeedback))}
+                        disabled={(mode !== 'simulasi_penuh' && isItemSubmitting) || (mode === 'flashcard' && Boolean(flashFeedback))}
                         onClick={() => setDnaSliderVal(preset.pct)}
                         className={`py-2 px-1 rounded-[var(--radius-xs)] border text-center cursor-pointer touch-manipulation transition-colors duration-100 ${
                           dnaSliderVal === preset.pct
@@ -1817,11 +1953,11 @@ export const ExamArenaPage: React.FC = () => {
                     </span>
                     <button
                       type="button"
-                      disabled={finishing || (mode !== 'simulasi_penuh' && submitting) || (mode === 'flashcard' && Boolean(flashFeedback))}
+                      disabled={finishing || (mode !== 'simulasi_penuh' && isItemSubmitting) || (mode === 'flashcard' && Boolean(flashFeedback))}
                       onClick={() => submitAnswer(dnaToBucketKey(dnaSliderVal), dnaSliderVal)}
                       className="btn btn-primary btn-sm touch-manipulation"
                     >
-                      {mode !== 'simulasi_penuh' && submitting ? 'Menyimpan...' : activeQuestion.answered ? 'Ubah & Simpan' : 'Simpan Jawaban'}
+                      {mode !== 'simulasi_penuh' && isItemSubmitting ? 'Menyimpan...' : activeQuestion.answered ? 'Ubah & Simpan' : 'Simpan Jawaban'}
                     </button>
                   </div>
                 </div>
@@ -1838,8 +1974,7 @@ export const ExamArenaPage: React.FC = () => {
                   }
                 >
                   {activeQuestion.options.map((opt) => {
-                    const isPendingSelected =
-                      pendingChoice?.itemId === activeQuestion.itemId && pendingChoice.key === opt.key;
+                    const isPendingSelected = pendingKeyForActive === opt.key;
                     const isSelected = activeQuestion.selectedDisplayKey === opt.key || isPendingSelected;
                     const isRevealedCorrect =
                       flashFeedback && !flashFeedback.isProfileItem && flashFeedback.correctDisplayKey === opt.key;
@@ -1891,7 +2026,7 @@ export const ExamArenaPage: React.FC = () => {
                         type="button"
                         disabled={
                           finishing ||
-                          (mode !== 'simulasi_penuh' && submitting) ||
+                          (mode !== 'simulasi_penuh' && isItemSubmitting) ||
                           (mode === 'flashcard' && Boolean(flashFeedback)) ||
                           scorableLockedInPractice
                         }
@@ -2062,14 +2197,13 @@ export const ExamArenaPage: React.FC = () => {
                   {/* Inline Quick Advance inside Feedback Card (desktop/tablet; mobile uses sticky bottom bar) */}
                   <div className="hidden sm:flex flex-wrap items-center justify-end gap-2 pt-1">
                     {mode === 'flashcard' ? (
-                      <button type="button" onClick={handleNextCard} className="btn btn-primary btn-sm">
-                        Kartu Berikutnya <ChevronRightIcon className="w-4 h-4" />
+                      <button type="button" disabled={advancingCard} onClick={handleNextCard} className="btn btn-primary btn-sm">
+                        {advancingCard ? 'Memuat...' : 'Kartu Berikutnya'} <ChevronRightIcon className="w-4 h-4" />
                       </button>
                     ) : currentIdx < questions.length - 1 ? (
                       <button
                         type="button"
                         onClick={() => {
-                          setNavDirection('next');
                           setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
                         }}
                         className="btn btn-primary btn-sm"
@@ -2269,10 +2403,11 @@ export const ExamArenaPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  disabled={advancingCard || isItemSubmitting}
                   onClick={handleNextCard}
                   className="btn btn-primary btn-sm w-full sm:w-auto"
                 >
-                  {flashFeedback ? 'Kartu Berikutnya' : 'Lewati Kartu'}
+                  {advancingCard ? 'Memuat...' : flashFeedback ? 'Kartu Berikutnya' : 'Lewati Kartu'}
                   <ChevronRightIcon className="w-4 h-4" />
                 </button>
               </>
@@ -2284,7 +2419,6 @@ export const ExamArenaPage: React.FC = () => {
                     disabled={currentIdx === 0}
                     onClick={() => {
                       clearAdvanceTimer();
-                      setNavDirection('prev');
                       setCurrentIdx((i) => Math.max(0, i - 1));
                     }}
                     className="btn btn-secondary btn-sm px-2.5 sm:px-3.5"
@@ -2315,7 +2449,6 @@ export const ExamArenaPage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         clearAdvanceTimer();
-                        setNavDirection('next');
                         setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
                       }}
                       className="btn btn-ink btn-sm px-2.5 sm:px-3.5"
@@ -2335,7 +2468,6 @@ export const ExamArenaPage: React.FC = () => {
                   type="button"
                   disabled={currentIdx === 0}
                   onClick={() => {
-                    setNavDirection('prev');
                     setCurrentIdx((i) => Math.max(0, i - 1));
                   }}
                   className="btn btn-secondary btn-sm"
@@ -2347,7 +2479,6 @@ export const ExamArenaPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setNavDirection('next');
                       setCurrentIdx((i) => Math.min(questions.length - 1, i + 1));
                     }}
                     className="btn btn-ink btn-sm"

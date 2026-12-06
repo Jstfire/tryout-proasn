@@ -7,6 +7,7 @@ import {
   saveOfflineBank,
   type OfflineBankMeta,
 } from '../lib/offlineStore';
+import { loadCachedAuthUser } from '../lib/authPersistence';
 import { syncPendingOfflineAttempts } from '../lib/offlineSync';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -29,6 +30,7 @@ interface PwaContextValue {
   pendingSyncCount: number;
   syncingResults: boolean;
   lastSyncedCount: number;
+  lastSyncedGuestCount: number;
   syncNeedsLogin: boolean;
   syncResultsError: string;
   syncPendingResults: () => Promise<void>;
@@ -49,6 +51,7 @@ const PwaContext = createContext<PwaContextValue>({
   pendingSyncCount: 0,
   syncingResults: false,
   lastSyncedCount: 0,
+  lastSyncedGuestCount: 0,
   syncNeedsLogin: false,
   syncResultsError: '',
   syncPendingResults: async () => {},
@@ -90,13 +93,17 @@ export const PwaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncingResults, setSyncingResults] = useState(false);
   const [lastSyncedCount, setLastSyncedCount] = useState(0);
+  const [lastSyncedGuestCount, setLastSyncedGuestCount] = useState(0);
   const [syncNeedsLogin, setSyncNeedsLogin] = useState(false);
   const [syncResultsError, setSyncResultsError] = useState('');
 
   const isIosInstallable = detectIosSafari(isStandalone);
 
   const refreshPendingCount = useCallback(async () => {
-    const list = await listUnsyncedOfflineAttempts();
+    const cachedUser = await loadCachedAuthUser();
+    const list = await listUnsyncedOfflineAttempts(
+      cachedUser?.id ? { userId: cachedUser.id, includeGuest: false } : { userId: null, includeGuest: true }
+    );
     setPendingSyncCount(list.length);
     return list.length;
   }, []);
@@ -108,12 +115,17 @@ export const PwaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setSyncingResults(true);
     try {
-      const summary = await syncPendingOfflineAttempts();
+      const cachedUser = await loadCachedAuthUser();
+      const summary = await syncPendingOfflineAttempts({ currentUserId: cachedUser?.id ?? null });
       await refreshPendingCount();
       setSyncNeedsLogin(summary.needsLogin);
       setSyncResultsError(summary.error || '');
-      if (summary.synced > 0) {
-        setLastSyncedCount((prev) => prev + summary.synced);
+      const userSynced = Math.max(0, summary.synced - summary.syncedGuest);
+      if (userSynced > 0) {
+        setLastSyncedCount((prev) => prev + userSynced);
+      }
+      if (summary.syncedGuest > 0) {
+        setLastSyncedGuestCount((prev) => prev + summary.syncedGuest);
       }
     } finally {
       setSyncingResults(false);
@@ -124,6 +136,9 @@ export const PwaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (force = false) => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         if (force) setSyncError('Koneksi internet diperlukan untuk mengunduh bank soal.');
+        return;
+      }
+      if (!force && typeof window !== 'undefined' && window.location.pathname.includes('/exam/')) {
         return;
       }
       setSyncingBank(true);
@@ -197,11 +212,18 @@ export const PwaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       });
     };
-    const onAuthChanged = () => {
+    const onAuthChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ userId?: string | null }>).detail;
       setSyncNeedsLogin(false);
-      if (navigator.onLine) {
-        void syncPendingResults();
+      if (!detail?.userId) {
+        setLastSyncedCount(0);
+        setLastSyncedGuestCount(0);
       }
+      void refreshPendingCount().then((count) => {
+        if (count > 0 && navigator.onLine) {
+          void syncPendingResults();
+        }
+      });
     };
     const onGuestClaimed = () => {
       void refreshPendingCount();
@@ -309,6 +331,7 @@ export const PwaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pendingSyncCount,
         syncingResults,
         lastSyncedCount,
+        lastSyncedGuestCount,
         syncNeedsLogin,
         syncResultsError,
         syncPendingResults,

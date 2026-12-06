@@ -6,11 +6,10 @@ import { apiFetch } from '../lib/api';
 import {
   getAllKnownGuestTokens,
   isGuestAttemptDismissedForUser,
-  loadLocalGuestAttempts,
   markGuestAttemptsDismissedForUser,
   removeLocalGuestAttempts,
 } from '../lib/guestPersistence';
-import { listUnsyncedOfflineAttempts } from '../lib/offlineStore';
+import { listUnsyncedOfflineAttempts, markOfflineAttemptSynced } from '../lib/offlineStore';
 import { syncPendingOfflineAttempts } from '../lib/offlineSync';
 import type { GuestClaimCandidate } from '../lib/types';
 import { CheckCircleIcon, CheckIcon, ShieldCheckIcon } from './Icons';
@@ -60,20 +59,18 @@ export const GuestClaimModal: React.FC = () => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
       const guestTokens = getAllKnownGuestTokens();
-      const localAttempts = loadLocalGuestAttempts();
-      const localIds = localAttempts.filter((a) => !a.attemptId.startsWith('off_att_')).map((a) => a.attemptId);
 
-      const offlineUnsynced = await listUnsyncedOfflineAttempts().catch(() => []);
+      const offlineUnsynced = await listUnsyncedOfflineAttempts({ userId: null, includeGuest: true }).catch(() => []);
       const offlineGuest = offlineUnsynced.filter((a) => a.user_id === null && a.answered_count > 0);
 
-      if (guestTokens.length === 0 && localIds.length === 0 && offlineGuest.length === 0) {
+      if (guestTokens.length === 0 && offlineGuest.length === 0) {
         return;
       }
 
       const combined: GuestClaimCandidate[] = [];
       const seen = new Set<string>();
 
-      if (guestTokens.length > 0 || localIds.length > 0) {
+      if (guestTokens.length > 0) {
         try {
           const res = await apiFetch<{
             ok: boolean;
@@ -95,7 +92,7 @@ export const GuestClaimModal: React.FC = () => {
             }>;
           }>('/api/attempts/guest-claim/preview', {
             method: 'POST',
-            body: JSON.stringify({ guestTokens, attemptIds: localIds }),
+            body: JSON.stringify({ guestTokens }),
           });
 
           for (const a of res.attempts || []) {
@@ -208,6 +205,8 @@ export const GuestClaimModal: React.FC = () => {
 
     try {
       let claimedTotal = 0;
+      const succeededIds = new Set<string>();
+      const failureMessages: string[] = [];
 
       if (onlineIds.length > 0) {
         const res = await apiFetch<{ ok: boolean; claimedIds: string[] }>('/api/attempts/guest-claim', {
@@ -218,6 +217,12 @@ export const GuestClaimModal: React.FC = () => {
           }),
         });
         const doneOnline = res.claimedIds || [];
+        for (const id of doneOnline) {
+          succeededIds.add(id);
+          if (id.startsWith('off_att_')) {
+            await markOfflineAttemptSynced(id, Date.now(), { userId: user.id, syncedAsGuest: false });
+          }
+        }
         claimedTotal += doneOnline.length;
         removeLocalGuestAttempts(doneOnline);
       }
@@ -226,9 +231,37 @@ export const GuestClaimModal: React.FC = () => {
         const syncRes = await syncPendingOfflineAttempts({
           includeGuestOffline: true,
           onlyAttemptIds: offlineIds,
+          currentUserId: user.id,
         });
-        claimedTotal += syncRes.synced + syncRes.alreadySynced;
-        removeLocalGuestAttempts(offlineIds);
+        for (const id of syncRes.syncedIds) {
+          succeededIds.add(id);
+        }
+        claimedTotal += syncRes.syncedIds.length;
+        if (syncRes.syncedIds.length > 0) {
+          removeLocalGuestAttempts(syncRes.syncedIds);
+        }
+        if (syncRes.failedIds.length > 0 || syncRes.error || syncRes.offline || syncRes.needsLogin) {
+          failureMessages.push(
+            syncRes.error ||
+              (syncRes.offline
+                ? 'Koneksi terputus saat mengunggah hasil offline. Hubungkan internet lalu coba lagi.'
+                : syncRes.needsLogin
+                ? 'Sesi login berakhir. Silakan muat ulang atau login kembali.'
+                : 'Sebagian hasil offline gagal disimpan ke akun.')
+          );
+        }
+      }
+
+      if (failureMessages.length > 0) {
+        const remaining = candidates.filter((c) => !succeededIds.has(c.id));
+        setCandidates(remaining);
+        setSelectedIds(new Set(remaining.filter((c) => selectedIds.has(c.id)).map((c) => c.id)));
+        if (claimedTotal > 0) {
+          await refreshUser().catch(() => {});
+          window.dispatchEvent(new CustomEvent('proasn:guest-claimed', { detail: { count: claimedTotal } }));
+        }
+        setError(failureMessages.join(' '));
+        return;
       }
 
       if (unselectedIds.length > 0) {
@@ -361,7 +394,7 @@ export const GuestClaimModal: React.FC = () => {
                           <span>{c.answeredCount}/{c.totalQuestions} dijawab</span>
                           <span>|</span>
                           <span>{formatDateTimeShort(c.finishedAt || c.startedAt)}</span>
-                          {c.source === 'offline' && (
+                          {(c.source === 'offline' || c.id.startsWith('off_att_')) && (
                             <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] font-semibold whitespace-nowrap shrink-0">
                               Offline
                             </span>

@@ -65,7 +65,12 @@ const AnswerSchema = z.object({
     .transform((v) => v.toUpperCase())
     .pipe(z.enum(['A', 'B', 'C', 'D', 'E', 'F'])),
   sliderValue: z.preprocess(
-    (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : v),
+    (v) => {
+      if (v === null || v === undefined || v === '') return undefined;
+      const n = typeof v === 'number' ? v : Number(v);
+      if (!Number.isFinite(n)) return undefined;
+      return Math.min(100, Math.max(0, Math.round(n)));
+    },
     z.number().int().min(0).max(100).optional()
   ),
   responseMs: z.preprocess(
@@ -1898,6 +1903,8 @@ examRoutes.get('/attempts/:id/result', async (c) => {
   return c.json({
     ok: true,
     isGuest: !attempt.user_id,
+    isOffline: attempt.id.startsWith('off_att_'),
+    syncedAt: attempt.id.startsWith('off_att_') ? (attempt.finished_at ?? attempt.started_at) : null,
     isAdminView,
     isProvisional,
     isArchived,
@@ -1941,21 +1948,56 @@ examRoutes.get('/attempts/:id/result', async (c) => {
   });
 });
 
+const normalizeOptionalDisplayKey = (v: unknown): unknown => {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== 'string') return v;
+  const trimmed = v.trim().toUpperCase();
+  if (!trimmed) return null;
+  return ['A', 'B', 'C', 'D', 'E', 'F'].includes(trimmed) ? trimmed : null;
+};
+
+const roundOptionalInt = (v: unknown): unknown => {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number' && Number.isFinite(v)) return Math.round(v);
+  return v;
+};
+
 const SyncOfflineSchema = z.object({
   clientAttemptId: z.string().regex(/^off_att_[a-zA-Z0-9_-]{4,64}$/),
+  asGuest: z.boolean().optional(),
+  guestName: z.string().max(60).nullable().optional(),
+  guestTokens: z.array(z.string().max(100)).max(20).optional(),
+  finishReason: z.enum(['manual', 'subtest_complete', 'auto_expired', 'offline_sync']).optional(),
   mode: z.enum(['simulasi_penuh', 'flashcard', 'subtes_drill', 'blitz_sprint', 'review_salah']),
   setId: z.enum(['set_1', 'set_2', 'set_3', 'set_4', 'set_5']).nullable().optional(),
   subtestFilter: z.string().max(40).nullable().optional(),
-  startedAt: z.number().int().min(1_600_000_000_000).max(4_100_000_000_000),
-  finishedAt: z.number().int().min(1_600_000_000_000).max(4_100_000_000_000).nullable().optional(),
-  violationCount: z.number().int().min(0).max(1000).optional(),
+  startedAt: z.preprocess(
+    (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : v),
+    z.number().int().min(1_600_000_000_000).max(4_100_000_000_000)
+  ),
+  finishedAt: z.preprocess(
+    roundOptionalInt,
+    z.number().int().min(1_600_000_000_000).max(4_100_000_000_000).nullable().optional()
+  ),
+  violationCount: z.preprocess(
+    (v) => {
+      if (v === null || v === undefined || v === '') return undefined;
+      const n = typeof v === 'number' ? v : Number(v);
+      if (!Number.isFinite(n)) return undefined;
+      return Math.min(1000, Math.max(0, Math.round(n)));
+    },
+    z.number().int().min(0).max(1000).optional()
+  ),
   integrityEvents: z
     .array(
       z.object({
         id: z.string().max(64).optional(),
         event_type: z.string().max(40),
         detail: z.string().max(200).nullable().optional(),
-        created_at: z.number().int(),
+        created_at: z.preprocess(
+          (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : v),
+          z.number().int()
+        ),
       })
     )
     .max(50)
@@ -1971,9 +2013,9 @@ const SyncOfflineSchema = z.object({
         question_count: z.number().int().min(0).max(1000),
         duration_sec: z.number().int().min(0).max(86400),
         status: z.string().max(24),
-        started_at: z.number().int().nullable().optional(),
-        deadline_at: z.number().int().nullable().optional(),
-        completed_at: z.number().int().nullable().optional(),
+        started_at: z.preprocess(roundOptionalInt, z.number().int().nullable().optional()),
+        deadline_at: z.preprocess(roundOptionalInt, z.number().int().nullable().optional()),
+        completed_at: z.preprocess(roundOptionalInt, z.number().int().nullable().optional()),
       })
     )
     .min(1)
@@ -1986,13 +2028,35 @@ const SyncOfflineSchema = z.object({
         item_order: z.number().int().min(0).max(1000),
         question_id: z.string().min(1).max(64),
         option_map_json: z.string().max(500).optional(),
-        selected_display_key: z.enum(['A', 'B', 'C', 'D', 'E', 'F']).nullable().optional(),
-        selected_canonical_key: z.enum(['A', 'B', 'C', 'D', 'E', 'F']).nullable().optional(),
-        slider_value: z.number().int().min(0).max(100).nullable().optional(),
-        response_ms: z.number().int().min(0).max(3_600_000).nullable().optional(),
-        served_at: z.number().int().nullable().optional(),
-        expires_at: z.number().int().nullable().optional(),
-        answered_at: z.number().int().nullable().optional(),
+        selected_display_key: z.preprocess(
+          normalizeOptionalDisplayKey,
+          z.enum(['A', 'B', 'C', 'D', 'E', 'F']).nullable().optional()
+        ),
+        selected_canonical_key: z.preprocess(
+          normalizeOptionalDisplayKey,
+          z.enum(['A', 'B', 'C', 'D', 'E', 'F']).nullable().optional()
+        ),
+        slider_value: z.preprocess(
+          (v) => {
+            if (v === null || v === undefined || v === '') return null;
+            const n = typeof v === 'number' ? v : Number(v);
+            if (!Number.isFinite(n)) return null;
+            return Math.min(100, Math.max(0, Math.round(n)));
+          },
+          z.number().int().min(0).max(100).nullable().optional()
+        ),
+        response_ms: z.preprocess(
+          (v) => {
+            if (v === null || v === undefined || v === '') return null;
+            const n = typeof v === 'number' ? v : Number(v);
+            if (!Number.isFinite(n)) return null;
+            return Math.min(3_600_000, Math.max(0, Math.round(n)));
+          },
+          z.number().int().min(0).max(3_600_000).nullable().optional()
+        ),
+        served_at: z.preprocess(roundOptionalInt, z.number().int().nullable().optional()),
+        expires_at: z.preprocess(roundOptionalInt, z.number().int().nullable().optional()),
+        answered_at: z.preprocess(roundOptionalInt, z.number().int().nullable().optional()),
       })
     )
     .min(1)
@@ -2003,38 +2067,152 @@ const SyncOfflineSchema = z.object({
 examRoutes.post('/attempts/sync-offline', async (c) => {
   const auth = c.get('auth');
   const user = auth.user;
-  if (!user) {
+  const body = await c.req.json().catch(() => null);
+  const wantsGuestSync = Boolean(
+    !user && body && typeof body === 'object' && !Array.isArray(body) && (body as Record<string, unknown>).asGuest === true
+  );
+  if (!user && !wantsGuestSync) {
     return c.json({ ok: false, error: 'Login diperlukan untuk menyinkronkan hasil latihan offline' }, 401);
   }
 
-  const rl = await checkRateLimit(c.env, `sync-offline:${user.id}`, 30, 600_000);
+  const rlKey = user ? `sync-offline:${user.id}` : `sync-offline-guest:${c.get('clientIp')}`;
+  const rlMax = user ? 30 : 20;
+  const rl = await checkRateLimit(c.env, rlKey, rlMax, 600_000);
   if (!rl.allowed) {
     return c.json({ ok: false, error: 'Terlalu sering sinkronisasi, coba beberapa menit lagi' }, 429);
   }
 
-  const body = await c.req.json().catch(() => null);
   const parsed = SyncOfflineSchema.safeParse(body);
   if (!parsed.success) {
     return c.json({ ok: false, error: 'Payload sinkronisasi offline tidak valid' }, 400);
   }
 
   const data = parsed.data;
+  const guestOwner = user ? null : await resolveOwnerCondition(c, true);
   const { attempt: existing } = await storeRpc<{ attempt: StoredAttempt | null }>(c.env, 'getAttempt', {
     id: data.clientAttemptId,
   });
+
   if (existing) {
-    if (existing.user_id && existing.user_id !== user.id) {
-      return c.json({ ok: false, error: 'Attempt ID sudah dimiliki akun lain' }, 403);
+    if (user) {
+      if (existing.user_id && existing.user_id !== user.id) {
+        return c.json({ ok: false, error: 'Attempt ID sudah dimiliki akun lain' }, 403);
+      }
+      if (existing.user_id === user.id) {
+        return c.json({
+          ok: true,
+          alreadySynced: true,
+          isGuest: false,
+          ownerUserId: user.id,
+          attemptId: existing.id,
+          syncedAt: existing.finished_at ?? Date.now(),
+          scoreOverall: existing.score_overall,
+          jpmPercent: existing.jpm_percent,
+          jpmCategory: existing.jpm_category,
+          pointsTotal: existing.points_total,
+        });
+      }
+      // Transfer existing Guest-synced offline attempt into logged-in user atomically
+      const hashes = await collectGuestTokenHashes(c, data.guestTokens);
+      if (!existing.guest_token_hash || !hashes.includes(existing.guest_token_hash)) {
+        return c.json({ ok: false, error: 'Token guest tidak cocok untuk memindahkan hasil ini ke akun Anda' }, 403);
+      }
+      const nowClaim = Date.now();
+      const recomputedReports: Record<string, ReturnType<typeof computeMyAsnReport>> = {};
+      if (user.jenjang_target && user.jenjang_target !== 'Ahli Pertama' && existing.status === 'completed') {
+        const bank = await getQuestionBank(c.env.DB);
+        const isFlash = existing.mode === 'flashcard';
+        const scoredRows: ScoredAnswerRow[] = [];
+        for (const it of existing.items) {
+          if (
+            isFlash &&
+            !(it.answered_at !== null || (it.served_at !== null && it.expires_at !== null && it.expires_at < nowClaim))
+          ) {
+            continue;
+          }
+          const q = bank.byId.get(it.question_id);
+          if (!q) continue;
+          scoredRows.push({
+            question_id: q.id,
+            section_code: q.section_code,
+            sub_category: q.sub_category,
+            competency_tag: q.competency_tag,
+            question_type: q.question_type,
+            selected_canonical_key: it.selected_canonical_key,
+            option_weights_json: q.option_weights_json,
+            is_correct: it.is_correct,
+            earned_score: it.earned_score,
+            max_score: it.max_score,
+            response_ms: it.response_ms,
+          });
+        }
+        if (scoredRows.length > 0) {
+          recomputedReports[existing.id] = computeMyAsnReport(scoredRows, user.jenjang_target);
+        }
+      }
+      const claimRes = await storeRpc<{
+        ok: boolean;
+        error?: string;
+        claimedIds?: string[];
+        xpAdded?: number;
+      }>(c.env, 'claimGuestAttempts', {
+        userId: user.id,
+        attemptIds: [existing.id],
+        allowedGuestTokenHashes: hashes,
+        recomputedReports,
+        now: nowClaim,
+      });
+      if (!claimRes.ok || !(claimRes.claimedIds || []).includes(existing.id)) {
+        return c.json({ ok: false, error: claimRes.error || 'Gagal memindahkan hasil Guest ke akun' }, 400);
+      }
+      const { attempt: updated } = await storeRpc<{ attempt: StoredAttempt | null }>(c.env, 'getAttempt', {
+        id: existing.id,
+      });
+      const outAtt = updated || existing;
+      return c.json({
+        ok: true,
+        alreadySynced: false,
+        claimedFromGuest: true,
+        isGuest: false,
+        ownerUserId: user.id,
+        attemptId: outAtt.id,
+        syncedAt: outAtt.finished_at ?? nowClaim,
+        scoreOverall: outAtt.score_overall,
+        jpmPercent: outAtt.jpm_percent,
+        jpmCategory: outAtt.jpm_category,
+        pointsTotal: outAtt.points_total,
+        xpAwarded: claimRes.xpAdded || 0,
+      });
     }
+
+    // Guest idempotent check
+    if (existing.user_id !== null) {
+      return c.json({ ok: false, error: 'Attempt ID sudah dimiliki akun terdaftar' }, 403);
+    }
+    const hashes = await collectGuestTokenHashes(c, data.guestTokens);
+    const ownerMatch = Boolean(
+      existing.guest_token_hash &&
+        ((guestOwner?.guestTokenHash && existing.guest_token_hash === guestOwner.guestTokenHash) ||
+          hashes.includes(existing.guest_token_hash))
+    );
+    if (!ownerMatch) {
+      return c.json({ ok: false, error: 'Attempt ID sudah terdaftar untuk sesi Guest lain' }, 403);
+    }
+    const resolvedName = resolveGuestDisplayName(existing.guest_name, existing.guest_token_hash || existing.id);
     return c.json({
       ok: true,
       alreadySynced: true,
+      isGuest: true,
+      ownerUserId: null,
       attemptId: existing.id,
       syncedAt: existing.finished_at ?? Date.now(),
+      guestToken: guestOwner?.rawGuestToken ?? undefined,
+      guestName: resolvedName,
       scoreOverall: existing.score_overall,
       jpmPercent: existing.jpm_percent,
       jpmCategory: existing.jpm_category,
       pointsTotal: existing.points_total,
+      xpAwarded: 0,
     });
   }
 
@@ -2042,8 +2220,6 @@ examRoutes.post('/attempts/sync-offline', async (c) => {
   const subtestById = new Map(bank.subtests.map((s) => [s.id, s]));
   const now = Date.now();
   const regradedItems: StoredAttemptItem[] = [];
-  let streakCurrent = 0;
-  let streakBest = 0;
 
   for (const rawItem of data.items) {
     const q = bank.byId.get(rawItem.question_id);
@@ -2116,13 +2292,6 @@ examRoutes.post('/attempts/sync-offline', async (c) => {
           earnedPoints = 100 + speedBonus;
         }
       }
-
-      if (isCorrect === 1) {
-        streakCurrent += 1;
-        streakBest = Math.max(streakBest, streakCurrent);
-      } else if (isCorrect === 0) {
-        streakCurrent = 0;
-      }
     }
 
     regradedItems.push({
@@ -2146,6 +2315,22 @@ examRoutes.post('/attempts/sync-offline', async (c) => {
 
   if (regradedItems.length === 0) {
     return c.json({ ok: false, error: 'Tidak ada butir soal valid pada data sinkronisasi' }, 400);
+  }
+
+  // Compute streaks strictly in chronological answer order
+  let streakCurrent = 0;
+  let streakBest = 0;
+  const chronoAnswered = regradedItems
+    .filter((it) => it.answered_at !== null)
+    .slice()
+    .sort((a, b) => (a.answered_at ?? 0) - (b.answered_at ?? 0) || a.subtest_idx - b.subtest_idx || a.item_order - b.item_order);
+  for (const it of chronoAnswered) {
+    if (it.is_correct === 1) {
+      streakCurrent += 1;
+      streakBest = Math.max(streakBest, streakCurrent);
+    } else if (it.is_correct === 0) {
+      streakCurrent = 0;
+    }
   }
 
   const normalizedSubtests: StoredSubtest[] = data.subtests.map((s) => ({
@@ -2173,10 +2358,12 @@ examRoutes.post('/attempts/sync-offline', async (c) => {
       : vCount >= 5
       ? 'warning'
       : 'clean';
+  const resolvedGuestName = user ? null : sanitizeGuestName(data.guestName) || generateRandomGuestName();
   const draftAttempt: StoredAttempt = {
     id: data.clientAttemptId,
-    user_id: user.id,
-    guest_token_hash: null,
+    user_id: user ? user.id : null,
+    guest_token_hash: user ? null : guestOwner!.guestTokenHash,
+    guest_name: resolvedGuestName,
     mode: data.mode,
     set_id: data.setId ?? null,
     subtest_filter: data.subtestFilter ?? null,
@@ -2218,45 +2405,50 @@ examRoutes.post('/attempts/sync-offline', async (c) => {
 
   const finalized = await finalizeAttempt(c.env, bank, draftAttempt, {
     finishedAt: data.finishedAt ?? now,
-    finishReason: 'offline_sync',
+    finishReason: data.finishReason ?? 'offline_sync',
   });
 
-  const bookmarkSet = new Set(data.bookmarks ?? []);
-  const progressEntries: Array<{ questionId: string; isCorrect: number | null; bookmark?: boolean }> = [];
-  const seenQ = new Set<string>();
-  for (const it of finalized.items) {
-    if (it.answered_at !== null && it.is_correct !== null) {
-      seenQ.add(it.question_id);
-      progressEntries.push({
-        questionId: it.question_id,
-        isCorrect: it.is_correct,
-        bookmark: bookmarkSet.has(it.question_id) ? true : undefined,
-      });
+  if (user) {
+    const bookmarkSet = new Set(data.bookmarks ?? []);
+    const progressEntries: Array<{ questionId: string; isCorrect: number | null; bookmark?: boolean }> = [];
+    const seenQ = new Set<string>();
+    for (const it of finalized.items) {
+      if (it.answered_at !== null && it.is_correct !== null) {
+        seenQ.add(it.question_id);
+        progressEntries.push({
+          questionId: it.question_id,
+          isCorrect: it.is_correct,
+          bookmark: bookmarkSet.has(it.question_id) ? true : undefined,
+        });
+      }
     }
-  }
-  for (const bmQid of bookmarkSet) {
-    if (!seenQ.has(bmQid) && bank.byId.has(bmQid)) {
-      progressEntries.push({ questionId: bmQid, isCorrect: null, bookmark: true });
+    for (const bmQid of bookmarkSet) {
+      if (!seenQ.has(bmQid) && bank.byId.has(bmQid)) {
+        progressEntries.push({ questionId: bmQid, isCorrect: null, bookmark: true });
+      }
     }
-  }
-  if (progressEntries.length > 0) {
-    await storeRpc(c.env, 'recordQuestionProgressBatch', {
-      userId: user.id,
-      entries: progressEntries,
-      now,
-    }).catch(() => {});
+    if (progressEntries.length > 0) {
+      await storeRpc(c.env, 'recordQuestionProgressBatch', {
+        userId: user.id,
+        entries: progressEntries,
+        now,
+      }).catch(() => {});
+    }
   }
 
   return c.json({
     ok: true,
     alreadySynced: false,
+    isGuest: !user,
+    ownerUserId: user?.id ?? null,
     attemptId: finalized.id,
     syncedAt: finalized.finished_at ?? now,
+    ...(user ? {} : { guestToken: guestOwner?.rawGuestToken ?? undefined, guestName: resolvedGuestName }),
     scoreOverall: finalized.score_overall,
     jpmPercent: finalized.jpm_percent,
     jpmCategory: finalized.jpm_category,
     pointsTotal: finalized.points_total,
-    xpAwarded: finalized.integrity_status !== 'flagged' ? Math.max(10, finalized.points_total) : 0,
+    xpAwarded: user && finalized.answered_count > 0 && finalized.integrity_status !== 'flagged' ? Math.max(10, finalized.points_total) : 0,
   });
 });
 
