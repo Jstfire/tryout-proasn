@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { apiFetch, saveAttemptNonce } from '../lib/api';
+import { apiFetch, formatDurationClock, saveAttemptNonce } from '../lib/api';
 import { PRESET_AVATARS, PresetAvatarSvg, UserAvatar } from '../components/PresetAvatars';
 import { Listbox } from '../components/Listbox';
 import {
@@ -318,7 +318,24 @@ export const MyProfilePage: React.FC = () => {
   const drillStat = byMode?.subtes_drill;
   const reviewStat = byMode?.review_salah;
   const weakSpotCount: number = profileData?.weakSpotCount ?? 0;
+  const activeAttempts: any[] = profileData?.activeAttempts || [];
   const latestSimId: string = simAttempts[0]?.id || '';
+
+  const resumeActiveFromProfile = async (actId: string) => {
+    try {
+      const res = await apiFetch<{ status: string; sessionNonce?: string }>(`/api/attempts/${actId}/resume`, {
+        method: 'POST',
+      });
+      if (res.status === 'completed') {
+        nav(`/AsesmenProASN/hasil/${actId}`);
+        return;
+      }
+      if (res.sessionNonce) saveAttemptNonce(actId, res.sessionNonce);
+      nav(`/AsesmenProASN/exam/${actId}`);
+    } catch {
+      void loadProfile();
+    }
+  };
 
   const summaryCards: Array<{
     tabId: ProfileTab;
@@ -448,6 +465,30 @@ export const MyProfilePage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {activeAttempts.length > 0 && (
+        <section aria-label="Sesi latihan aktif" className="surface-panel border-t-2 border-t-[var(--accent-primary)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs font-bold text-[var(--accent-text)]">
+              Sesi Aktif Belum Diselesaikan ({activeAttempts.length})
+            </div>
+            <div className="text-xs text-[var(--text-secondary)] truncate">
+              {MODE_LABELS[activeAttempts[0].mode] || activeAttempts[0].mode}
+              {activeAttempts[0].setId ? ` (${String(activeAttempts[0].setId).toUpperCase()})` : ''} - Progres {activeAttempts[0].answeredCount}/{activeAttempts[0].totalQuestions} butir
+              {activeAttempts[0].expiresAt
+                ? ` - Sisa spare ${formatDurationClock(Math.max(0, Math.ceil((activeAttempts[0].expiresAt - Date.now()) / 1000)))}`
+                : ''}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void resumeActiveFromProfile(activeAttempts[0].id)}
+            className="btn btn-primary btn-sm shrink-0 w-fit"
+          >
+            Lanjutkan Sesi
+          </button>
+        </section>
+      )}
 
       {summary && (
         <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-[var(--radius-lg)] shadow-[var(--shadow-sm)] overflow-hidden">
@@ -801,6 +842,11 @@ export const MyProfilePage: React.FC = () => {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold text-xs text-[var(--text-primary)]">
                       <span>{MODE_LABELS[a.mode] || a.mode}</span>
+                      {a.finish_reason === 'auto_expired' && (
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] border border-[var(--status-info-border)] text-[10px] font-semibold text-[var(--status-info-text)]">
+                          Otomatis
+                        </span>
+                      )}
                       {a.integrity_status === 'flagged' && (
                         <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[10px] font-bold text-[var(--status-danger-text)]">
                           Flagged (Privat)
@@ -846,6 +892,11 @@ export const MyProfilePage: React.FC = () => {
                   <tr key={a.id} className="interactive-row transition-colors duration-100">
                     <td className="py-2.5 px-4 font-semibold text-[var(--text-primary)] whitespace-nowrap">
                       <span>{MODE_LABELS[a.mode] || a.mode}</span>
+                      {a.finish_reason === 'auto_expired' && (
+                        <span className="ml-2 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] border border-[var(--status-info-border)] text-[10px] font-semibold text-[var(--status-info-text)] align-middle">
+                          Otomatis
+                        </span>
+                      )}
                       {a.integrity_status === 'flagged' && (
                         <span className="ml-2 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[10px] font-bold text-[var(--status-danger-text)] align-middle">
                           Flagged (Privat)

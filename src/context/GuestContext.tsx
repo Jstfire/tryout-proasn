@@ -105,6 +105,8 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           totalQuestions: number;
           integrityStatus: string;
           violationCount: number;
+          finishReason?: string | null;
+          expiresAt?: number | null;
           startedAt: number;
           finishedAt: number | null;
         }>;
@@ -132,6 +134,8 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           totalQuestions: srv.totalQuestions,
           integrityStatus: srv.integrityStatus,
           violationCount: srv.violationCount,
+          finishReason: srv.finishReason ?? prev?.finishReason ?? null,
+          expiresAt: srv.expiresAt ?? prev?.expiresAt ?? null,
           startedAt: srv.startedAt || prev?.startedAt || Date.now(),
           finishedAt: srv.finishedAt ?? prev?.finishedAt ?? null,
         });

@@ -22,7 +22,7 @@ function resolveSnapshotKey(path: string): string | null {
       return `profile_me:${u.searchParams.get('tab') || 'akumulasi'}`;
     }
     if (clean === '/api/leaderboard') {
-      return `leaderboard:${u.searchParams.get('tab') || 'akumulasi'}:${u.searchParams.get('setId') || 'all'}:${
+      return `leaderboard:${u.searchParams.get('tab') || 'akumulasi'}:${u.searchParams.get('participant') || 'user'}:${u.searchParams.get('setId') || 'all'}:${
         u.searchParams.get('view') || 'best'
       }:${u.searchParams.get('subtest') || 'all'}`;
     }

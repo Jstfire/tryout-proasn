@@ -15,6 +15,8 @@ export const profileMeRoutes = new Hono<{ Bindings: Env; Variables: AppVariables
 export const publicProfileRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 export const leaderboardRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
+let lastLeaderboardSweepAt = 0;
+
 export type TrainingMode =
   | 'simulasi_penuh'
   | 'flashcard'
@@ -70,6 +72,7 @@ function toLegacyAttemptSummary(a: StoredAttempt) {
     integrity_events: a.integrity_events || [],
     started_at: a.started_at,
     finished_at: a.finished_at,
+    finish_reason: a.finish_reason ?? null,
     riasec: a.riasec,
     talentDna: a.talentDna,
     detail: a.detail,
@@ -103,6 +106,7 @@ function toSlimAttempt(a: AttemptSummary) {
           }))
         : [],
     finished_at: a.finished_at,
+    finish_reason: a.finish_reason ?? null,
   };
 }
 
@@ -223,10 +227,16 @@ profileMeRoutes.get('/me', async (c) => {
   const attemptId = c.req.query('attemptId') || undefined;
   const user = auth.user;
 
-  const [bank, doRes, progressRes] = await Promise.all([
+  await storeRpc(c.env, 'sweepExpiredAttempts', { userId: user.id }).catch(() => {});
+
+  const [bank, doRes, progressRes, activeRes] = await Promise.all([
     getQuestionBank(c.env.DB),
     storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listUserAttempts', { userId: user.id }),
     storeRpc<{ progress: UserProgressMap }>(c.env, 'getUserProgress', { userId: user.id }),
+    storeRpc<{ attempts?: any[] }>(c.env, 'listActiveAttemptsForOwner', {
+      userId: user.id,
+      guestTokenHash: null,
+    }).catch(() => ({ attempts: [] })),
   ]);
 
   const subtestTitles: Record<string, string> = {
@@ -295,6 +305,7 @@ profileMeRoutes.get('/me', async (c) => {
       integrity_events: [] as StoredAttempt['integrity_events'],
       started_at: a.started_at,
       finished_at: a.finished_at,
+      finish_reason: null,
       riasec: a.riasec_json ? JSON.parse(a.riasec_json) : null,
       talentDna: a.talent_dna_json ? JSON.parse(a.talent_dna_json) : null,
       detail: a.detail_report_json ? JSON.parse(a.detail_report_json) : null,
@@ -380,6 +391,7 @@ profileMeRoutes.get('/me', async (c) => {
     subtestTitles,
     selectedAttemptId: selectedAttemptMeta?.id ?? null,
     weakSpotCount: weakIds.size,
+    activeAttempts: activeRes.attempts || [],
     report,
   });
 });
@@ -407,6 +419,7 @@ publicProfileRoutes.get('/:username', async (c) => {
   const auth = c.get('auth');
   const isOwnProfile = Boolean(auth.user && auth.user.id === target.id);
 
+  await storeRpc(c.env, 'sweepExpiredAttempts', { userId: target.id }).catch(() => {});
   const allItems = await aggregateUserItems(c.env, target.id, 'all');
   const tripathaItems = allItems.filter((r) => r.section_code === 'tripatha');
   const tripathaComputed = tripathaItems.length > 0 ? computeMyAsnReport(tripathaItems, target.jenjang_target) : null;
@@ -440,6 +453,15 @@ leaderboardRoutes.get('/', async (c) => {
   const setId = c.req.query('setId') || 'all';
   const view = c.req.query('view') === 'attempts' ? 'attempts' : 'best';
   const subtest = c.req.query('subtest') || 'all';
+  const rawParticipant = (c.req.query('participant') || 'user').toLowerCase();
+  const participant: 'user' | 'guest' | 'all' =
+    rawParticipant === 'guest' || rawParticipant === 'all' ? rawParticipant : 'user';
+
+  const now = Date.now();
+  if (now - lastLeaderboardSweepAt > 30_000) {
+    lastLeaderboardSweepAt = now;
+    await storeRpc(c.env, 'sweepExpiredAttempts', { limit: 25 }).catch(() => {});
+  }
 
   const [bank, { users: doUsers }, { attempts: doAttempts }] = await Promise.all([
     getQuestionBank(c.env.DB),
@@ -520,6 +542,12 @@ leaderboardRoutes.get('/', async (c) => {
   const cleanAtts = Array.from(attMap.values()).filter(
     (a) => a.score_overall !== null && a.answered_count > 0 && (a.user_id ? userMap.has(a.user_id) : true)
   );
+  const scopedAtts =
+    participant === 'user'
+      ? cleanAtts.filter((a) => Boolean(a.user_id))
+      : participant === 'guest'
+      ? cleanAtts.filter((a) => !a.user_id)
+      : cleanAtts;
 
   const ownerKeyOf = (a: LbAtt): string => {
     if (a.user_id) return a.user_id;
@@ -594,7 +622,7 @@ leaderboardRoutes.get('/', async (c) => {
 
   if (tab === 'simulasi') {
     const hasSet = setId !== 'all' && /^set_[1-5]$/.test(setId);
-    const simAtts = cleanAtts.filter((a) => a.mode === 'simulasi_penuh' && (!hasSet || a.set_id === setId));
+    const simAtts = scopedAtts.filter((a) => a.mode === 'simulasi_penuh' && (!hasSet || a.set_id === setId));
 
     if (view === 'attempts') {
       simAtts.sort(
@@ -606,6 +634,7 @@ leaderboardRoutes.get('/', async (c) => {
       return c.json({
         ok: true,
         tab,
+        participant,
         setId,
         view,
         entries: simAtts.slice(0, 50).map((r, i) => {
@@ -665,6 +694,7 @@ leaderboardRoutes.get('/', async (c) => {
     return c.json({
       ok: true,
       tab,
+      participant,
       setId,
       view: 'best',
       entries: sortedBest.slice(0, 50).map(([oKey, agg], i) => {
@@ -689,7 +719,7 @@ leaderboardRoutes.get('/', async (c) => {
   }
 
   if (tab === 'flashcard') {
-    const fcAtts = cleanAtts.filter((a) => a.mode === 'flashcard');
+    const fcAtts = scopedAtts.filter((a) => a.mode === 'flashcard');
     const byUser = new Map<
       string,
       { totalPoints: number; totalCards: number; totalCorrect: number; bestStreak: number; count: number }
@@ -717,6 +747,7 @@ leaderboardRoutes.get('/', async (c) => {
     return c.json({
       ok: true,
       tab,
+      participant,
       entries: sorted.slice(0, 50).map(([oKey, agg], i) => {
         const p = resolveParticipant(oKey);
         const cards = Math.max(1, agg.totalCards);
@@ -740,7 +771,7 @@ leaderboardRoutes.get('/', async (c) => {
   }
 
   if (tab === 'blitz') {
-    const bzAtts = cleanAtts.filter((a) => a.mode === 'blitz_sprint');
+    const bzAtts = scopedAtts.filter((a) => a.mode === 'blitz_sprint');
 
     if (view === 'attempts') {
       bzAtts.sort(
@@ -752,6 +783,7 @@ leaderboardRoutes.get('/', async (c) => {
       return c.json({
         ok: true,
         tab,
+        participant,
         view,
         entries: bzAtts.slice(0, 50).map((r, i) => {
           const p = resolveParticipant(ownerKeyOf(r), r);
@@ -811,6 +843,7 @@ leaderboardRoutes.get('/', async (c) => {
     return c.json({
       ok: true,
       tab,
+      participant,
       view: 'best',
       entries: sortedBest.slice(0, 50).map(([oKey, agg], i) => {
         const p = resolveParticipant(oKey);
@@ -836,7 +869,7 @@ leaderboardRoutes.get('/', async (c) => {
 
   if (tab === 'drill') {
     const allowedSecSubs = subtest !== 'all' ? sectionSubtestIds.get(subtest) : undefined;
-    const drillAtts = cleanAtts.filter((a) => {
+    const drillAtts = scopedAtts.filter((a) => {
       if (a.mode !== 'subtes_drill') return false;
       if (subtest === 'all') return true;
       if (a.subtest_filter === subtest) return true;
@@ -886,6 +919,7 @@ leaderboardRoutes.get('/', async (c) => {
     return c.json({
       ok: true,
       tab,
+      participant,
       subtest,
       subtestOptions,
       entries: sorted.slice(0, 50).map(([oKey, agg], i) => {
@@ -912,7 +946,7 @@ leaderboardRoutes.get('/', async (c) => {
   }
 
   if (tab === 'review') {
-    const revAtts = cleanAtts.filter((a) => a.mode === 'review_salah');
+    const revAtts = scopedAtts.filter((a) => a.mode === 'review_salah');
     const byUser = new Map<
       string,
       { totalPoints: number; totalAnswered: number; totalCorrect: number; bestStreak: number; count: number }
@@ -940,6 +974,7 @@ leaderboardRoutes.get('/', async (c) => {
     return c.json({
       ok: true,
       tab,
+      participant,
       entries: sorted.slice(0, 50).map(([oKey, agg], i) => {
         const p = resolveParticipant(oKey);
         const ans = Math.max(1, agg.totalAnswered);
@@ -975,7 +1010,7 @@ leaderboardRoutes.get('/', async (c) => {
       modeCounts: Record<TrainingMode, number>;
     }
   >();
-  for (const a of cleanAtts) {
+  for (const a of scopedAtts) {
     const oKey = ownerKeyOf(a);
     const prev = akByUser.get(oKey) || {
       totalPoints: 0,
@@ -1011,6 +1046,7 @@ leaderboardRoutes.get('/', async (c) => {
   return c.json({
     ok: true,
     tab: 'akumulasi',
+    participant,
     entries: akSorted.slice(0, 50).map(([oKey, agg], i) => {
       const p = resolveParticipant(oKey);
       return {

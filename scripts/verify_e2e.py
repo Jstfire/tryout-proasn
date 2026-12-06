@@ -633,8 +633,8 @@ def main() -> None:
         guest2.json("POST", f"/api/attempts/{g2_rv_id}/answer", {"itemId": g2_rv_st["questions"][0]["itemId"], "selectedDisplayKey": "A"}, headers={"X-Attempt-Nonce": g2_rv_n})
         guest2.json("POST", f"/api/attempts/{g2_rv_id}/finish", {}, headers={"X-Attempt-Nonce": g2_rv_n})
 
-        # Verify guest appears cleanly across ALL corresponding Leaderboard tabs without leaking guest_token_hash
-        for tab_url in (
+        # Verify guest appears cleanly across Guest & Combined (all) Leaderboard tabs, while excluded from default Login-only tab!
+        for tab_base in (
             "/api/leaderboard?tab=akumulasi",
             "/api/leaderboard?tab=flashcard",
             "/api/leaderboard?tab=blitz&view=best",
@@ -643,12 +643,30 @@ def main() -> None:
             "/api/leaderboard?tab=drill&subtest=pot_tes2_numerik",
             "/api/leaderboard?tab=review",
         ):
-            _, _, g_lb = cA.json("GET", tab_url)
+            _, _, lb_def = cA.json("GET", tab_base)
+            assert lb_def.get("participant") == "user", f"Default participant must be 'user', got {lb_def.get('participant')}"
+            assert all(not e.get("isGuest") for e in lb_def.get("entries", [])), f"Guest leaked to default user tab on {tab_base}"
+            assert not any(e.get("name") == qa_guest_name for e in lb_def.get("entries", [])), (
+                f"Guest {qa_guest_name} leaked to default login tab on {tab_base}"
+            )
+
+            _, _, g_lb = cA.json("GET", f"{tab_base}&participant=guest")
+            assert g_lb.get("participant") == "guest"
             lb_dump = json.dumps(g_lb)
-            assert "guest_token_hash" not in lb_dump, f"Leak check failed on {tab_url}"
+            assert "guest_token_hash" not in lb_dump, f"Leak check failed on {tab_base}&participant=guest"
+            assert all(e.get("isGuest") is True for e in g_lb.get("entries", [])), f"Non-guest leaked into guest tab on {tab_base}"
             hit = next((e for e in g_lb.get("entries", []) if e.get("name") == qa_guest_name), None)
             assert hit is not None and hit.get("isGuest") is True and hit.get("username") == "" and hit.get("avatarValue") == "asn-16", (
-                f"Expected guest {qa_guest_name} on {tab_url}, got {g_lb.get('entries', [])[:5]}"
+                f"Expected guest {qa_guest_name} on {tab_base}&participant=guest, got {g_lb.get('entries', [])[:5]}"
+            )
+
+            _, _, all_lb = cA.json("GET", f"{tab_base}&participant=all")
+            assert all_lb.get("participant") == "all"
+            assert any(e.get("name") == qa_guest_name for e in all_lb.get("entries", [])), (
+                f"Expected guest {qa_guest_name} in combined participant=all on {tab_base}"
+            )
+            assert any(e.get("username") == uA for e in all_lb.get("entries", [])), (
+                f"Expected logged-in {uA} in combined participant=all on {tab_base}"
             )
 
         # Verify cookie-less local X-Guest-Token result access & IDOR protection
@@ -693,7 +711,12 @@ def main() -> None:
 
         _, _, cB_prof_after = cB.json("GET", "/api/profile/me?tab=akumulasi")
         assert cB_prof_after.get("weakSpotCount", 0) >= 1, f"Expected claimed wrong items in weakSpotCount, got {cB_prof_after}"
-        for tchk in ("/api/leaderboard?tab=akumulasi", "/api/leaderboard?tab=flashcard"):
+        for tchk in (
+            "/api/leaderboard?tab=akumulasi&participant=guest",
+            "/api/leaderboard?tab=akumulasi&participant=all",
+            "/api/leaderboard?tab=flashcard&participant=guest",
+            "/api/leaderboard?tab=flashcard&participant=all",
+        ):
             _, _, lb_post = cA.json("GET", tchk)
             assert not any(e.get("name") == qa_guest_name for e in lb_post.get("entries", [])), (
                 f"Guest duplicate {qa_guest_name} remained on {tchk} after claim!"

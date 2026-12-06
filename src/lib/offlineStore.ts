@@ -103,8 +103,10 @@ export interface OfflineAttempt {
   integrity_status: string;
   integrity_events: Array<{ id: string; event_type: string; detail: string | null; created_at: number }>;
   started_at: number;
+  last_activity_at?: number | null;
   expires_at: number | null;
   finished_at: number | null;
+  finish_reason?: string | null;
   synced_at?: number | null;
   sync_error?: string | null;
   subtests: OfflineSubtest[];

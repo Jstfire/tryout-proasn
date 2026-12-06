@@ -1,5 +1,15 @@
 import type { Env, UserRow } from './types';
 import type { computeMyAsnReport } from './lib/scoring';
+import { getQuestionBank } from './lib/question_cache';
+import {
+  applyAbandonmentToAttempt,
+  applyFinalizationToAttempt,
+  computeEffectiveAttemptExpiry,
+  computeLastActivityAt,
+  getExpiryAction,
+  isAttemptExpired,
+  type AttemptFinishReason,
+} from './lib/attempt_lifecycle';
 import { opaqueGuestPublicId, resolveGuestDisplayName, sanitizeGuestName } from './lib/guest';
 
 type ComputedReport = ReturnType<typeof computeMyAsnReport>;
@@ -76,8 +86,10 @@ export interface StoredAttempt {
   assigned_by_admin?: string | null;
   assigned_at?: number | null;
   started_at: number;
+  last_activity_at?: number | null;
   expires_at: number | null;
   finished_at: number | null;
+  finish_reason?: AttemptFinishReason | null;
   subtests: StoredSubtest[];
   items: StoredAttemptItem[];
 }
@@ -116,7 +128,9 @@ export interface AdminAttemptSummary {
   assigned_at: number | null;
   xp_credited_at: number | null;
   started_at: number;
+  expires_at?: number | null;
   finished_at: number | null;
+  finish_reason?: string | null;
 }
 
 function buildGuestSummaryFields(userId: string | null, rawGuestName: string | null | undefined, fullGuestTokenHash: string | null | undefined, attemptId: string) {
@@ -172,7 +186,9 @@ function toAdminAttemptSummary(att: StoredAttempt): AdminAttemptSummary {
     assigned_at: att.assigned_at ?? null,
     xp_credited_at: att.xp_credited_at ?? null,
     started_at: att.started_at,
+    expires_at: att.expires_at ?? computeEffectiveAttemptExpiry(att),
     finished_at: att.finished_at,
+    finish_reason: att.finish_reason ?? null,
   };
 }
 
@@ -189,10 +205,15 @@ export type UserProgressMap = Record<string, UserProgressEntry>;
 
 export class ProAsnStoreDO implements DurableObject {
   private sql: SqlStorage;
+  private state: DurableObjectState;
+  private env: Env;
   private initialized = false;
+  private scheduledAlarmAt: number | null = null;
   private rateLimits = new Map<string, { count: number; resetAt: number }>();
 
-  constructor(state: DurableObjectState, _env: Env) {
+  constructor(state: DurableObjectState, env: Env) {
+    this.state = state;
+    this.env = env;
     this.sql = state.storage.sql;
   }
 
@@ -237,6 +258,7 @@ export class ProAsnStoreDO implements DurableObject {
       );
       CREATE INDEX IF NOT EXISTS idx_do_att_user ON attempts_do(user_id, mode, status);
       CREATE INDEX IF NOT EXISTS idx_do_att_guest ON attempts_do(guest_token_hash, mode, status);
+      CREATE INDEX IF NOT EXISTS idx_do_att_status_started ON attempts_do(status, started_at);
 
       CREATE TABLE IF NOT EXISTS uqp_do (
         user_id TEXT PRIMARY KEY,
@@ -309,7 +331,9 @@ export class ProAsnStoreDO implements DurableObject {
         assigned_at: number | null;
         xp_credited_at: number | null;
         started_at: number;
+        expires_at: number | null;
         finished_at: number | null;
+        finish_reason: string | null;
       }>(
         `SELECT
            id,
@@ -349,7 +373,9 @@ export class ProAsnStoreDO implements DurableObject {
            json_extract(data_json, '$.assigned_at') AS assigned_at,
            json_extract(data_json, '$.xp_credited_at') AS xp_credited_at,
            started_at,
-           finished_at
+           json_extract(data_json, '$.expires_at') AS expires_at,
+           finished_at,
+           json_extract(data_json, '$.finish_reason') AS finish_reason
          FROM attempts_do
          ORDER BY
            CASE WHEN status = 'completed' OR integrity_status != 'clean' OR answered_count > 0 THEN 0 ELSE 1 END ASC,
@@ -402,7 +428,9 @@ export class ProAsnStoreDO implements DurableObject {
             assigned_at: r.assigned_at !== null && r.assigned_at !== undefined ? Number(r.assigned_at) : null,
             xp_credited_at: r.xp_credited_at !== null && r.xp_credited_at !== undefined ? Number(r.xp_credited_at) : null,
             started_at: Number(r.started_at || 0),
+            expires_at: r.expires_at !== null && r.expires_at !== undefined ? Number(r.expires_at) : null,
             finished_at: r.finished_at !== null && r.finished_at !== undefined ? Number(r.finished_at) : null,
+            finish_reason: r.finish_reason ?? null,
           };
         })
         .sort((a, b) => (b.started_at || 0) - (a.started_at || 0));
@@ -423,6 +451,183 @@ export class ProAsnStoreDO implements DurableObject {
       }
       return out.sort((a, b) => (b.started_at || 0) - (a.started_at || 0));
     }
+  }
+
+  private persistAttemptRow(att: StoredAttempt): void {
+    this.sql.exec(
+      `INSERT INTO attempts_do (
+         id, user_id, guest_token_hash, mode, set_id, status, score_overall,
+         points_total, answered_count, correct_count, streak_best, integrity_status,
+         started_at, finished_at, data_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         user_id = excluded.user_id,
+         guest_token_hash = excluded.guest_token_hash,
+         status = excluded.status,
+         score_overall = excluded.score_overall,
+         points_total = excluded.points_total,
+         answered_count = excluded.answered_count,
+         correct_count = excluded.correct_count,
+         streak_best = excluded.streak_best,
+         integrity_status = excluded.integrity_status,
+         finished_at = excluded.finished_at,
+         data_json = excluded.data_json`,
+      att.id,
+      att.user_id,
+      att.guest_token_hash,
+      att.mode,
+      att.set_id,
+      att.status,
+      att.score_overall,
+      att.points_total,
+      att.answered_count,
+      att.correct_count,
+      att.streak_best,
+      att.integrity_status,
+      att.started_at,
+      att.finished_at,
+      JSON.stringify(att)
+    );
+  }
+
+  private async scheduleNextExpiryAlarm(): Promise<void> {
+    try {
+      const rows = this.allRows<{ data_json: string }>(
+        "SELECT data_json FROM attempts_do WHERE status = 'active' ORDER BY started_at ASC LIMIT 100"
+      );
+      if (rows.length === 0) {
+        this.scheduledAlarmAt = null;
+        return;
+      }
+      let minExpiry = Number.POSITIVE_INFINITY;
+      for (const r of rows) {
+        const att = JSON.parse(r.data_json) as StoredAttempt;
+        const exp = computeEffectiveAttemptExpiry(att);
+        if (exp < minExpiry) minExpiry = exp;
+      }
+      if (!Number.isFinite(minExpiry)) return;
+      const targetAt = Math.max(Date.now() + 2000, minExpiry);
+      if (this.scheduledAlarmAt !== null && Math.abs(this.scheduledAlarmAt - targetAt) < 5000 && this.scheduledAlarmAt <= targetAt) {
+        return;
+      }
+      this.scheduledAlarmAt = targetAt;
+      await this.state.storage.setAlarm(targetAt);
+    } catch {
+      // ignore alarm scheduling errors in restricted runtimes
+    }
+  }
+
+  private async sweepExpiredAttemptsInternal(opts?: {
+    userId?: string | null;
+    guestTokenHashes?: string[];
+    attemptId?: string | null;
+    now?: number;
+    limit?: number;
+  }): Promise<{ ok: boolean; sweptCount: number; finalizedIds: string[]; abandonedIds: string[] }> {
+    const now = typeof opts?.now === 'number' ? opts.now : Date.now();
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(opts?.limit ?? 25)));
+    const hashes = Array.isArray(opts?.guestTokenHashes)
+      ? Array.from(new Set(opts.guestTokenHashes.filter((h): h is string => typeof h === 'string' && h.length > 0))).slice(0, 30)
+      : [];
+
+    let rows: Array<{ data_json: string }> = [];
+    if (opts?.attemptId) {
+      rows = this.allRows<{ data_json: string }>(
+        "SELECT data_json FROM attempts_do WHERE id = ? AND status = 'active' LIMIT 1",
+        opts.attemptId
+      );
+    } else if (opts?.userId) {
+      rows = this.allRows<{ data_json: string }>(
+        "SELECT data_json FROM attempts_do WHERE user_id = ? AND status = 'active' ORDER BY started_at ASC LIMIT 50",
+        opts.userId
+      );
+    } else if (hashes.length > 0) {
+      const ph = hashes.map(() => '?').join(',');
+      rows = this.allRows<{ data_json: string }>(
+        `SELECT data_json FROM attempts_do WHERE user_id IS NULL AND guest_token_hash IN (${ph}) AND status = 'active' ORDER BY started_at ASC LIMIT 50`,
+        ...hashes
+      );
+    } else {
+      rows = this.allRows<{ data_json: string }>(
+        "SELECT data_json FROM attempts_do WHERE status = 'active' ORDER BY started_at ASC LIMIT 80"
+      );
+    }
+
+    const expired: StoredAttempt[] = [];
+    for (const r of rows) {
+      const att = JSON.parse(r.data_json) as StoredAttempt;
+      if (isAttemptExpired(att, now)) {
+        expired.push(att);
+        if (expired.length >= safeLimit) break;
+      }
+    }
+
+    if (expired.length === 0) {
+      return { ok: true, sweptCount: 0, finalizedIds: [], abandonedIds: [] };
+    }
+
+    const bank = await getQuestionBank(this.env.DB);
+    const finalizedIds: string[] = [];
+    const abandonedIds: string[] = [];
+
+    for (const att of expired) {
+      const effectiveExp = computeEffectiveAttemptExpiry(att);
+      const finishedAt = Math.min(now, effectiveExp);
+      const action = getExpiryAction(att);
+      if (action === 'finalize') {
+        let jenjang = 'Ahli Pertama';
+        let ownerUser: UserRow | null = null;
+        if (att.user_id) {
+          const uRow = this.firstRow<{ data_json: string }>('SELECT data_json FROM users_do WHERE id = ?', att.user_id);
+          if (uRow) {
+            ownerUser = JSON.parse(uRow.data_json) as UserRow;
+            if (ownerUser.jenjang_target) jenjang = ownerUser.jenjang_target;
+          }
+        }
+        const { shouldCreditXp, xpGain, streakBest } = applyFinalizationToAttempt(att, bank.byId, jenjang, {
+          now,
+          finishedAt,
+          finishReason: 'auto_expired',
+        });
+        this.persistAttemptRow(att);
+        if (shouldCreditXp && xpGain > 0 && ownerUser && att.user_id) {
+          ownerUser.xp = (ownerUser.xp || 0) + xpGain;
+          ownerUser.streak_best = Math.max(ownerUser.streak_best || 0, streakBest);
+          ownerUser.updated_at = now;
+          this.sql.exec(
+            'UPDATE users_do SET data_json = ?, updated_at = ? WHERE id = ?',
+            JSON.stringify(ownerUser),
+            now,
+            att.user_id
+          );
+        }
+        finalizedIds.push(att.id);
+      } else {
+        applyAbandonmentToAttempt(att, finishedAt, 'auto_abandoned');
+        this.persistAttemptRow(att);
+        abandonedIds.push(att.id);
+      }
+    }
+
+    await this.scheduleNextExpiryAlarm();
+
+    return {
+      ok: true,
+      sweptCount: finalizedIds.length + abandonedIds.length,
+      finalizedIds,
+      abandonedIds,
+    };
+  }
+
+  async alarm(): Promise<void> {
+    this.ensureSchema();
+    this.scheduledAlarmAt = null;
+    try {
+      await this.sweepExpiredAttemptsInternal({ limit: 40 });
+    } catch {
+      // swallow to avoid infinite immediate alarm loops on transient D1 error
+    }
+    await this.scheduleNextExpiryAlarm();
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -621,41 +826,56 @@ export class ProAsnStoreDO implements DurableObject {
 
       case 'saveAttempt': {
         const att = data.attempt as StoredAttempt;
-        this.sql.exec(
-          `INSERT INTO attempts_do (
-             id, user_id, guest_token_hash, mode, set_id, status, score_overall,
-             points_total, answered_count, correct_count, streak_best, integrity_status,
-             started_at, finished_at, data_json
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
-             user_id = excluded.user_id,
-             guest_token_hash = excluded.guest_token_hash,
-             status = excluded.status,
-             score_overall = excluded.score_overall,
-             points_total = excluded.points_total,
-             answered_count = excluded.answered_count,
-             correct_count = excluded.correct_count,
-             streak_best = excluded.streak_best,
-             integrity_status = excluded.integrity_status,
-             finished_at = excluded.finished_at,
-             data_json = excluded.data_json`,
-          att.id,
-          att.user_id,
-          att.guest_token_hash,
-          att.mode,
-          att.set_id,
-          att.status,
-          att.score_overall,
-          att.points_total,
-          att.answered_count,
-          att.correct_count,
-          att.streak_best,
-          att.integrity_status,
-          att.started_at,
-          att.finished_at,
-          JSON.stringify(att)
-        );
+        this.persistAttemptRow(att);
+        if (att.status === 'active') {
+          void this.scheduleNextExpiryAlarm();
+        }
         return Response.json({ ok: true });
+      }
+
+      case 'sweepExpiredAttempts': {
+        const res = await this.sweepExpiredAttemptsInternal({
+          userId: typeof data?.userId === 'string' ? data.userId : null,
+          guestTokenHashes: Array.isArray(data?.guestTokenHashes) ? data.guestTokenHashes : undefined,
+          attemptId: typeof data?.attemptId === 'string' ? data.attemptId : null,
+          now: typeof data?.now === 'number' ? data.now : undefined,
+          limit: typeof data?.limit === 'number' ? data.limit : undefined,
+        });
+        return Response.json(res);
+      }
+
+      case 'listActiveAttemptsForOwner': {
+        const { userId, guestTokenHash } = data as { userId: string | null; guestTokenHash: string | null };
+        const rows = userId
+          ? this.allRows<{ data_json: string }>(
+              "SELECT data_json FROM attempts_do WHERE user_id = ? AND status = 'active' ORDER BY started_at DESC LIMIT 10",
+              userId
+            )
+          : guestTokenHash
+          ? this.allRows<{ data_json: string }>(
+              "SELECT data_json FROM attempts_do WHERE user_id IS NULL AND guest_token_hash = ? AND status = 'active' ORDER BY started_at DESC LIMIT 10",
+              guestTokenHash
+            )
+          : [];
+        const attempts = rows.map((r) => {
+          const att = JSON.parse(r.data_json) as StoredAttempt;
+          const curSub = att.subtests?.[att.current_subtest_idx] || null;
+          return {
+            id: att.id,
+            mode: att.mode,
+            setId: att.set_id ?? null,
+            subtestFilter: att.subtest_filter ?? null,
+            viewPhase: att.view_phase || 'ujian',
+            currentSubtestIdx: att.current_subtest_idx || 0,
+            activeSubtestTitle: curSub?.title ?? null,
+            answeredCount: att.answered_count || 0,
+            totalQuestions: att.total_questions || 0,
+            startedAt: att.started_at,
+            lastActivityAt: computeLastActivityAt(att),
+            expiresAt: computeEffectiveAttemptExpiry(att),
+          };
+        });
+        return Response.json({ ok: true, attempts });
       }
 
       case 'getAttempt': {
@@ -826,7 +1046,7 @@ export class ProAsnStoreDO implements DurableObject {
             att.detail = rep.detail;
           }
 
-          if (att.integrity_status !== 'flagged' && !att.xp_credited_at) {
+          if (att.integrity_status !== 'flagged' && !att.xp_credited_at && (att.answered_count || 0) > 0) {
             xpGain += Math.max(10, att.points_total || 0);
             maxStreak = Math.max(maxStreak, att.streak_best || 0);
             att.xp_credited_at = now;
@@ -1047,7 +1267,7 @@ export class ProAsnStoreDO implements DurableObject {
         }
 
         let xpAdded = 0;
-        if (nextStatus === 'clean' && prevStatus === 'flagged' && att.user_id && att.status === 'completed' && !att.xp_credited_at) {
+        if (nextStatus === 'clean' && prevStatus === 'flagged' && att.user_id && att.status === 'completed' && !att.xp_credited_at && (att.answered_count || 0) > 0) {
           const xpGain = Math.max(10, att.points_total || 0);
           att.xp_credited_at = now;
           const uRow = this.firstRow<{ data_json: string }>('SELECT data_json FROM users_do WHERE id = ?', att.user_id);
@@ -1137,7 +1357,7 @@ export class ProAsnStoreDO implements DurableObject {
             att.detail = rep.detail;
           }
 
-          if (att.integrity_status !== 'flagged' && !att.xp_credited_at) {
+          if (att.integrity_status !== 'flagged' && !att.xp_credited_at && (att.answered_count || 0) > 0) {
             xpGain += Math.max(10, att.points_total || 0);
             maxStreak = Math.max(maxStreak, att.streak_best || 0);
             att.xp_credited_at = now;

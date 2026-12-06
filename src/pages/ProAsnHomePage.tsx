@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useGuest } from '../context/GuestContext';
-import { apiFetch } from '../lib/api';
+import { apiFetch, formatDurationClock, saveAttemptNonce } from '../lib/api';
 import { UserAvatar } from '../components/PresetAvatars';
 import { OfflineReadyCard } from '../components/PwaControls';
-import { ChevronRightIcon } from '../components/Icons';
+import type { ActiveAttemptSummary } from '../lib/types';
+import { ChevronRightIcon, ClockIcon } from '../components/Icons';
 
 interface TopLeaderRow {
   rank: number;
@@ -53,19 +54,47 @@ const BLUEPRINT_SEGMENTS = [
 export const ProAsnHomePage: React.FC = () => {
   const { user } = useAuth();
   const { guestIdentity, localAttempts, openEditGuestName, requestStartAttempt } = useGuest();
+  const nav = useNavigate();
   const [leaders, setLeaders] = useState<TopLeaderRow[]>([]);
   const [weakCount, setWeakCount] = useState(0);
+  const [activeAttempts, setActiveAttempts] = useState<ActiveAttemptSummary[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [launching, setLaunching] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   const loadOverview = useCallback(() => {
-    apiFetch<{ entries: TopLeaderRow[] }>('/api/leaderboard?tab=akumulasi')
+    apiFetch<{ entries: TopLeaderRow[] }>('/api/leaderboard?tab=akumulasi&participant=user')
       .then((res) => setLeaders((res.entries || []).slice(0, 5)))
       .catch(() => {});
-    apiFetch<{ weakSpotCount: number }>('/api/sets')
-      .then((res) => setWeakCount(res.weakSpotCount || 0))
+    apiFetch<{ weakSpotCount: number; activeAttempts?: ActiveAttemptSummary[] }>('/api/sets')
+      .then((res) => {
+        setWeakCount(res.weakSpotCount || 0);
+        setActiveAttempts(res.activeAttempts || []);
+      })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const handleResumeActive = async (attId: string) => {
+    try {
+      const res = await apiFetch<{ status: string; attemptId: string; sessionNonce?: string }>(`/api/attempts/${attId}/resume`, {
+        method: 'POST',
+      });
+      if (res.status === 'completed') {
+        nav(`/AsesmenProASN/hasil/${attId}`);
+        return;
+      }
+      if (res.sessionNonce) saveAttemptNonce(attId, res.sessionNonce);
+      nav(`/AsesmenProASN/exam/${attId}`);
+    } catch (e: any) {
+      setErrorMsg(e.message || 'Gagal melanjutkan sesi');
+      loadOverview();
+    }
+  };
 
   useEffect(() => {
     loadOverview();
@@ -252,6 +281,47 @@ export const ProAsnHomePage: React.FC = () => {
 
       <OfflineReadyCard />
 
+      {user && activeAttempts.length > 0 && (
+        <section aria-label="Sesi latihan aktif" className="surface-panel border-t-2 border-t-[var(--accent-primary)] p-4 sm:p-5 space-y-2.5">
+          <div className="text-xs font-bold uppercase tracking-wide text-[var(--accent-text)]">
+            Sesi Latihan Belum Diselesaikan ({activeAttempts.length})
+          </div>
+          <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-[var(--radius-md)] overflow-hidden bg-[var(--surface-page)]">
+            {activeAttempts.slice(0, 3).map((act) => {
+              const remSec = Math.max(0, Math.ceil((act.expiresAt - nowMs) / 1000));
+              const mLabel = MODE_LABELS[act.mode] || act.mode;
+              const subDetail = act.setId ? act.setId.toUpperCase() : act.subtestFilter && act.subtestFilter !== 'all' ? act.subtestFilter : null;
+              return (
+                <div key={act.id} className="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-bold text-[var(--text-primary)]">
+                        {mLabel}
+                        {subDetail ? ` (${subDetail})` : ''}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono-num text-[11px] font-semibold text-[var(--status-warning-text)]">
+                        <ClockIcon className="w-3.5 h-3.5" />
+                        Sisa spare {formatDurationClock(remSec)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                      Progres {act.answeredCount}/{act.totalQuestions} butir{act.activeSubtestTitle ? ` - ${act.activeSubtestTitle}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleResumeActive(act.id)}
+                    className="btn btn-primary btn-sm shrink-0 w-fit"
+                  >
+                    Lanjutkan Sesi
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {!user && localAttempts.length > 0 && (
         <section aria-label="Riwayat latihan Guest di perangkat ini" className="surface-panel p-4 sm:p-5 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -294,6 +364,11 @@ export const ProAsnHomePage: React.FC = () => {
                           Flagged (Privat)
                         </span>
                       )}
+                      {a.status === 'completed' && a.finishReason === 'auto_expired' && (
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] text-[11px] font-semibold text-[var(--status-info-text)]">
+                          Selesai Otomatis
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono-num text-[var(--text-muted)]">
                       {a.status === 'completed' ? (
@@ -301,7 +376,10 @@ export const ProAsnHomePage: React.FC = () => {
                           {a.scoreOverall !== null && a.scoreOverall !== undefined ? `Skor ${Math.round(a.scoreOverall)}%` : 'Profil'} - {a.pointsTotal ?? 0} pts - {a.answeredCount ?? 0}/{a.totalQuestions ?? 0} dijawab
                         </span>
                       ) : (
-                        <span>Sesi masih aktif</span>
+                        <span>
+                          Sesi masih aktif
+                          {a.expiresAt ? ` (spare ${formatDurationClock(Math.max(0, Math.ceil((a.expiresAt - nowMs) / 1000)))})` : ''}
+                        </span>
                       )}
                       <span>|</span>
                       <span>{formatAttemptDate(a.finishedAt || a.startedAt)}</span>

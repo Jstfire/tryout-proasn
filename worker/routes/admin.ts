@@ -172,7 +172,9 @@ function formatAdminAttempt(
     assignedAt: a.assigned_at,
     xpCreditedAt: a.xp_credited_at,
     startedAt: a.started_at,
+    expiresAt: a.expires_at ?? null,
     finishedAt: a.finished_at,
+    finishReason: a.finish_reason ?? null,
   };
 }
 
@@ -216,11 +218,15 @@ function d1AttemptToSummary(a: AttemptRow): AdminAttemptSummary {
     assigned_at: null,
     xp_credited_at: null,
     started_at: a.started_at,
+    expires_at: a.expires_at ?? null,
     finished_at: a.finished_at,
+    finish_reason: null,
   };
 }
 
 adminRoutes.get('/overview', async (c) => {
+  await storeRpc(c.env, 'sweepExpiredAttempts', { limit: 40 }).catch(() => {});
+
   const [doUsersRes, doAttsRes] = await Promise.all([
     storeRpc<{ ok?: boolean; users?: UserRow[]; error?: string }>(c.env, 'listAllUsers', {}),
     storeRpc<{ ok?: boolean; attempts?: AdminAttemptSummary[]; error?: string }>(
@@ -285,7 +291,9 @@ adminRoutes.get('/overview', async (c) => {
         assigned_at: a.assigned_at ?? null,
         xp_credited_at: a.xp_credited_at ?? null,
         started_at: a.started_at,
+        expires_at: a.expires_at ?? null,
         finished_at: a.finished_at,
+        finish_reason: a.finish_reason ?? null,
       };
     });
   }
@@ -447,6 +455,8 @@ adminRoutes.get('/users/:userId/detail', async (c) => {
     return c.json({ ok: false, error: 'Akun peserta tidak ditemukan' }, 404);
   }
 
+  await storeRpc(c.env, 'sweepExpiredAttempts', { userId: user.id, limit: 25 }).catch(() => {});
+
   const [{ attempts: doAttempts }, { progress }] = await Promise.all([
     storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listUserAttempts', { userId: user.id }),
     storeRpc<{ progress: UserProgressMap }>(c.env, 'getUserProgress', { userId: user.id }),
@@ -487,7 +497,9 @@ adminRoutes.get('/users/:userId/detail', async (c) => {
       assigned_at: a.assigned_at ?? null,
       xp_credited_at: a.xp_credited_at ?? null,
       started_at: a.started_at,
+      expires_at: a.expires_at ?? null,
       finished_at: a.finished_at,
+      finish_reason: a.finish_reason ?? null,
     });
   }
 
@@ -650,7 +662,7 @@ adminRoutes.post('/attempts/assign-guest', async (c) => {
     let readyAttempt = attempt;
     if (readyAttempt.status !== 'completed') {
       if (finalizeActive && readyAttempt.answered_count > 0) {
-        readyAttempt = await finalizeAttempt(c.env, bank, readyAttempt);
+        readyAttempt = await finalizeAttempt(c.env, bank, readyAttempt, { finishReason: 'admin_assigned' });
       } else {
         continue;
       }

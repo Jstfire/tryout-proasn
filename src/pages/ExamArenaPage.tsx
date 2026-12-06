@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { apiFetch, formatDurationClock, formatMinutesLabel, getStoredNonce } from '../lib/api';
+import { apiFetch, formatDurationClock, formatMinutesLabel, getStoredNonce, saveAttemptNonce } from '../lib/api';
 import { updateLocalGuestAttempt } from '../lib/guestPersistence';
 import { soundEngine } from '../lib/sound';
 import { useExamIntegrity } from '../lib/anticheat';
@@ -65,7 +65,11 @@ const SECTION_SHORT_LABELS: Record<string, string> = {
 export const ExamArenaPage: React.FC = () => {
   const { attemptId = '' } = useParams();
   const nav = useNavigate();
-  const attemptNonce = useMemo(() => getStoredNonce(attemptId), [attemptId]);
+  const [attemptNonce, setAttemptNonce] = useState<string>(() => getStoredNonce(attemptId));
+
+  useEffect(() => {
+    setAttemptNonce(getStoredNonce(attemptId));
+  }, [attemptId]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -90,6 +94,8 @@ export const ExamArenaPage: React.FC = () => {
   const [showFlaggedModal, setShowFlaggedModal] = useState(false);
 
   const [remainingSec, setRemainingSec] = useState(0);
+  const [attemptExpiresAt, setAttemptExpiresAt] = useState<number | null>(null);
+  const [spareRemainingSec, setSpareRemainingSec] = useState<number | null>(null);
   const [serverSkewMs, setServerSkewMs] = useState(0);
   const [pendingChoice, setPendingChoice] = useState<{ itemId: string; key: string } | null>(null);
   const [syncingCount, setSyncingCount] = useState(0);
@@ -161,9 +167,55 @@ export const ExamArenaPage: React.FC = () => {
   const loadState = useCallback(async () => {
     if (!attemptId) return;
     try {
-      const res = await apiFetch<any>(`/api/attempts/${attemptId}/state`, {
-        attemptNonce,
-      });
+      let activeNonce = attemptNonce;
+      if (!activeNonce) {
+        const resRec = await apiFetch<{ status: string; sessionNonce?: string }>(`/api/attempts/${attemptId}/resume`, {
+          method: 'POST',
+        });
+        if (resRec.status === 'completed') {
+          updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
+          soundEngine.stopArenaBgm();
+          nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
+          return;
+        }
+        if (resRec.sessionNonce) {
+          saveAttemptNonce(attemptId, resRec.sessionNonce);
+          setAttemptNonce(resRec.sessionNonce);
+          activeNonce = resRec.sessionNonce;
+        }
+      }
+
+      let res: any;
+      try {
+        res = await apiFetch<any>(`/api/attempts/${attemptId}/state`, {
+          attemptNonce: activeNonce,
+        });
+      } catch (innerErr: any) {
+        if (innerErr?.code === 'INVALID_NONCE') {
+          const resRec = await apiFetch<{ status: string; sessionNonce?: string }>(`/api/attempts/${attemptId}/resume`, {
+            method: 'POST',
+          });
+          if (resRec.status === 'completed') {
+            updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
+            soundEngine.stopArenaBgm();
+            nav(`/AsesmenProASN/hasil/${attemptId}`, { replace: true });
+            return;
+          }
+          if (resRec.sessionNonce) {
+            saveAttemptNonce(attemptId, resRec.sessionNonce);
+            setAttemptNonce(resRec.sessionNonce);
+            activeNonce = resRec.sessionNonce;
+            res = await apiFetch<any>(`/api/attempts/${attemptId}/state`, {
+              attemptNonce: activeNonce,
+            });
+          } else {
+            throw innerErr;
+          }
+        } else {
+          throw innerErr;
+        }
+      }
+
       if (res.status === 'completed') {
         updateLocalGuestAttempt(attemptId, { status: 'completed', finishedAt: Date.now() });
         soundEngine.stopArenaBgm();
@@ -190,6 +242,13 @@ export const ExamArenaPage: React.FC = () => {
       const skew = (res.serverNow || Date.now()) - Date.now();
       setServerSkewMs(skew);
       const estNow = Date.now() + skew;
+      if (typeof res.attemptExpiresAt === 'number' && Number.isFinite(res.attemptExpiresAt)) {
+        setAttemptExpiresAt(res.attemptExpiresAt);
+        setSpareRemainingSec(Math.max(0, Math.ceil((res.attemptExpiresAt - estNow) / 1000)));
+      } else {
+        setAttemptExpiresAt(null);
+        setSpareRemainingSec(null);
+      }
       if (res.mode === 'flashcard' && res.currentCard?.expiresAt) {
         setRemainingSec(Math.max(0, Math.ceil((res.currentCard.expiresAt - estNow) / 1000)));
       } else if (res.activeSubtest?.deadline_at) {
@@ -315,6 +374,21 @@ export const ExamArenaPage: React.FC = () => {
     const timer = setInterval(() => {
       const estServerNow = Date.now() + serverSkewMs;
 
+      if (attemptExpiresAt) {
+        const spareRem = Math.max(0, Math.ceil((attemptExpiresAt - estServerNow) / 1000));
+        setSpareRemainingSec(spareRem);
+        if (spareRem <= 0 && !autoAdvanceLockRef.current) {
+          autoAdvanceLockRef.current = true;
+          clearAdvanceTimer();
+          if (answerQueueRef.current.length > 0 || flushPromiseRef.current) {
+            void (flushPromiseRef.current || Promise.resolve(true)).finally(() => loadState());
+          } else {
+            loadState();
+          }
+          return;
+        }
+      }
+
       if (mode === 'flashcard') {
         if (!currentCard?.expiresAt || flashFeedback) {
           soundEngine.setUrgencyMode(false);
@@ -407,6 +481,7 @@ export const ExamArenaPage: React.FC = () => {
     activeSubtest?.status,
     activeSubtest?.subtest_idx,
     activeSubtest?.duration_sec,
+    attemptExpiresAt,
     serverSkewMs,
     flashFeedback,
     loadState,
@@ -1164,6 +1239,19 @@ export const ExamArenaPage: React.FC = () => {
               </div>
             )}
 
+            {mode === 'simulasi_penuh' && spareRemainingSec !== null && (
+              <div
+                title="Batas spare 3 jam sejak memilih paket simulasi (jika ditutup tanpa Akhiri)"
+                className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] font-mono-num font-semibold text-xs border ${
+                  spareRemainingSec <= 600
+                    ? 'bg-[var(--status-warning-soft)] border-[var(--status-warning-border)] text-[var(--status-warning-text)]'
+                    : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                }`}
+              >
+                <span>Spare 3 jam: {formatDurationClock(spareRemainingSec)}</span>
+              </div>
+            )}
+
             <ThemeToggle className="hidden sm:inline-flex" />
             <AudioControlPopover />
 
@@ -1276,6 +1364,11 @@ export const ExamArenaPage: React.FC = () => {
               </h1>
               <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
                 Kerjakan subtes secara berurutan dimulai dari tombol merah aktif. Subtes hijau telah selesai dan subtes abu-abu masih terkunci.
+                {spareRemainingSec !== null && (
+                  <span className="ml-1 font-mono-num text-[var(--accent-text)] font-semibold">
+                    (Batas spare sesi: {formatDurationClock(spareRemainingSec)})
+                  </span>
+                )}
               </p>
             </div>
             <div className="pt-2.5 border-t border-[var(--border-subtle)] sm:border-t-0 sm:pt-0 flex sm:block items-center justify-between sm:text-right shrink-0">

@@ -133,6 +133,8 @@ interface AdminAttemptRow {
   assignedByAdmin: string | null;
   assignedAt: number | null;
   xpCreditedAt: number | null;
+  finishReason?: string | null;
+  expiresAt?: number | null;
   startedAt: number;
   finishedAt: number | null;
 }
@@ -314,7 +316,7 @@ export const SuperadminPage: React.FC = () => {
   const [resultModeFilter, setResultModeFilter] = useState('all');
   const [resultSetFilter, setResultSetFilter] = useState('all');
   const [resultIntegrityFilter, setResultIntegrityFilter] = useState('all');
-  const [resultStatusFilter, setResultStatusFilter] = useState<'all' | 'completed' | 'active'>('all');
+  const [resultStatusFilter, setResultStatusFilter] = useState<'all' | 'completed' | 'active' | 'abandoned'>('all');
   const [resultUserFilterId, setResultUserFilterId] = useState<string>('');
   const [resultSortBy, setResultSortBy] = useState<ResultSortKey>('time');
   const [resultSortDir, setResultSortDir] = useState<SortDir>('desc');
@@ -1431,13 +1433,14 @@ export const SuperadminPage: React.FC = () => {
               </select>
               <select
                 value={resultStatusFilter}
-                onChange={(e) => setResultStatusFilter(e.target.value as 'all' | 'completed' | 'active')}
+                onChange={(e) => setResultStatusFilter(e.target.value as 'all' | 'completed' | 'active' | 'abandoned')}
                 className="field-input"
                 aria-label="Filter status sesi"
               >
                 <option value="all">Semua Status</option>
                 <option value="completed">Selesai</option>
                 <option value="active">Aktif</option>
+                <option value="abandoned">Diarsipkan (Kosong Expired)</option>
               </select>
               <SortControl<ResultSortKey>
                 label="Urutkan hasil"
@@ -1677,7 +1680,14 @@ export const SuperadminPage: React.FC = () => {
                         <td className="py-3 px-3">
                           <div className="font-semibold text-[var(--text-primary)]">{formatModePacket(a)}</div>
                           <div className="text-[11px] text-[var(--text-muted)]">
-                            {a.status === 'completed' ? 'Selesai' : 'Aktif'} - <span className="font-mono-num">{a.id}</span>
+                            {a.status === 'completed'
+                              ? a.finishReason === 'auto_expired'
+                                ? 'Selesai (Otomatis)'
+                                : 'Selesai'
+                              : a.status === 'abandoned'
+                              ? 'Diarsipkan (Kosong)'
+                              : `Aktif${a.expiresAt ? ` (spare ${new Date(a.expiresAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })})` : ''}`}{' '}
+                            - <span className="font-mono-num">{a.id}</span>
                           </div>
                         </td>
                         <td className="py-3 px-3 font-mono-num">

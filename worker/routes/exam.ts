@@ -18,6 +18,17 @@ import {
   sha256Hex,
 } from '../lib/security';
 import { computeMyAsnReport, type ScoredAnswerRow } from '../lib/scoring';
+import {
+  FLASHCARD_IDLE_MS,
+  FLASHCARD_MAX_MS,
+  applyAbandonmentToAttempt,
+  applyFinalizationToAttempt,
+  computeEffectiveAttemptExpiry,
+  computeInitialAttemptExpiry,
+  getExpiryAction,
+  isAttemptExpired,
+  type AttemptFinishReason,
+} from '../lib/attempt_lifecycle';
 import { isSuperadmin } from '../lib/roles';
 import { sanitizeUser } from './auth';
 import {
@@ -319,7 +330,9 @@ function toGuestSummaryPayload(a: StoredAttempt) {
     totalQuestions: a.total_questions,
     integrityStatus: a.integrity_status,
     violationCount: a.violation_count || 0,
+    finishReason: a.finish_reason ?? null,
     startedAt: a.started_at,
+    expiresAt: a.expires_at ?? computeEffectiveAttemptExpiry(a),
     finishedAt: a.finished_at,
   };
 }
@@ -417,7 +430,12 @@ async function loadOwnedAttempt(
   return attempt;
 }
 
-export async function finalizeAttempt(env: Env, bank: QuestionBankCache, attempt: StoredAttempt): Promise<StoredAttempt> {
+export async function finalizeAttempt(
+  env: Env,
+  bank: QuestionBankCache,
+  attempt: StoredAttempt,
+  options?: { finishedAt?: number; finishReason?: AttemptFinishReason }
+): Promise<StoredAttempt> {
   if (attempt.status === 'completed') return attempt;
   const now = Date.now();
   let jenjang = 'Ahli Pertama';
@@ -428,70 +446,19 @@ export async function finalizeAttempt(env: Env, bank: QuestionBankCache, attempt
     if (user?.jenjang_target) jenjang = user.jenjang_target;
   }
 
-  const isFlash = attempt.mode === 'flashcard';
-  const scoredRows: ScoredAnswerRow[] = [];
-  for (const it of attempt.items) {
-    if (isFlash && !(it.answered_at !== null || (it.served_at !== null && it.expires_at !== null && it.expires_at < now))) {
-      continue;
-    }
-    const q = bank.byId.get(it.question_id);
-    if (!q) continue;
-    scoredRows.push({
-      question_id: q.id,
-      section_code: q.section_code,
-      sub_category: q.sub_category,
-      competency_tag: q.competency_tag,
-      question_type: q.question_type,
-      selected_canonical_key: it.selected_canonical_key,
-      option_weights_json: q.option_weights_json,
-      is_correct: it.is_correct,
-      earned_score: it.earned_score,
-      max_score: it.max_score,
-      response_ms: it.response_ms,
-    });
-  }
-
-  const report = computeMyAsnReport(scoredRows, jenjang);
-  const ansCount = attempt.items.filter((i) => i.answered_at !== null).length;
-  const corrCount = attempt.items.filter((i) => i.is_correct === 1).length;
-  const ptsTotal = attempt.items.reduce((acc, i) => acc + (i.earned_points || 0), 0);
-
-  for (const s of attempt.subtests) {
-    if (s.status === 'active') {
-      s.status = 'completed';
-      s.completed_at = s.completed_at ?? now;
-    }
-  }
-
-  attempt.status = 'completed';
-  attempt.answered_count = ansCount;
-  attempt.correct_count = corrCount;
-  attempt.points_total = ptsTotal;
-  attempt.score_overall = report.scoreOverall;
-  attempt.score_potensi = report.scorePotensi;
-  attempt.score_mansoskul = report.scoreMansoskul;
-  attempt.score_literasi = report.scoreLiterasi;
-  attempt.jpm_percent = report.jpmPercent;
-  attempt.jpm_category = report.jpmCategory;
-  attempt.nine_box_pos = report.nineBoxPos;
-  attempt.riasec = report.riasec;
-  attempt.talentDna = report.talentDna;
-  attempt.detail = report.detail;
-  attempt.finished_at = now;
-
-  const shouldCreditXp = Boolean(attempt.user_id && attempt.integrity_status !== 'flagged' && !attempt.xp_credited_at);
-  if (shouldCreditXp) {
-    attempt.xp_credited_at = now;
-  }
+  const { shouldCreditXp, xpGain, streakBest } = applyFinalizationToAttempt(attempt, bank.byId, jenjang, {
+    now,
+    finishedAt: options?.finishedAt ?? now,
+    finishReason: options?.finishReason ?? 'manual',
+  });
 
   await storeRpc(env, 'saveAttempt', { attempt });
 
-  if (shouldCreditXp && attempt.user_id) {
-    const xpGain = Math.max(10, ptsTotal);
+  if (shouldCreditXp && xpGain > 0 && attempt.user_id) {
     await storeRpc(env, 'addUserXpAndStreak', {
       userId: attempt.user_id,
       xpGain,
-      streakBest: attempt.streak_best,
+      streakBest,
       updatedAt: now,
     }).catch(() => {});
   }
@@ -501,14 +468,28 @@ export async function finalizeAttempt(env: Env, bank: QuestionBankCache, attempt
 
 async function syncAttemptTimers(env: Env, bank: QuestionBankCache, attempt: StoredAttempt): Promise<StoredAttempt> {
   if (attempt.status !== 'active') return attempt;
+
+  const now = Date.now();
+  if (isAttemptExpired(attempt, now)) {
+    const finishedAt = Math.min(now, computeEffectiveAttemptExpiry(attempt));
+    if (getExpiryAction(attempt) === 'finalize') {
+      return finalizeAttempt(env, bank, attempt, {
+        finishedAt,
+        finishReason: 'auto_expired',
+      });
+    }
+    applyAbandonmentToAttempt(attempt, finishedAt, 'auto_abandoned');
+    await storeRpc(env, 'saveAttempt', { attempt });
+    return attempt;
+  }
+
   if (attempt.mode !== 'simulasi_penuh' && attempt.mode !== 'blitz_sprint' && attempt.mode !== 'subtes_drill' && attempt.mode !== 'review_salah') {
     return attempt;
   }
 
-  const now = Date.now();
   const curSub = attempt.subtests[attempt.current_subtest_idx];
   if (!curSub) {
-    return finalizeAttempt(env, bank, attempt);
+    return finalizeAttempt(env, bank, attempt, { finishReason: 'subtest_complete' });
   }
 
   if (curSub.status === 'active' && curSub.deadline_at && now > curSub.deadline_at + GRACE_MS) {
@@ -519,7 +500,7 @@ async function syncAttemptTimers(env: Env, bank: QuestionBankCache, attempt: Sto
     const nextSub = attempt.subtests[nextIdx];
     if (!nextSub) {
       attempt.current_subtest_idx = attempt.subtests.length;
-      return finalizeAttempt(env, bank, attempt);
+      return finalizeAttempt(env, bank, attempt, { finishReason: 'subtest_complete' });
     }
 
     attempt.current_subtest_idx = nextIdx;
@@ -545,8 +526,15 @@ examRoutes.get('/sets', async (c) => {
   const bank = await getQuestionBank(c.env.DB);
   const auth = c.get('auth');
 
+  if (auth.user) {
+    await storeRpc(c.env, 'sweepExpiredAttempts', { userId: auth.user.id }).catch(() => {});
+  } else if (auth.guestTokenHash) {
+    await storeRpc(c.env, 'sweepExpiredAttempts', { guestTokenHashes: [auth.guestTokenHash] }).catch(() => {});
+  }
+
   const userSetStats: Record<string, { attempts: number; bestScore: number | null }> = {};
   let weakCount = 0;
+  let activeAttempts: any[] = [];
 
   if (auth.user) {
     const [{ attempts }, { progress }] = await Promise.all([
@@ -621,12 +609,21 @@ examRoutes.get('/sets', async (c) => {
     weakCount = weakSet.size;
   }
 
+  if (auth.user || auth.guestTokenHash) {
+    const activeListRes = await storeRpc<{ attempts?: any[] }>(c.env, 'listActiveAttemptsForOwner', {
+      userId: auth.user?.id || null,
+      guestTokenHash: auth.user ? null : auth.guestTokenHash,
+    }).catch(() => ({ attempts: [] }));
+    activeAttempts = activeListRes.attempts || [];
+  }
+
   return c.json({
     ok: true,
     sets: bank.sets,
     subtests: bank.subtests,
     userSetStats,
     weakSpotCount: weakCount,
+    activeAttempts,
   });
 });
 
@@ -638,6 +635,11 @@ examRoutes.get('/sets/:setId/pembahasan', async (c) => {
   }
 
   const auth = c.get('auth');
+  if (auth.user) {
+    await storeRpc(c.env, 'sweepExpiredAttempts', { userId: auth.user.id }).catch(() => {});
+  } else if (auth.guestTokenHash) {
+    await storeRpc(c.env, 'sweepExpiredAttempts', { guestTokenHashes: [auth.guestTokenHash] }).catch(() => {});
+  }
   const activeRes = await storeRpc<{ activeAttemptId: string | null }>(c.env, 'findActiveAttempt', {
     userId: auth.user?.id || null,
     guestTokenHash: auth.user ? null : auth.guestTokenHash,
@@ -696,6 +698,10 @@ examRoutes.get('/offline-bank', async (c) => {
 
   const auth = c.get('auth');
   if (auth.user || auth.guestTokenHash) {
+    await storeRpc(c.env, 'sweepExpiredAttempts', {
+      userId: auth.user?.id || null,
+      guestTokenHashes: !auth.user && auth.guestTokenHash ? [auth.guestTokenHash] : undefined,
+    }).catch(() => {});
     const activeRes = await storeRpc<{ activeAttemptId: string | null }>(c.env, 'findActiveAttempt', {
       userId: auth.user?.id || null,
       guestTokenHash: auth.user ? null : auth.guestTokenHash,
@@ -983,6 +989,9 @@ examRoutes.post('/attempts/start', async (c) => {
     }
   }
 
+  const totalDurationSec = subtests.reduce((acc, s) => acc + (s.duration_sec || 0), 0);
+  const initialExpiry = computeInitialAttemptExpiry(mode, now, totalDurationSec);
+
   const stored: StoredAttempt = {
     id: attemptId,
     user_id: owner.userId,
@@ -1016,8 +1025,10 @@ examRoutes.post('/attempts/start', async (c) => {
     integrity_status: 'clean',
     integrity_events: [],
     started_at: now,
-    expires_at: null,
+    last_activity_at: now,
+    expires_at: initialExpiry,
     finished_at: null,
+    finish_reason: null,
     subtests,
     items,
   };
@@ -1030,8 +1041,62 @@ examRoutes.post('/attempts/start', async (c) => {
     sessionNonce,
     mode,
     totalQuestions,
+    expiresAt: initialExpiry,
     isGuest: !owner.userId,
     ...(owner.userId ? {} : { guestToken: owner.rawGuestToken, guestName: resolvedGuestName }),
+  });
+});
+
+examRoutes.get('/attempts/active', async (c) => {
+  const auth = c.get('auth');
+  if (!auth.user && !auth.guestTokenHash) {
+    return c.json({ ok: true, activeAttempts: [] });
+  }
+  await storeRpc(c.env, 'sweepExpiredAttempts', {
+    userId: auth.user?.id || null,
+    guestTokenHashes: !auth.user && auth.guestTokenHash ? [auth.guestTokenHash] : undefined,
+  }).catch(() => {});
+  const res = await storeRpc<{ attempts?: any[] }>(c.env, 'listActiveAttemptsForOwner', {
+    userId: auth.user?.id || null,
+    guestTokenHash: auth.user ? null : auth.guestTokenHash,
+  });
+  return c.json({ ok: true, activeAttempts: res.attempts || [] });
+});
+
+examRoutes.post('/attempts/:id/resume', async (c) => {
+  const attemptOrRes = await loadOwnedAttempt(c, c.req.param('id'), false);
+  if (attemptOrRes instanceof Response) return attemptOrRes;
+
+  const bank = await getQuestionBank(c.env.DB);
+  const attempt = await syncAttemptTimers(c.env, bank, attemptOrRes);
+  if (attempt.status === 'abandoned') {
+    return c.json(
+      {
+        ok: false,
+        error: 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.',
+        code: 'ATTEMPT_ABANDONED',
+      },
+      409
+    );
+  }
+  if (attempt.status === 'completed') {
+    return c.json({
+      ok: true,
+      status: 'completed',
+      attemptId: attempt.id,
+      finishReason: attempt.finish_reason ?? null,
+    });
+  }
+
+  return c.json({
+    ok: true,
+    status: 'active',
+    attemptId: attempt.id,
+    sessionNonce: attempt.session_nonce,
+    mode: attempt.mode,
+    setId: attempt.set_id ?? null,
+    startedAt: attempt.started_at,
+    expiresAt: computeEffectiveAttemptExpiry(attempt),
   });
 });
 
@@ -1045,21 +1110,21 @@ examRoutes.get('/attempts/:id/state', async (c) => {
     return c.json(
       {
         ok: false,
-        error: 'Sesi lama ini telah diarsipkan. Silakan mulai sesi baru.',
+        error: 'Sesi ini melewati batas waktu tanpa jawaban dan telah diarsipkan otomatis. Silakan mulai sesi baru.',
         code: 'ATTEMPT_ABANDONED',
       },
       409
     );
   }
   if (attempt.status === 'completed') {
-    return c.json({ ok: true, status: 'completed', attemptId: attempt.id });
+    return c.json({ ok: true, status: 'completed', attemptId: attempt.id, finishReason: attempt.finish_reason ?? null });
   }
 
   const now = Date.now();
   const activeSub = attempt.subtests[attempt.current_subtest_idx];
   if (!activeSub) {
-    const done = await finalizeAttempt(c.env, bank, attempt);
-    return c.json({ ok: true, status: 'completed', attemptId: done.id });
+    const done = await finalizeAttempt(c.env, bank, attempt, { finishReason: 'subtest_complete' });
+    return c.json({ ok: true, status: 'completed', attemptId: done.id, finishReason: done.finish_reason ?? null });
   }
 
   let progressMap: UserProgressMap = {};
@@ -1084,13 +1149,15 @@ examRoutes.get('/attempts/:id/state', async (c) => {
 
     const item = attempt.items[attempt.current_item_idx];
     if (!item) {
-      const done = await finalizeAttempt(c.env, bank, attempt);
+      const done = await finalizeAttempt(c.env, bank, attempt, { finishReason: 'subtest_complete' });
       return c.json({ ok: true, status: 'completed', attemptId: done.id });
     }
 
     if (!item.served_at) {
       item.served_at = now;
       item.expires_at = now + FLASHCARD_PER_Q_SEC * 1000;
+      attempt.last_activity_at = now;
+      attempt.expires_at = Math.min(attempt.started_at + FLASHCARD_MAX_MS, now + FLASHCARD_IDLE_MS);
       advancedExpired = true;
     }
     if (syncFlashcardSubtestState(attempt, now)) {
@@ -1102,7 +1169,7 @@ examRoutes.get('/attempts/:id/state', async (c) => {
 
     const q = bank.byId.get(item.question_id);
     if (!q) {
-      const done = await finalizeAttempt(c.env, bank, attempt);
+      const done = await finalizeAttempt(c.env, bank, attempt, { finishReason: 'subtest_complete' });
       return c.json({ ok: true, status: 'completed', attemptId: done.id });
     }
 
@@ -1116,6 +1183,8 @@ examRoutes.get('/attempts/:id/state', async (c) => {
       mode: attempt.mode,
       viewPhase: 'ujian',
       serverNow: now,
+      startedAt: attempt.started_at,
+      attemptExpiresAt: computeEffectiveAttemptExpiry(attempt),
       answeredCount: attempt.answered_count,
       correctCount: attempt.correct_count,
       streakCurrent: attempt.streak_current,
@@ -1187,6 +1256,8 @@ examRoutes.get('/attempts/:id/state', async (c) => {
     setId: attempt.set_id,
     viewPhase: attempt.view_phase,
     serverNow: now,
+    startedAt: attempt.started_at,
+    attemptExpiresAt: computeEffectiveAttemptExpiry(attempt),
     answeredCount: attempt.answered_count,
     streakCurrent: attempt.streak_current,
     streakBest: attempt.streak_best,
@@ -1227,7 +1298,7 @@ examRoutes.post('/attempts/:id/open-instruksi', async (c) => {
 
   const curSub = attempt.subtests[attempt.current_subtest_idx];
   if (!curSub) {
-    await finalizeAttempt(c.env, bank, attempt);
+    await finalizeAttempt(c.env, bank, attempt, { finishReason: 'subtest_complete' });
     return c.json({ ok: true, completed: true });
   }
 
@@ -1236,6 +1307,7 @@ examRoutes.post('/attempts/:id/open-instruksi', async (c) => {
   } else {
     attempt.view_phase = 'instruksi';
   }
+  attempt.last_activity_at = Date.now();
   await storeRpc(c.env, 'saveAttempt', { attempt });
   return c.json({ ok: true, viewPhase: attempt.view_phase, currentSubtestIdx: attempt.current_subtest_idx });
 });
@@ -1254,7 +1326,7 @@ examRoutes.post('/attempts/:id/start-subtest', async (c) => {
 
   const curSub = attempt.subtests[attempt.current_subtest_idx];
   if (!curSub) {
-    await finalizeAttempt(c.env, bank, attempt);
+    await finalizeAttempt(c.env, bank, attempt, { finishReason: 'subtest_complete' });
     return c.json({ ok: true, completed: true });
   }
 
@@ -1265,6 +1337,7 @@ examRoutes.post('/attempts/:id/start-subtest', async (c) => {
     curSub.deadline_at = now + curSub.duration_sec * 1000;
   }
   attempt.view_phase = 'ujian';
+  attempt.last_activity_at = now;
   await storeRpc(c.env, 'saveAttempt', { attempt });
   return c.json({
     ok: true,
@@ -1392,6 +1465,11 @@ examRoutes.post('/attempts/:id/answer', async (c) => {
     attempt.points_total = attempt.items.reduce((acc, i) => acc + (i.earned_points || 0), 0);
   }
 
+  attempt.last_activity_at = now;
+  if (attempt.mode === 'flashcard') {
+    attempt.expires_at = Math.min(attempt.started_at + FLASHCARD_MAX_MS, now + FLASHCARD_IDLE_MS);
+  }
+
   await storeRpc(c.env, 'saveAttempt', { attempt });
 
   if (attempt.user_id && isCorrect !== null && (!wasAnswered || (attempt.mode === 'simulasi_penuh' && isCorrect === 0))) {
@@ -1427,20 +1505,26 @@ examRoutes.post('/attempts/:id/answer', async (c) => {
 examRoutes.post('/attempts/:id/next-card', async (c) => {
   const attemptOrRes = await loadOwnedAttempt(c, c.req.param('id'), true);
   if (attemptOrRes instanceof Response) return attemptOrRes;
-  const attempt = attemptOrRes;
+  const bank = await getQuestionBank(c.env.DB);
+  const attempt = await syncAttemptTimers(c.env, bank, attemptOrRes);
   if (attempt.mode !== 'flashcard' || attempt.status !== 'active') {
+    if (attempt.status === 'completed') {
+      return c.json({ ok: true, completed: true });
+    }
     return c.json({ ok: false, error: 'Aksi tidak tersedia untuk mode ini' }, 400);
   }
 
-  const bank = await getQuestionBank(c.env.DB);
+  const now = Date.now();
   const nextIdx = attempt.current_item_idx + 1;
   if (nextIdx >= attempt.items.length) {
-    await finalizeAttempt(c.env, bank, attempt);
+    await finalizeAttempt(c.env, bank, attempt, { finishReason: 'subtest_complete' });
     return c.json({ ok: true, completed: true });
   }
 
   attempt.current_item_idx = nextIdx;
-  syncFlashcardSubtestState(attempt, Date.now());
+  attempt.last_activity_at = now;
+  attempt.expires_at = Math.min(attempt.started_at + FLASHCARD_MAX_MS, now + FLASHCARD_IDLE_MS);
+  syncFlashcardSubtestState(attempt, now);
   await storeRpc(c.env, 'saveAttempt', { attempt });
   return c.json({ ok: true, completed: false, currentItemIdx: nextIdx });
 });
@@ -1478,11 +1562,12 @@ examRoutes.post('/attempts/:id/next-subtest', async (c) => {
   const nextIdx = attempt.current_subtest_idx + 1;
   const nextSub = attempt.subtests[nextIdx];
   if (!nextSub) {
-    await finalizeAttempt(c.env, bank, attempt);
+    await finalizeAttempt(c.env, bank, attempt, { finishReason: 'subtest_complete' });
     return c.json({ ok: true, completed: true });
   }
 
   attempt.current_subtest_idx = nextIdx;
+  attempt.last_activity_at = now;
   if (attempt.mode === 'simulasi_penuh') {
     // Authentic BKN CAT: returns to Daftar Tes; next subtest becomes pending_intro (red clickable) without starting timer yet!
     nextSub.status = 'pending_intro';
@@ -1577,8 +1662,8 @@ examRoutes.post('/attempts/:id/finish', async (c) => {
   if (attemptOrRes instanceof Response) return attemptOrRes;
 
   const bank = await getQuestionBank(c.env.DB);
-  const finalized = await finalizeAttempt(c.env, bank, attemptOrRes);
-  return c.json({ ok: true, attemptId: finalized.id, status: finalized.status });
+  const finalized = await finalizeAttempt(c.env, bank, attemptOrRes, { finishReason: 'manual' });
+  return c.json({ ok: true, attemptId: finalized.id, status: finalized.status, finishReason: finalized.finish_reason ?? null });
 });
 
 examRoutes.get('/attempts/:id/result', async (c) => {
@@ -1594,6 +1679,39 @@ examRoutes.get('/attempts/:id/result', async (c) => {
       (!attempt.user_id && auth.guestTokenHash && attempt.guest_token_hash === auth.guestTokenHash)
   );
   const isAdminView = Boolean(!isOwner && isSuperadmin(auth.user));
+
+  if (attempt.status === 'active') {
+    const now = Date.now();
+    if (isAttemptExpired(attempt, now)) {
+      const finishedAt = Math.min(now, computeEffectiveAttemptExpiry(attempt));
+      if (getExpiryAction(attempt) === 'finalize') {
+        attempt = await finalizeAttempt(c.env, bank, attempt, {
+          finishedAt,
+          finishReason: 'auto_expired',
+        });
+      } else {
+        applyAbandonmentToAttempt(attempt, finishedAt, 'auto_abandoned');
+        await storeRpc(c.env, 'saveAttempt', { attempt });
+        return c.json(
+          {
+            ok: false,
+            error: 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.',
+            code: 'ATTEMPT_ABANDONED',
+          },
+          409
+        );
+      }
+    }
+  } else if (attempt.status === 'abandoned') {
+    return c.json(
+      {
+        ok: false,
+        error: 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.',
+        code: 'ATTEMPT_ABANDONED',
+      },
+      409
+    );
+  }
 
   if (attempt.status !== 'completed') {
     if (isAdminView) {
@@ -1616,7 +1734,7 @@ examRoutes.get('/attempts/:id/result', async (c) => {
         409
       );
     }
-    attempt = await finalizeAttempt(c.env, bank, attempt);
+    attempt = await finalizeAttempt(c.env, bank, attempt, { finishReason: 'manual' });
   }
 
   const includeReview = c.req.query('review') === '1';
@@ -1764,6 +1882,8 @@ examRoutes.get('/attempts/:id/result', async (c) => {
       appealNote: attempt.appeal_note ?? null,
       assignedByAdmin: attempt.assigned_by_admin ?? null,
       assignedAt: attempt.assigned_at ?? null,
+      finishReason: attempt.finish_reason ?? null,
+      expiresAt: attempt.expires_at ?? computeEffectiveAttemptExpiry(attempt),
       startedAt: attempt.started_at,
       finishedAt: attempt.finished_at,
     },
@@ -2042,7 +2162,10 @@ examRoutes.post('/attempts/sync-offline', async (c) => {
     items: regradedItems,
   };
 
-  const finalized = await finalizeAttempt(c.env, bank, draftAttempt);
+  const finalized = await finalizeAttempt(c.env, bank, draftAttempt, {
+    finishedAt: data.finishedAt ?? now,
+    finishReason: 'offline_sync',
+  });
 
   const bookmarkSet = new Set(data.bookmarks ?? []);
   const progressEntries: Array<{ questionId: string; isCorrect: number | null; bookmark?: boolean }> = [];
@@ -2111,6 +2234,7 @@ examRoutes.post('/attempts/guest-lookup', async (c) => {
     return c.json({ ok: true, attempts: [] });
   }
 
+  await storeRpc(c.env, 'sweepExpiredAttempts', { guestTokenHashes: hashes }).catch(() => {});
   const { attempts } = await storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listGuestAttemptsByHashes', {
     guestTokenHashes: hashes,
     attemptIds: parsed.data.attemptIds,
@@ -2135,6 +2259,7 @@ examRoutes.post('/attempts/guest-claim/preview', async (c) => {
     return c.json({ ok: true, attempts: [] });
   }
 
+  await storeRpc(c.env, 'sweepExpiredAttempts', { guestTokenHashes: hashes }).catch(() => {});
   const { attempts } = await storeRpc<{ attempts: StoredAttempt[] }>(c.env, 'listGuestAttemptsByHashes', {
     guestTokenHashes: hashes,
     attemptIds: parsed.data.attemptIds,
@@ -2165,6 +2290,7 @@ examRoutes.post('/attempts/guest-claim', async (c) => {
     return c.json({ ok: false, error: 'Token guest perangkat tidak ditemukan.' }, 400);
   }
 
+  await storeRpc(c.env, 'sweepExpiredAttempts', { guestTokenHashes: hashes }).catch(() => {});
   const { attempts: candidateAttempts } = await storeRpc<{ attempts: StoredAttempt[] }>(
     c.env,
     'listGuestAttemptsByHashes',

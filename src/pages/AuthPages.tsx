@@ -14,6 +14,9 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const rawErrParam = params.get('error');
+  const rawNext = params.get('next') || '';
+  const safeNext = rawNext.startsWith('/AsesmenProASN') && !rawNext.startsWith('//') ? rawNext : '/AsesmenProASN';
+  const nextSuffix = rawNext.startsWith('/AsesmenProASN') && !rawNext.startsWith('//') ? `?next=${encodeURIComponent(rawNext)}` : '';
   const [error, setError] = useState(
     rawErrParam === 'account_disabled'
       ? 'Akun Anda sedang dinonaktifkan oleh Superadmin.'
@@ -32,7 +35,7 @@ export const LoginPage: React.FC = () => {
         body: JSON.stringify({ identifier, password }),
       });
       setUserDirect(res.user, res.sessionToken);
-      nav('/AsesmenProASN');
+      nav(safeNext);
     } catch (err: any) {
       setError(err.message || 'Gagal masuk akun');
     } finally {
@@ -114,7 +117,7 @@ export const LoginPage: React.FC = () => {
         <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2 text-center text-xs sm:text-sm">
           <p className="text-[var(--text-secondary)]">
             Belum punya akun?{' '}
-            <Link to="/AsesmenProASN/register" className="font-semibold text-[var(--accent-text)] hover:underline">
+            <Link to={`/AsesmenProASN/register${nextSuffix}`} className="font-semibold text-[var(--accent-text)] hover:underline">
               Daftar gratis tanpa verifikasi email
             </Link>
           </p>
@@ -130,6 +133,10 @@ export const LoginPage: React.FC = () => {
 export const RegisterPage: React.FC = () => {
   const { setUserDirect, googleOAuthConfigured } = useAuth();
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const rawNext = params.get('next') || '';
+  const safeNext = rawNext.startsWith('/AsesmenProASN') && !rawNext.startsWith('//') ? rawNext : '/AsesmenProASN/profil';
+  const nextSuffix = rawNext.startsWith('/AsesmenProASN') && !rawNext.startsWith('//') ? `?next=${encodeURIComponent(rawNext)}` : '';
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -147,7 +154,7 @@ export const RegisterPage: React.FC = () => {
         body: JSON.stringify({ name, username, email, password }),
       });
       setUserDirect(res.user, res.sessionToken);
-      nav('/AsesmenProASN/profil');
+      nav(safeNext);
     } catch (err: any) {
       setError(err.message || 'Gagal mendaftar');
     } finally {
@@ -262,7 +269,7 @@ export const RegisterPage: React.FC = () => {
 
         <p className="text-center text-xs sm:text-sm text-[var(--text-secondary)]">
           Sudah punya akun?{' '}
-          <Link to="/AsesmenProASN/login" className="font-semibold text-[var(--accent-text)] hover:underline">
+          <Link to={`/AsesmenProASN/login${nextSuffix}`} className="font-semibold text-[var(--accent-text)] hover:underline">
             Masuk di sini
           </Link>
         </p>

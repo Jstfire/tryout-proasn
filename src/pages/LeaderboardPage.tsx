@@ -6,12 +6,19 @@ import { UserAvatar } from '../components/PresetAvatars';
 import { Listbox } from '../components/Listbox';
 
 type LeaderboardTab = 'akumulasi' | 'simulasi' | 'flashcard' | 'blitz' | 'drill' | 'review';
+type ParticipantFilter = 'user' | 'guest' | 'all';
 
 interface SubtestOption {
   id: string;
   title: string;
   sectionCode: string;
 }
+
+const PARTICIPANT_TABS: Array<{ id: ParticipantFilter; label: string; shortLabel: string }> = [
+  { id: 'user', label: 'Akun Login', shortLabel: 'Akun Login' },
+  { id: 'guest', label: 'Guest', shortLabel: 'Guest' },
+  { id: 'all', label: 'Gabungan (Login + Guest)', shortLabel: 'Gabungan' },
+];
 
 const LEADERBOARD_TABS: Array<{ id: LeaderboardTab; label: string; shortLabel: string }> = [
   { id: 'akumulasi', label: 'Akumulasi Total', shortLabel: 'Akumulasi' },
@@ -60,6 +67,7 @@ function renderEntryDetail(e: any, tab: LeaderboardTab, view: 'best' | 'attempts
 export const LeaderboardPage: React.FC = () => {
   const { user } = useAuth();
   const [tab, setTab] = useState<LeaderboardTab>('akumulasi');
+  const [participant, setParticipant] = useState<ParticipantFilter>('user');
   const [setId, setSetId] = useState<string>('all');
   const [view, setView] = useState<'best' | 'attempts'>('best');
   const [subtest, setSubtest] = useState<string>('all');
@@ -69,7 +77,7 @@ export const LeaderboardPage: React.FC = () => {
 
   const loadLeaderboard = useCallback(() => {
     setLoading(true);
-    const qs = new URLSearchParams({ tab });
+    const qs = new URLSearchParams({ tab, participant });
     if (tab === 'simulasi') {
       qs.set('setId', setId);
       qs.set('view', view);
@@ -87,7 +95,7 @@ export const LeaderboardPage: React.FC = () => {
       })
       .catch(() => setEntries([]))
       .finally(() => setLoading(false));
-  }, [tab, setId, view, subtest]);
+  }, [tab, participant, setId, view, subtest]);
 
   useEffect(() => {
     loadLeaderboard();
@@ -147,6 +155,49 @@ export const LeaderboardPage: React.FC = () => {
           ))}
         </div>
       </header>
+
+      <div className="surface-panel p-3.5 sm:px-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Sumber peserta papan peringkat"
+          className="segmented-track grid grid-cols-3 sm:inline-flex w-full sm:w-fit shrink-0"
+        >
+          {PARTICIPANT_TABS.map((pt) => (
+            <button
+              key={pt.id}
+              type="button"
+              role="tab"
+              aria-selected={participant === pt.id}
+              onClick={() => setParticipant(pt.id)}
+              className="segmented-tab whitespace-nowrap text-center text-xs px-2 sm:px-3.5"
+            >
+              <span className="sm:hidden">{pt.shortLabel}</span>
+              <span className="hidden sm:inline">{pt.label}</span>
+            </button>
+          ))}
+        </div>
+
+        {participant === 'all' ? (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="w-3 h-3 rounded-[3px] bg-[var(--accent-soft)] border border-[var(--accent-primary)] shrink-0" aria-hidden="true" />
+              <span className="text-[var(--accent-text)] font-semibold">Akun Login</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span className="w-3 h-3 rounded-[3px] bg-[var(--status-warning-soft)] border border-[var(--status-warning)] shrink-0" aria-hidden="true" />
+              <span className="text-[var(--status-warning-text)] font-semibold">Guest</span>
+            </span>
+          </div>
+        ) : participant === 'guest' ? (
+          <p className="text-xs text-[var(--text-secondary)]">
+            Menampilkan peserta Mode Guest. Login untuk memindahkan skor ke papan Akun Login.
+          </p>
+        ) : (
+          <p className="text-xs text-[var(--text-secondary)]">
+            Menampilkan peringkat peserta dengan akun login terdaftar (default).
+          </p>
+        )}
+      </div>
 
       {tab === 'simulasi' && (
         <div className="surface-panel p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -247,7 +298,11 @@ export const LeaderboardPage: React.FC = () => {
               Belum Ada Data Peringkat di Kategori Ini
             </div>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-              Selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah (akun terdaftar maupun Mode Guest) untuk mencatat skor di Leaderboard.
+              {participant === 'user'
+                ? 'Belum ada skor dari peserta akun login di kategori ini. Masuk akun dan selesaikan sesi bersih untuk masuk peringkat utama.'
+                : participant === 'guest'
+                ? 'Belum ada skor dari peserta Mode Guest di kategori ini.'
+                : 'Selesaikan Simulasi Penuh, Flash Card, Blitz Sprint, Drill Subtes, atau Review Salah (akun terdaftar maupun Mode Guest) untuk mencatat skor di Leaderboard.'}
             </p>
           </div>
           <Link to={ctaTarget} className="btn btn-primary btn-sm shrink-0">
@@ -259,11 +314,14 @@ export const LeaderboardPage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
             {entries.slice(0, 3).map((e, idx) => {
               const isGuest = Boolean(e.isGuest || !e.username);
-              const cardCls = `${
-                idx === 0
-                  ? 'md:col-span-6 bg-[var(--surface-card)] border-[var(--game-gold)] border-t-2'
-                  : 'md:col-span-3 bg-[var(--surface-card)] border-[var(--border-subtle)]'
-              } rounded-[var(--radius-lg)] border p-4 sm:p-5 flex items-center gap-4 stagger-item ${
+              const isCombined = participant === 'all';
+              const toneSurface = isCombined
+                ? isGuest
+                  ? 'bg-[var(--status-warning-soft)] border-[var(--status-warning-border)]'
+                  : 'bg-[var(--accent-soft)] border-[var(--accent-border)]'
+                : 'bg-[var(--surface-card)] border-[var(--border-subtle)]';
+              const topAccent = idx === 0 ? 'md:col-span-6 border-t-2 border-t-[var(--game-gold)]' : 'md:col-span-3';
+              const cardCls = `${topAccent} ${toneSurface} rounded-[var(--radius-lg)] border p-4 sm:p-5 flex items-center gap-4 stagger-item ${
                 isGuest ? '' : 'card-lift'
               }`;
               const cardContent = (
@@ -290,11 +348,21 @@ export const LeaderboardPage: React.FC = () => {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="font-bold text-sm sm:text-base text-[var(--text-primary)] truncate">{e.name}</span>
-                      {isGuest && (
-                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)] shrink-0">
+                      {isGuest ? (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-[var(--radius-xs)] border text-[10px] font-semibold shrink-0 ${
+                            isCombined
+                              ? 'bg-[var(--surface-card)] border-[var(--status-warning-border)] text-[var(--status-warning-text)]'
+                              : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                          }`}
+                        >
                           Guest
                         </span>
-                      )}
+                      ) : isCombined ? (
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[10px] font-semibold text-[var(--accent-text)] shrink-0">
+                          Akun Login
+                        </span>
+                      ) : null}
                     </div>
                     <div className="text-xs text-[var(--text-muted)] truncate">
                       {isGuest ? 'Peserta Guest' : `@${e.username}`}
@@ -335,21 +403,37 @@ export const LeaderboardPage: React.FC = () => {
             <div className="md:hidden divide-y divide-[var(--border-subtle)]">
               {entries.map((e) => {
                 const isGuest = Boolean(e.isGuest || !e.username);
+                const isCombined = participant === 'all';
+                const mobileRowTone = isCombined
+                  ? isGuest
+                    ? 'bg-[var(--status-warning-soft)] border-l-[3px] border-l-[var(--status-warning)]'
+                    : 'bg-[var(--accent-soft)] border-l-[3px] border-l-[var(--accent-primary)]'
+                  : '';
                 const rowBody = (
                   <>
                     <div className="flex items-start gap-2.5 min-w-0">
-                      <span className="mt-0.5 min-w-[2rem] px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-center text-xs font-mono-num font-bold text-[var(--text-primary)] shrink-0">
+                      <span className="mt-0.5 min-w-[2rem] px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--border-subtle)] text-center text-xs font-mono-num font-bold text-[var(--text-primary)] shrink-0">
                         #{e.rank}
                       </span>
                       <UserAvatar avatarType={e.avatarType} avatarValue={e.avatarValue} name={e.name} sizeClass="w-8 h-8" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="font-semibold text-xs text-[var(--text-primary)] truncate">{e.name}</span>
-                          {isGuest && (
-                            <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)] shrink-0">
+                          {isGuest ? (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-[var(--radius-xs)] border text-[10px] font-semibold shrink-0 ${
+                                isCombined
+                                  ? 'bg-[var(--surface-card)] border-[var(--status-warning-border)] text-[var(--status-warning-text)]'
+                                  : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                              }`}
+                            >
                               Guest
                             </span>
-                          )}
+                          ) : isCombined ? (
+                            <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[10px] font-semibold text-[var(--accent-text)] shrink-0">
+                              Akun Login
+                            </span>
+                          ) : null}
                         </div>
                         <div className="text-[11px] text-[var(--text-muted)] truncate">
                           {isGuest ? 'Mode Guest' : `@${e.username}${e.instansi ? ` - ${e.instansi}` : ''}`}
@@ -369,7 +453,7 @@ export const LeaderboardPage: React.FC = () => {
                   return (
                     <div
                       key={`m-${e.userId}-${e.attemptId || e.rank}`}
-                      className="p-3.5 flex items-start justify-between gap-3"
+                      className={`p-3.5 flex items-start justify-between gap-3 ${mobileRowTone}`}
                     >
                       {rowBody}
                     </div>
@@ -379,7 +463,7 @@ export const LeaderboardPage: React.FC = () => {
                   <Link
                     key={`m-${e.userId}-${e.attemptId || e.rank}`}
                     to={`/AsesmenProASN/profil/${e.username}`}
-                    className="p-3.5 flex items-start justify-between gap-3 interactive-row"
+                    className={`p-3.5 flex items-start justify-between gap-3 interactive-row ${mobileRowTone}`}
                   >
                     {rowBody}
                   </Link>
@@ -402,9 +486,20 @@ export const LeaderboardPage: React.FC = () => {
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {entries.map((e) => {
                     const isGuest = Boolean(e.isGuest || !e.username);
+                    const isCombined = participant === 'all';
+                    const rowToneCls = isCombined
+                      ? isGuest
+                        ? 'bg-[var(--status-warning-soft)]'
+                        : 'bg-[var(--accent-soft)]'
+                      : 'interactive-row';
+                    const firstCellAccent = isCombined
+                      ? isGuest
+                        ? 'border-l-[3px] border-l-[var(--status-warning)]'
+                        : 'border-l-[3px] border-l-[var(--accent-primary)]'
+                      : '';
                     return (
-                      <tr key={`${e.userId}-${e.attemptId || e.rank}`} className="interactive-row transition-colors duration-100">
-                        <td className="py-2.5 px-4 font-mono-num font-bold text-[var(--text-primary)]">#{e.rank}</td>
+                      <tr key={`${e.userId}-${e.attemptId || e.rank}`} className={`${rowToneCls} transition-colors duration-100`}>
+                        <td className={`py-2.5 px-4 font-mono-num font-bold text-[var(--text-primary)] ${firstCellAccent}`}>#{e.rank}</td>
                         <td className="py-2.5 px-4">
                           {isGuest ? (
                             <div className="flex items-center gap-2.5">
@@ -412,7 +507,13 @@ export const LeaderboardPage: React.FC = () => {
                               <div>
                                 <div className="flex items-center gap-1.5">
                                   <span className="font-semibold text-[var(--text-primary)]">{e.name}</span>
-                                  <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)]">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-[var(--radius-xs)] border text-[10px] font-semibold ${
+                                      isCombined
+                                        ? 'bg-[var(--surface-card)] border-[var(--status-warning-border)] text-[var(--status-warning-text)]'
+                                        : 'bg-[var(--surface-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                                    }`}
+                                  >
                                     Guest
                                   </span>
                                 </div>
@@ -423,8 +524,15 @@ export const LeaderboardPage: React.FC = () => {
                             <Link to={`/AsesmenProASN/profil/${e.username}`} className="flex items-center gap-2.5 group">
                               <UserAvatar avatarType={e.avatarType} avatarValue={e.avatarValue} name={e.name} sizeClass="w-8 h-8" />
                               <div>
-                                <div className="font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-text)]">
-                                  {e.name}
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-text)]">
+                                    {e.name}
+                                  </span>
+                                  {isCombined && (
+                                    <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[10px] font-semibold text-[var(--accent-text)]">
+                                      Akun Login
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-xs text-[var(--text-muted)]">@{e.username}</div>
                               </div>

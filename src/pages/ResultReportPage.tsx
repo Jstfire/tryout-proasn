@@ -3,10 +3,13 @@ import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 import {
+  getAllKnownGuestTokens,
   getDeviceGuestToken,
   getGuestTokenForAttempt,
+  removeLocalGuestAttempts,
   upsertLocalGuestAttempt,
 } from '../lib/guestPersistence';
+import { syncPendingOfflineAttempts } from '../lib/offlineSync';
 import type { MyAsnDetailReport, RiasecProfile, TalentDnaProfile } from '../lib/types';
 import {
   classifyReviewStatus,
@@ -48,7 +51,7 @@ const POTENSI_LABELS: Record<string, string> = {
 };
 
 export const ResultReportPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { attemptId = '' } = useParams();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -60,6 +63,8 @@ export const ResultReportPage: React.FC = () => {
   const [visibleLimit, setVisibleLimit] = useState<number>(30);
   const [approvingAppeal, setApprovingAppeal] = useState(false);
   const [appealMessage, setAppealMessage] = useState('');
+  const [claimingGuest, setClaimingGuest] = useState(false);
+  const [claimFeedback, setClaimFeedback] = useState('');
   const subtestStripRef = useRef<HTMLDivElement>(null);
 
   const loadResult = useCallback(() => {
@@ -83,6 +88,8 @@ export const ResultReportPage: React.FC = () => {
             totalQuestions: a.totalQuestions ?? 0,
             integrityStatus: a.integrityStatus || 'clean',
             violationCount: a.violationCount || 0,
+            finishReason: a.finishReason ?? null,
+            expiresAt: a.expiresAt ?? null,
             startedAt: a.startedAt || Date.now(),
             finishedAt: a.finishedAt ?? Date.now(),
           });
@@ -338,6 +345,51 @@ export const ResultReportPage: React.FC = () => {
     }
   };
 
+  const handleDirectClaimGuestResult = async () => {
+    if (!user) return;
+    setClaimingGuest(true);
+    setClaimFeedback('');
+    try {
+      if (isOffline) {
+        const synced = await syncPendingOfflineAttempts({ includeGuestOffline: true, onlyAttemptIds: [attemptId] });
+        if (synced.synced > 0 || synced.alreadySynced > 0) {
+          removeLocalGuestAttempts([attemptId]);
+          await refreshUser().catch(() => {});
+          window.dispatchEvent(new CustomEvent('proasn:guest-claimed', { detail: { claimedIds: [attemptId] } }));
+          setClaimFeedback(`Berhasil disinkronkan ke akun @${user.username} dan masuk Leaderboard Akun Login.`);
+          loadResult();
+        } else {
+          setClaimFeedback('Hubungkan perangkat ke internet untuk memindahkan hasil offline ke akun.');
+        }
+        return;
+      }
+      const tokens = getAllKnownGuestTokens();
+      const singleTok = getGuestTokenForAttempt(attemptId);
+      const guestTokens = Array.from(new Set([...(singleTok ? [singleTok] : []), ...tokens]));
+      const res = await apiFetch<{ claimedIds: string[]; xpAdded: number }>('/api/attempts/guest-claim', {
+        method: 'POST',
+        body: JSON.stringify({ attemptIds: [attemptId], guestTokens }),
+      });
+      if ((res.claimedIds || []).length > 0) {
+        removeLocalGuestAttempts(res.claimedIds);
+        await refreshUser().catch(() => {});
+        window.dispatchEvent(new CustomEvent('proasn:guest-claimed', { detail: { claimedIds: res.claimedIds } }));
+        setClaimFeedback(
+          `Hasil berhasil dipindahkan ke akun @${user.username}${res.xpAdded ? ` (+${res.xpAdded} XP)` : ''} dan tampil di Leaderboard Akun Login.`
+        );
+        loadResult();
+      } else {
+        setClaimFeedback('Sesi ini tidak dapat diklaim otomatis atau sudah dimiliki akun.');
+      }
+    } catch (err: any) {
+      setClaimFeedback(err?.message || 'Gagal memindahkan hasil ke akun login.');
+    } finally {
+      setClaimingGuest(false);
+    }
+  };
+
+  const nextReturnPath = `/AsesmenProASN/hasil/${attemptId}`;
+
   const containerCls = user
     ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter'
     : 'max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6 page-stage-enter';
@@ -437,44 +489,122 @@ export const ResultReportPage: React.FC = () => {
           </div>
         </div>
 
+        {claimFeedback && !isGuest && (
+          <div
+            role="status"
+            className="rounded-[var(--radius-md)] border border-[var(--status-success-border)] bg-[var(--status-success-soft)] px-4 py-3 text-xs sm:text-sm font-semibold text-[var(--status-success-text)]"
+          >
+            {claimFeedback}
+          </div>
+        )}
+
+        {att.finishReason === 'auto_expired' && (
+          <div
+            role="status"
+            className="rounded-[var(--radius-md)] border border-[var(--status-info-border)] bg-[var(--status-info-soft)] px-4 py-3 text-xs sm:text-sm text-[var(--status-info-text)] leading-relaxed"
+          >
+            <span className="font-bold">Sesi Diakhiri Otomatis:</span>{' '}
+            {att.mode === 'simulasi_penuh'
+              ? 'Batas waktu spare 3 jam sejak memilih paket simulasi telah terlewati tanpa tombol Akhiri. Seluruh jawaban tersimpan telah dinilai otomatis dan hasilnya langsung dapat dilihat oleh Anda maupun Superadmin.'
+              : 'Batas waktu spare/idle sesi latihan ini telah terlewati tanpa tombol Akhiri, sehingga jawaban tersimpan otomatis dinilai dan disimpan sebagai hasil akhir.'}
+          </div>
+        )}
+
         {isOffline ? (
-          <div className="pt-3.5 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm">
+          <div className="pt-3.5 border-t border-[var(--border-subtle)] space-y-3 text-xs sm:text-sm">
             {data.syncedAt ? (
-              <span className="text-[var(--accent-text)] font-medium">
-                Hasil latihan offline ini sudah otomatis tersinkronisasi ke Profil MyASN & Leaderboard akun Anda.
+              <span className="text-[var(--accent-text)] font-medium block">
+                Hasil latihan offline ini sudah otomatis tersinkronisasi ke Profil MyASN &amp; Leaderboard akun Anda.
               </span>
             ) : (
-              <>
-                <span className="text-[var(--text-secondary)]">
-                  Sesi dikerjakan di Mode Offline. Hasil akan otomatis diunggah ke akun & Leaderboard saat perangkat kembali online dan login.
-                </span>
+              <div className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="font-bold text-[var(--accent-text)]">
+                    {isGuest ? 'Simpan Hasil Guest Offline & Masuk Leaderboard Akun Login' : 'Mode Offline - Sinkronisasi Tertunda'}
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    {isGuest
+                      ? 'Login agar hasil latihan ini tersimpan permanen di Profil MyASN (dapat dilihat lagi kapan saja di perangkat mana pun) dan tercatat di Leaderboard atas nama akun login Anda, bukan Guest.'
+                      : 'Sesi dikerjakan di Mode Offline. Hasil akan otomatis diunggah ke akun & Leaderboard saat perangkat kembali online.'}
+                  </p>
+                  {claimFeedback && <p className="text-xs font-semibold text-[var(--accent-text)]">{claimFeedback}</p>}
+                </div>
                 {isGuest && (
-                  <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm shrink-0">
-                    Login untuk Sinkronisasi
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {user ? (
+                      <button
+                        type="button"
+                        disabled={claimingGuest}
+                        onClick={handleDirectClaimGuestResult}
+                        className="btn btn-primary btn-sm"
+                      >
+                        {claimingGuest ? 'Menyimpan...' : `Simpan ke Akun @${user.username}`}
+                      </button>
+                    ) : (
+                      <>
+                        <Link
+                          to={`/AsesmenProASN/login?next=${encodeURIComponent(nextReturnPath)}`}
+                          className="btn btn-primary btn-sm"
+                        >
+                          Login &amp; Simpan ke Akun
+                        </Link>
+                        <Link
+                          to={`/AsesmenProASN/register?next=${encodeURIComponent(nextReturnPath)}`}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Daftar Akun Gratis
+                        </Link>
+                      </>
+                    )}
+                  </div>
                 )}
-              </>
+              </div>
             )}
           </div>
         ) : isGuest && !isAdminView && (
-          <div className="pt-3.5 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm">
-            <div className="space-y-1 min-w-0">
-              {att.guestName && (
-                <div className="text-xs font-bold text-[var(--accent-text)]">
-                  Peserta Guest: {att.guestName}
+          <div className="pt-3.5 border-t border-[var(--border-subtle)]">
+            <div className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[var(--accent-text)]">
+                  <span>Saran: Login untuk Menyimpan Hasil &amp; Peringkat Akun</span>
+                  {att.guestName && (
+                    <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-card)] border border-[var(--accent-border)] text-[11px] font-semibold text-[var(--text-primary)]">
+                      {att.guestName}
+                    </span>
+                  )}
                 </div>
-              )}
-              <span className="text-[var(--text-secondary)] block leading-relaxed">
-                Sesi bersih dicatat ke Papan Peringkat dengan nama Guest ini, serta hasil &amp; pembahasan tetap tersimpan di perangkat ini. Masuk akun jika ingin memindahkan hasil ini ke Profil MyASN Anda.
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm">
-                Masuk &amp; Simpan ke Akun
-              </Link>
-              <Link to="/AsesmenProASN/register" className="btn btn-secondary btn-sm">
-                Daftar Akun Gratis
-              </Link>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  Saat ini hasil hanya tersimpan sementara di browser ini (Mode Guest). Silakan login atau daftar agar hasil test &amp; pembahasan dapat dilihat kembali kapan saja di Profil MyASN, serta masuk ke Leaderboard utama atas nama akun login Anda (bukan Guest).
+                </p>
+                {claimFeedback && <p className="text-xs font-semibold text-[var(--accent-text)]">{claimFeedback}</p>}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {user ? (
+                  <button
+                    type="button"
+                    disabled={claimingGuest}
+                    onClick={handleDirectClaimGuestResult}
+                    className="btn btn-primary btn-sm"
+                  >
+                    {claimingGuest ? 'Memindahkan...' : `Pindahkan ke Akun @${user.username}`}
+                  </button>
+                ) : (
+                  <>
+                    <Link
+                      to={`/AsesmenProASN/login?next=${encodeURIComponent(nextReturnPath)}`}
+                      className="btn btn-primary btn-sm"
+                    >
+                      Login &amp; Simpan Hasil
+                    </Link>
+                    <Link
+                      to={`/AsesmenProASN/register?next=${encodeURIComponent(nextReturnPath)}`}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      Daftar Akun Gratis
+                    </Link>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         )}

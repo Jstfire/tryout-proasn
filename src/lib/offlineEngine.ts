@@ -5,6 +5,18 @@ import {
 } from '../../worker/lib/guest';
 import { computeMyAsnReport, type ScoredAnswerRow } from '../../worker/lib/scoring';
 import {
+  FLASHCARD_IDLE_MS,
+  FLASHCARD_MAX_MS,
+  applyAbandonmentToAttempt,
+  applyFinalizationToAttempt,
+  computeEffectiveAttemptExpiry,
+  computeInitialAttemptExpiry,
+  computeLastActivityAt,
+  getExpiryAction,
+  isAttemptExpired,
+  type AttemptFinishReason,
+} from '../../worker/lib/attempt_lifecycle';
+import {
   getApiSnapshot,
   getOfflineAttempt,
   getOfflineBank,
@@ -272,62 +284,21 @@ async function getCachedAuthUser(): Promise<{ id: string; name: string; username
   return snap?.user ?? null;
 }
 
-async function finalizeOfflineAttempt(bank: IndexedOfflineBank, attempt: OfflineAttempt): Promise<OfflineAttempt> {
+async function finalizeOfflineAttempt(
+  bank: IndexedOfflineBank,
+  attempt: OfflineAttempt,
+  options?: { finishedAt?: number; finishReason?: AttemptFinishReason }
+): Promise<OfflineAttempt> {
   if (attempt.status === 'completed') return attempt;
   const now = Date.now();
   const cachedUser = await getCachedAuthUser();
   const jenjang = cachedUser?.jenjangTarget || 'Ahli Pertama';
 
-  const isFlash = attempt.mode === 'flashcard';
-  const scoredRows: ScoredAnswerRow[] = [];
-  for (const it of attempt.items) {
-    if (isFlash && !(it.answered_at !== null || (it.served_at !== null && it.expires_at !== null && it.expires_at < now))) {
-      continue;
-    }
-    const q = bank.byId.get(it.question_id);
-    if (!q) continue;
-    scoredRows.push({
-      question_id: q.id,
-      section_code: q.section_code,
-      sub_category: q.sub_category,
-      competency_tag: q.competency_tag,
-      question_type: q.question_type,
-      selected_canonical_key: it.selected_canonical_key,
-      option_weights_json: q.option_weights_json,
-      is_correct: it.is_correct,
-      earned_score: it.earned_score,
-      max_score: it.max_score,
-      response_ms: it.response_ms,
-    });
-  }
-
-  const report = computeMyAsnReport(scoredRows, jenjang);
-  const ansCount = attempt.items.filter((i) => i.answered_at !== null).length;
-  const corrCount = attempt.items.filter((i) => i.is_correct === 1).length;
-  const ptsTotal = attempt.items.reduce((acc, i) => acc + (i.earned_points || 0), 0);
-
-  for (const s of attempt.subtests) {
-    if (s.status === 'active') {
-      s.status = 'completed';
-      s.completed_at = s.completed_at ?? now;
-    }
-  }
-
-  attempt.status = 'completed';
-  attempt.answered_count = ansCount;
-  attempt.correct_count = corrCount;
-  attempt.points_total = ptsTotal;
-  attempt.score_overall = report.scoreOverall;
-  attempt.score_potensi = report.scorePotensi;
-  attempt.score_mansoskul = report.scoreMansoskul;
-  attempt.score_literasi = report.scoreLiterasi;
-  attempt.jpm_percent = report.jpmPercent;
-  attempt.jpm_category = report.jpmCategory;
-  attempt.nine_box_pos = report.nineBoxPos;
-  attempt.riasec = report.riasec;
-  attempt.talentDna = report.talentDna;
-  attempt.detail = report.detail;
-  attempt.finished_at = now;
+  applyFinalizationToAttempt(attempt as any, bank.byId, jenjang, {
+    now,
+    finishedAt: options?.finishedAt ?? now,
+    finishReason: options?.finishReason ?? 'manual',
+  });
 
   await saveOfflineAttempt(attempt);
   if (typeof window !== 'undefined') {
@@ -336,8 +307,57 @@ async function finalizeOfflineAttempt(bank: IndexedOfflineBank, attempt: Offline
   return attempt;
 }
 
+async function sweepOfflineAttempts(bank: IndexedOfflineBank): Promise<OfflineAttempt[]> {
+  const attempts = await listOfflineAttempts();
+  const now = Date.now();
+  for (const att of attempts) {
+    if (att.status !== 'active' || !isAttemptExpired(att as any, now)) continue;
+    const finishedAt = Math.min(now, computeEffectiveAttemptExpiry(att as any));
+    if (getExpiryAction(att as any) === 'finalize') {
+      await finalizeOfflineAttempt(bank, att, { finishedAt, finishReason: 'auto_expired' });
+    } else {
+      applyAbandonmentToAttempt(att as any, finishedAt, 'auto_abandoned');
+      await saveOfflineAttempt(att);
+    }
+  }
+  return attempts;
+}
+
+function toActiveSummary(att: OfflineAttempt) {
+  const curSub = att.subtests?.[att.current_subtest_idx] || null;
+  return {
+    id: att.id,
+    mode: att.mode,
+    setId: att.set_id ?? null,
+    subtestFilter: att.subtest_filter ?? null,
+    viewPhase: att.view_phase || 'ujian',
+    currentSubtestIdx: att.current_subtest_idx || 0,
+    activeSubtestTitle: curSub?.title ?? null,
+    answeredCount: att.answered_count || 0,
+    totalQuestions: att.total_questions || 0,
+    startedAt: att.started_at,
+    lastActivityAt: computeLastActivityAt(att as any),
+    expiresAt: computeEffectiveAttemptExpiry(att as any),
+  };
+}
+
 async function syncOfflineTimers(bank: IndexedOfflineBank, attempt: OfflineAttempt): Promise<OfflineAttempt> {
   if (attempt.status !== 'active') return attempt;
+
+  const now = Date.now();
+  if (isAttemptExpired(attempt as any, now)) {
+    const finishedAt = Math.min(now, computeEffectiveAttemptExpiry(attempt as any));
+    if (getExpiryAction(attempt as any) === 'finalize') {
+      return finalizeOfflineAttempt(bank, attempt, {
+        finishedAt,
+        finishReason: 'auto_expired',
+      });
+    }
+    applyAbandonmentToAttempt(attempt as any, finishedAt, 'auto_abandoned');
+    await saveOfflineAttempt(attempt);
+    return attempt;
+  }
+
   if (
     attempt.mode !== 'simulasi_penuh' &&
     attempt.mode !== 'blitz_sprint' &&
@@ -347,10 +367,9 @@ async function syncOfflineTimers(bank: IndexedOfflineBank, attempt: OfflineAttem
     return attempt;
   }
 
-  const now = Date.now();
   const curSub = attempt.subtests[attempt.current_subtest_idx];
   if (!curSub) {
-    return finalizeOfflineAttempt(bank, attempt);
+    return finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
   }
 
   if (curSub.status === 'active' && curSub.deadline_at && now > curSub.deadline_at + GRACE_MS) {
@@ -361,7 +380,7 @@ async function syncOfflineTimers(bank: IndexedOfflineBank, attempt: OfflineAttem
     const nextSub = attempt.subtests[nextIdx];
     if (!nextSub) {
       attempt.current_subtest_idx = attempt.subtests.length;
-      return finalizeOfflineAttempt(bank, attempt);
+      return finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
     }
 
     attempt.current_subtest_idx = nextIdx;
@@ -456,7 +475,7 @@ export async function handleOfflineApi<T = any>(
   // 3. Sets catalog
   if (method === 'GET' && pathname === '/api/sets') {
     const bank = await requireOfflineBank();
-    const [attempts, progress] = await Promise.all([listOfflineAttempts(), getOfflineProgress()]);
+    const [attempts, progress] = await Promise.all([sweepOfflineAttempts(bank), getOfflineProgress()]);
     const userSetStats: Record<string, { attempts: number; bestScore: number | null }> = {};
     for (const a of attempts) {
       if (a.mode !== 'simulasi_penuh' || a.status !== 'completed' || !a.set_id) continue;
@@ -479,12 +498,17 @@ export async function handleOfflineApi<T = any>(
       }
     }
     const weakSpotCount = weakSet.size;
+    const activeAttempts = attempts
+      .filter((a) => a.status === 'active')
+      .sort((a, b) => (b.started_at || 0) - (a.started_at || 0))
+      .map(toActiveSummary);
     return {
       ok: true,
       sets: bank.sets,
       subtests: bank.subtests,
       userSetStats,
       weakSpotCount,
+      activeAttempts,
       offline: true,
     } as T;
   }
@@ -496,7 +520,8 @@ export async function handleOfflineApi<T = any>(
     if (!/^set_[1-5]$/.test(setId)) {
       throw makeErr(404, 'Paket soal tidak ditemukan');
     }
-    const attempts = await listOfflineAttempts();
+    const bank = await requireOfflineBank();
+    const attempts = await sweepOfflineAttempts(bank);
     const activeSim = attempts.find(
       (a) => a.mode === 'simulasi_penuh' && a.set_id === setId && a.status === 'active'
     );
@@ -507,7 +532,6 @@ export async function handleOfflineApi<T = any>(
         'ACTIVE_EXAM_BLOCK'
       );
     }
-    const bank = await requireOfflineBank();
     const examSet = bank.sets.find((s) => s.id === setId);
     if (!examSet) throw makeErr(404, 'Paket soal tidak ditemukan');
     const requestedSub = u.searchParams.get('subtestId') || bank.subtests[0]?.id || 'pot_tes1_matriks';
@@ -753,6 +777,8 @@ export async function handleOfflineApi<T = any>(
     const resolvedGuestName = cachedUser
       ? null
       : sanitizeGuestName(body.guestName) || generateRandomGuestName();
+    const totalDurationSec = subtests.reduce((acc, s) => acc + (s.duration_sec || 0), 0);
+    const initialExpiry = computeInitialAttemptExpiry(mode, now, totalDurationSec);
     const stored: OfflineAttempt = {
       id: attemptId,
       user_id: cachedUser?.id ?? null,
@@ -785,8 +811,10 @@ export async function handleOfflineApi<T = any>(
       integrity_status: 'clean',
       integrity_events: [],
       started_at: now,
-      expires_at: null,
+      last_activity_at: now,
+      expires_at: initialExpiry,
       finished_at: null,
+      finish_reason: null,
       subtests,
       items,
     };
@@ -798,9 +826,23 @@ export async function handleOfflineApi<T = any>(
       sessionNonce,
       mode,
       totalQuestions,
+      expiresAt: initialExpiry,
       isGuest: !cachedUser,
       isOffline: true,
       ...(cachedUser ? {} : { guestName: resolvedGuestName ?? undefined }),
+    } as T;
+  }
+
+  if (method === 'GET' && pathname === '/api/attempts/active') {
+    const bank = await requireOfflineBank();
+    const attempts = await sweepOfflineAttempts(bank);
+    return {
+      ok: true,
+      activeAttempts: attempts
+        .filter((a) => a.status === 'active')
+        .sort((a, b) => (b.started_at || 0) - (a.started_at || 0))
+        .map(toActiveSummary),
+      offline: true,
     } as T;
   }
 
@@ -810,18 +852,48 @@ export async function handleOfflineApi<T = any>(
     const [, attemptId, action] = attMatch;
     const bank = await requireOfflineBank();
 
+    if (method === 'POST' && action === 'resume') {
+      let attempt = await loadOfflineAttempt(attemptId, options, false);
+      attempt = await syncOfflineTimers(bank, attempt);
+      if (attempt.status === 'abandoned') {
+        throw makeErr(409, 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.', 'ATTEMPT_ABANDONED');
+      }
+      if (attempt.status === 'completed') {
+        return {
+          ok: true,
+          status: 'completed',
+          attemptId: attempt.id,
+          finishReason: attempt.finish_reason ?? null,
+        } as T;
+      }
+      return {
+        ok: true,
+        status: 'active',
+        attemptId: attempt.id,
+        sessionNonce: attempt.session_nonce,
+        mode: attempt.mode,
+        setId: attempt.set_id ?? null,
+        startedAt: attempt.started_at,
+        expiresAt: computeEffectiveAttemptExpiry(attempt as any),
+        isOffline: true,
+      } as T;
+    }
+
     if (method === 'GET' && action === 'state') {
       let attempt = await loadOfflineAttempt(attemptId, options, true);
       attempt = await syncOfflineTimers(bank, attempt);
+      if (attempt.status === 'abandoned') {
+        throw makeErr(409, 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.', 'ATTEMPT_ABANDONED');
+      }
       if (attempt.status === 'completed') {
-        return { ok: true, status: 'completed', attemptId: attempt.id } as T;
+        return { ok: true, status: 'completed', attemptId: attempt.id, finishReason: attempt.finish_reason ?? null } as T;
       }
 
       const now = Date.now();
       const activeSub = attempt.subtests[attempt.current_subtest_idx];
       if (!activeSub) {
-        const done = await finalizeOfflineAttempt(bank, attempt);
-        return { ok: true, status: 'completed', attemptId: done.id } as T;
+        const done = await finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
+        return { ok: true, status: 'completed', attemptId: done.id, finishReason: done.finish_reason ?? null } as T;
       }
       const progressMap = await getOfflineProgress();
 
@@ -839,12 +911,14 @@ export async function handleOfflineApi<T = any>(
         }
         const item = attempt.items[attempt.current_item_idx];
         if (!item) {
-          const done = await finalizeOfflineAttempt(bank, attempt);
+          const done = await finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
           return { ok: true, status: 'completed', attemptId: done.id } as T;
         }
         if (!item.served_at) {
           item.served_at = now;
           item.expires_at = now + FLASHCARD_PER_Q_SEC * 1000;
+          attempt.last_activity_at = now;
+          attempt.expires_at = Math.min(attempt.started_at + FLASHCARD_MAX_MS, now + FLASHCARD_IDLE_MS);
           changed = true;
         }
         if (syncOfflineFlashcardSubtestState(attempt, now)) {
@@ -854,7 +928,7 @@ export async function handleOfflineApi<T = any>(
 
         const q = bank.byId.get(item.question_id);
         if (!q) {
-          const done = await finalizeOfflineAttempt(bank, attempt);
+          const done = await finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
           return { ok: true, status: 'completed', attemptId: done.id } as T;
         }
         const flashActiveSub = attempt.subtests[attempt.current_subtest_idx] ?? activeSub;
@@ -864,6 +938,8 @@ export async function handleOfflineApi<T = any>(
           mode: attempt.mode,
           viewPhase: 'ujian',
           serverNow: now,
+          startedAt: attempt.started_at,
+          attemptExpiresAt: computeEffectiveAttemptExpiry(attempt as any),
           answeredCount: attempt.answered_count,
           correctCount: attempt.correct_count,
           streakCurrent: attempt.streak_current,
@@ -934,6 +1010,8 @@ export async function handleOfflineApi<T = any>(
         setId: attempt.set_id,
         viewPhase: attempt.view_phase,
         serverNow: now,
+        startedAt: attempt.started_at,
+        attemptExpiresAt: computeEffectiveAttemptExpiry(attempt as any),
         answeredCount: attempt.answered_count,
         streakCurrent: attempt.streak_current,
         streakBest: attempt.streak_best,
@@ -965,10 +1043,11 @@ export async function handleOfflineApi<T = any>(
       }
       const curSub = attempt.subtests[attempt.current_subtest_idx];
       if (!curSub) {
-        await finalizeOfflineAttempt(bank, attempt);
+        await finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
         return { ok: true, completed: true } as T;
       }
       attempt.view_phase = curSub.status === 'active' ? 'ujian' : 'instruksi';
+      attempt.last_activity_at = Date.now();
       await saveOfflineAttempt(attempt);
       return { ok: true, viewPhase: attempt.view_phase, currentSubtestIdx: attempt.current_subtest_idx } as T;
     }
@@ -981,7 +1060,7 @@ export async function handleOfflineApi<T = any>(
 
       const curSub = attempt.subtests[attempt.current_subtest_idx];
       if (!curSub) {
-        await finalizeOfflineAttempt(bank, attempt);
+        await finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
         return { ok: true, completed: true } as T;
       }
       const now = Date.now();
@@ -991,6 +1070,7 @@ export async function handleOfflineApi<T = any>(
         curSub.deadline_at = now + curSub.duration_sec * 1000;
       }
       attempt.view_phase = 'ujian';
+      attempt.last_activity_at = now;
       await saveOfflineAttempt(attempt);
       return {
         ok: true,
@@ -1110,6 +1190,11 @@ export async function handleOfflineApi<T = any>(
         attempt.points_total = attempt.items.reduce((acc, i) => acc + (i.earned_points || 0), 0);
       }
 
+      attempt.last_activity_at = now;
+      if (attempt.mode === 'flashcard') {
+        attempt.expires_at = Math.min(attempt.started_at + FLASHCARD_MAX_MS, now + FLASHCARD_IDLE_MS);
+      }
+
       await saveOfflineAttempt(attempt);
 
       if (isCorrect !== null && !wasAnswered) {
@@ -1142,17 +1227,22 @@ export async function handleOfflineApi<T = any>(
     }
 
     if (method === 'POST' && action === 'next-card') {
-      const attempt = await loadOfflineAttempt(attemptId, options, true);
+      let attempt = await loadOfflineAttempt(attemptId, options, true);
+      attempt = await syncOfflineTimers(bank, attempt);
       if (attempt.mode !== 'flashcard' || attempt.status !== 'active') {
+        if (attempt.status === 'completed') return { ok: true, completed: true } as T;
         throw makeErr(400, 'Aksi tidak tersedia untuk mode ini');
       }
+      const now = Date.now();
       const nextIdx = attempt.current_item_idx + 1;
       if (nextIdx >= attempt.items.length) {
-        await finalizeOfflineAttempt(bank, attempt);
+        await finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
         return { ok: true, completed: true } as T;
       }
       attempt.current_item_idx = nextIdx;
-      syncOfflineFlashcardSubtestState(attempt, Date.now());
+      attempt.last_activity_at = now;
+      attempt.expires_at = Math.min(attempt.started_at + FLASHCARD_MAX_MS, now + FLASHCARD_IDLE_MS);
+      syncOfflineFlashcardSubtestState(attempt, now);
       await saveOfflineAttempt(attempt);
       return { ok: true, completed: false, currentItemIdx: nextIdx } as T;
     }
@@ -1184,11 +1274,12 @@ export async function handleOfflineApi<T = any>(
       const nextIdx = attempt.current_subtest_idx + 1;
       const nextSub = attempt.subtests[nextIdx];
       if (!nextSub) {
-        await finalizeOfflineAttempt(bank, attempt);
+        await finalizeOfflineAttempt(bank, attempt, { finishReason: 'subtest_complete' });
         return { ok: true, completed: true } as T;
       }
 
       attempt.current_subtest_idx = nextIdx;
+      attempt.last_activity_at = now;
       if (attempt.mode === 'simulasi_penuh') {
         nextSub.status = 'pending_intro';
         nextSub.started_at = null;
@@ -1261,12 +1352,30 @@ export async function handleOfflineApi<T = any>(
 
     if (method === 'POST' && action === 'finish') {
       const attempt = await loadOfflineAttempt(attemptId, options, true);
-      const finalized = await finalizeOfflineAttempt(bank, attempt);
-      return { ok: true, attemptId: finalized.id, status: finalized.status } as T;
+      const finalized = await finalizeOfflineAttempt(bank, attempt, { finishReason: 'manual' });
+      return { ok: true, attemptId: finalized.id, status: finalized.status, finishReason: finalized.finish_reason ?? null } as T;
     }
 
     if (method === 'GET' && action === 'result') {
       let attempt = await loadOfflineAttempt(attemptId, options, false);
+      if (attempt.status === 'active') {
+        const now = Date.now();
+        if (isAttemptExpired(attempt as any, now)) {
+          const finishedAt = Math.min(now, computeEffectiveAttemptExpiry(attempt as any));
+          if (getExpiryAction(attempt as any) === 'finalize') {
+            attempt = await finalizeOfflineAttempt(bank, attempt, {
+              finishedAt,
+              finishReason: 'auto_expired',
+            });
+          } else {
+            applyAbandonmentToAttempt(attempt as any, finishedAt, 'auto_abandoned');
+            await saveOfflineAttempt(attempt);
+            throw makeErr(409, 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.', 'ATTEMPT_ABANDONED');
+          }
+        }
+      } else if (attempt.status === 'abandoned') {
+        throw makeErr(409, 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.', 'ATTEMPT_ABANDONED');
+      }
       if (attempt.status !== 'completed') {
         if (attempt.mode === 'simulasi_penuh') {
           throw makeErr(
@@ -1275,7 +1384,7 @@ export async function handleOfflineApi<T = any>(
             'ATTEMPT_NOT_FINISHED'
           );
         }
-        attempt = await finalizeOfflineAttempt(bank, attempt);
+        attempt = await finalizeOfflineAttempt(bank, attempt, { finishReason: 'manual' });
       }
 
       const includeReview = u.searchParams.get('review') === '1';
@@ -1362,6 +1471,8 @@ export async function handleOfflineApi<T = any>(
           violationCount: attempt.violation_count,
           integrityStatus: attempt.integrity_status,
           integrityEvents: serializeOfflineIntegrityEvents(attempt.integrity_events),
+          finishReason: attempt.finish_reason ?? null,
+          expiresAt: attempt.expires_at ?? computeEffectiveAttemptExpiry(attempt as any),
           startedAt: attempt.started_at,
           finishedAt: attempt.finished_at,
         },
@@ -1376,7 +1487,10 @@ export async function handleOfflineApi<T = any>(
     const attemptIdParam = u.searchParams.get('attemptId') || undefined;
     const snapAuth = await getApiSnapshot<{ user?: any }>('auth_me');
     const snapProf = await getApiSnapshot<any>(`profile_me:${tab}`);
-    const offlineAtts = (await listOfflineAttempts()).filter((a) => a.status === 'completed');
+    const bank = await getOfflineBank();
+    const indexed = bank ? indexBank(bank) : null;
+    const rawOfflineList = indexed ? await sweepOfflineAttempts(indexed) : await listOfflineAttempts();
+    const offlineAtts = rawOfflineList.filter((a) => a.status === 'completed');
 
     if (offlineAtts.length === 0 && snapProf) {
       return { ...snapProf, offlineCached: true } as T;
@@ -1384,9 +1498,6 @@ export async function handleOfflineApi<T = any>(
     if (!snapAuth?.user) {
       throw makeErr(401, 'Silakan login saat online untuk membuka halaman Profil MyASN.');
     }
-
-    const bank = await getOfflineBank();
-    const indexed = bank ? indexBank(bank) : null;
     const subtestTitles: Record<string, string> = {
       potensi: 'Potensi Kognitif',
       mansoskul: 'Kompetensi Manajerial & Sosial Kultural',
@@ -1469,6 +1580,7 @@ export async function handleOfflineApi<T = any>(
           ? serializeOfflineIntegrityEvents(a.integrity_events)
           : [],
       finished_at: a.finished_at,
+      finish_reason: a.finish_reason ?? null,
     });
 
     let report: any = null;
@@ -1564,6 +1676,10 @@ export async function handleOfflineApi<T = any>(
       subtestTitles,
       selectedAttemptId: selectedMeta?.id ?? null,
       weakSpotCount: offlineWeakSet.size,
+      activeAttempts: rawOfflineList
+        .filter((a) => a.status === 'active')
+        .sort((a, b) => (b.started_at || 0) - (a.started_at || 0))
+        .map(toActiveSummary),
       report,
       offlineLocal: true,
     } as T;
@@ -1572,14 +1688,15 @@ export async function handleOfflineApi<T = any>(
   // 8. Leaderboard offline snapshot fallback
   if (method === 'GET' && pathname === '/api/leaderboard') {
     const tab = u.searchParams.get('tab') || 'akumulasi';
+    const participant = u.searchParams.get('participant') || 'user';
     const setId = u.searchParams.get('setId') || 'all';
     const view = u.searchParams.get('view') || 'best';
     const subtest = u.searchParams.get('subtest') || 'all';
-    const exactSnap = await getApiSnapshot<any>(`leaderboard:${tab}:${setId}:${view}:${subtest}`);
+    const exactSnap = await getApiSnapshot<any>(`leaderboard:${tab}:${participant}:${setId}:${view}:${subtest}`);
     if (exactSnap) return { ...exactSnap, offlineCached: true } as T;
-    const baseSnap = await getApiSnapshot<any>(`leaderboard:${tab}:all:best:all`);
+    const baseSnap = await getApiSnapshot<any>(`leaderboard:${tab}:${participant}:all:best:all`);
     if (baseSnap) return { ...baseSnap, offlineCached: true } as T;
-    return { ok: true, tab, entries: [], offlineCached: true } as T;
+    return { ok: true, tab, participant, entries: [], offlineCached: true } as T;
   }
 
   throw makeErr(503, 'Koneksi internet tidak tersedia untuk permintaan ini.', 'OFFLINE_UNAVAILABLE');

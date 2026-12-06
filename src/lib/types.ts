@@ -270,8 +270,25 @@ export interface LocalGuestAttemptRef {
   totalQuestions?: number;
   integrityStatus?: string;
   violationCount?: number;
+  finishReason?: string | null;
+  expiresAt?: number | null;
   startedAt: number;
   finishedAt?: number | null;
+}
+
+export interface ActiveAttemptSummary {
+  id: string;
+  mode: string;
+  setId: string | null;
+  subtestFilter: string | null;
+  viewPhase: string;
+  currentSubtestIdx: number;
+  activeSubtestTitle: string | null;
+  answeredCount: number;
+  totalQuestions: number;
+  startedAt: number;
+  lastActivityAt: number;
+  expiresAt: number;
 }
 
 export interface GuestClaimCandidate {
