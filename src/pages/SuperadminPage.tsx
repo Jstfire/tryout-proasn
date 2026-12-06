@@ -7,6 +7,9 @@ import { UserAvatar } from '../components/PresetAvatars';
 import { describeIntegrityEvent } from '../components/IntegrityNotice';
 import {
   AlertTriangleIcon,
+  ArrowDownIcon,
+  ArrowUpDownIcon,
+  ArrowUpIcon,
   CheckCircleIcon,
   KeyIcon,
   RefreshCwIcon,
@@ -17,7 +20,41 @@ import {
 } from '../components/Icons';
 
 type AdminTab = 'results' | 'appeals' | 'guest-assign' | 'users';
-type AppealSubFilter = 'flagged' | 'warning' | 'approved';
+type AppealSubFilter = 'flagged' | 'warning' | 'all_issues' | 'approved';
+type SortDir = 'asc' | 'desc';
+
+type ResultSortKey =
+  | 'time'
+  | 'started'
+  | 'score'
+  | 'jpm'
+  | 'points'
+  | 'answered'
+  | 'correct'
+  | 'violations'
+  | 'owner'
+  | 'mode';
+
+type AppealSortKey = 'time' | 'violations' | 'score' | 'points' | 'answered' | 'appeal_time' | 'owner';
+
+type GuestSortKey = 'time' | 'started' | 'score' | 'points' | 'answered' | 'correct' | 'name' | 'mode' | 'status';
+
+type UserSortKey =
+  | 'xp'
+  | 'best_sim'
+  | 'streak'
+  | 'completed'
+  | 'total_att'
+  | 'flagged'
+  | 'last_active'
+  | 'created'
+  | 'name'
+  | 'username'
+  | 'email'
+  | 'instansi'
+  | 'role';
+
+type DetailAttemptSortKey = 'time' | 'score' | 'points' | 'violations';
 
 interface AdminOverviewSummary {
   totalUsers: number;
@@ -137,6 +174,102 @@ function formatModePacket(a: AdminAttemptRow): string {
   return modeLabel;
 }
 
+function compareNullableNum(a: number | null | undefined, b: number | null | undefined, dir: SortDir): number {
+  const aValid = typeof a === 'number' && Number.isFinite(a);
+  const bValid = typeof b === 'number' && Number.isFinite(b);
+  if (!aValid && !bValid) return 0;
+  if (!aValid) return 1;
+  if (!bValid) return -1;
+  return dir === 'asc' ? (a as number) - (b as number) : (b as number) - (a as number);
+}
+
+function compareText(a: string | null | undefined, b: string | null | undefined, dir: SortDir): number {
+  const cmp = (a || '').localeCompare(b || '', 'id', { sensitivity: 'base' });
+  return dir === 'asc' ? cmp : -cmp;
+}
+
+function SortControl<T extends string>({
+  label,
+  options,
+  sortBy,
+  sortDir,
+  onChangeSortBy,
+  onToggleDir,
+}: {
+  label: string;
+  options: Array<{ value: T; label: string }>;
+  sortBy: T;
+  sortDir: SortDir;
+  onChangeSortBy: (val: T) => void;
+  onToggleDir: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-1.5 min-w-0">
+      <select
+        value={sortBy}
+        onChange={(e) => onChangeSortBy(e.target.value as T)}
+        aria-label={label}
+        className="field-input flex-1 min-w-0"
+      >
+        {options.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            Urut: {opt.label}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        onClick={onToggleDir}
+        aria-label={`Ubah arah urutan (${sortDir === 'asc' ? 'Naik ke Turun' : 'Turun ke Naik'})`}
+        title={sortDir === 'asc' ? 'Urutan Naik (A-Z / Kecil-Besar)' : 'Urutan Turun (Terbaru / Terbesar)'}
+        className="btn btn-secondary btn-sm px-2.5 shrink-0 font-mono-num"
+      >
+        {sortDir === 'asc' ? <ArrowUpIcon className="w-3.5 h-3.5" /> : <ArrowDownIcon className="w-3.5 h-3.5" />}
+        <span>{sortDir === 'asc' ? 'Naik' : 'Turun'}</span>
+      </button>
+    </div>
+  );
+}
+
+function SortTh({
+  label,
+  active,
+  dir,
+  onClick,
+  className = '',
+  align = 'left',
+}: {
+  label: string;
+  active: boolean;
+  dir: SortDir;
+  onClick: () => void;
+  className?: string;
+  align?: 'left' | 'right';
+}) {
+  return (
+    <th className={`font-semibold ${align === 'right' ? 'text-right' : 'text-left'} ${className}`}>
+      <button
+        type="button"
+        onClick={onClick}
+        className={`inline-flex items-center gap-1 uppercase tracking-wider hover:text-[var(--text-primary)] transition-colors ${
+          active ? 'text-[var(--accent-text)] font-bold' : 'text-[var(--text-muted)]'
+        }`}
+      >
+        <span>{label}</span>
+        {active ? (
+          dir === 'asc' ? (
+            <ArrowUpIcon className="w-3 h-3 shrink-0" />
+          ) : (
+            <ArrowDownIcon className="w-3 h-3 shrink-0" />
+          )
+        ) : (
+          <ArrowUpDownIcon className="w-3 h-3 opacity-50 shrink-0" />
+        )}
+      </button>
+    </th>
+  );
+}
+
 function IntegrityPill({ status, violationCount, appealApproved }: { status: string; violationCount: number; appealApproved: boolean }) {
   if (status === 'flagged') {
     return (
@@ -174,33 +307,57 @@ export const SuperadminPage: React.FC = () => {
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [attempts, setAttempts] = useState<AdminAttemptRow[]>([]);
 
-  // Results filters
+  // Results filters & sort
   const [resultQuery, setResultQuery] = useState('');
   const [resultOwnerFilter, setResultOwnerFilter] = useState<'all' | 'user' | 'guest'>('all');
   const [resultModeFilter, setResultModeFilter] = useState('all');
+  const [resultSetFilter, setResultSetFilter] = useState('all');
   const [resultIntegrityFilter, setResultIntegrityFilter] = useState('all');
   const [resultStatusFilter, setResultStatusFilter] = useState<'all' | 'completed' | 'active'>('all');
   const [resultUserFilterId, setResultUserFilterId] = useState<string>('');
+  const [resultSortBy, setResultSortBy] = useState<ResultSortKey>('time');
+  const [resultSortDir, setResultSortDir] = useState<SortDir>('desc');
   const [resultsLimit, setResultsLimit] = useState(50);
 
-  // Appeals state
+  // Appeals state, filters & sort
   const [appealSubFilter, setAppealSubFilter] = useState<AppealSubFilter>('flagged');
+  const [appealSearch, setAppealSearch] = useState('');
+  const [appealOwnerFilter, setAppealOwnerFilter] = useState<'all' | 'user' | 'guest'>('all');
+  const [appealModeFilter, setAppealModeFilter] = useState('all');
+  const [appealStatusFilter, setAppealStatusFilter] = useState<'all' | 'completed' | 'active'>('all');
+  const [appealSortBy, setAppealSortBy] = useState<AppealSortKey>('time');
+  const [appealSortDir, setAppealSortDir] = useState<SortDir>('desc');
   const [appealModalAttempt, setAppealModalAttempt] = useState<AdminAttemptRow | null>(null);
   const [appealNoteInput, setAppealNoteInput] = useState('');
   const [appealBusyId, setAppealBusyId] = useState<string | null>(null);
 
-  // Guest assignment state
+  // Guest assignment state, filters & sort
   const [guestSearch, setGuestSearch] = useState('');
   const [guestModeFilter, setGuestModeFilter] = useState('all');
+  const [guestStatusFilter, setGuestStatusFilter] = useState<'all' | 'completed' | 'active'>('all');
+  const [guestIntegrityFilter, setGuestIntegrityFilter] = useState<'all' | 'clean' | 'warning' | 'flagged'>('all');
+  const [guestAnsweredFilter, setGuestAnsweredFilter] = useState<'all' | 'answered' | 'empty'>('all');
+  const [guestSortBy, setGuestSortBy] = useState<GuestSortKey>('time');
+  const [guestSortDir, setGuestSortDir] = useState<SortDir>('desc');
   const [selectedGuestIds, setSelectedGuestIds] = useState<Set<string>>(new Set());
   const [targetUserSearch, setTargetUserSearch] = useState('');
   const [targetUserId, setTargetUserId] = useState('');
   const [finalizeActiveOnAssign, setFinalizeActiveOnAssign] = useState(false);
   const [assignBusy, setAssignBusy] = useState(false);
 
-  // User management filters & modals
+  // User management filters, sort & modals
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'superadmin' | 'user' | 'disabled'>('all');
+  const [userJenjangFilter, setUserJenjangFilter] = useState('all');
+  const [userAuthFilter, setUserAuthFilter] = useState<'all' | 'password' | 'google' | 'both'>('all');
+  const [userActivityFilter, setUserActivityFilter] = useState<'all' | 'tested' | 'never_tested' | 'has_flagged'>('all');
+  const [userSortBy, setUserSortBy] = useState<UserSortKey>('xp');
+  const [userSortDir, setUserSortDir] = useState<SortDir>('desc');
+
+  // Detail modal session filter & sort
+  const [detailModeFilter, setDetailModeFilter] = useState('all');
+  const [detailSortBy, setDetailSortBy] = useState<DetailAttemptSortKey>('time');
+  const [detailSortDir, setDetailSortDir] = useState<SortDir>('desc');
 
   const [userDetailModal, setUserDetailModal] = useState<{
     user: AdminUserRow;
@@ -317,11 +474,21 @@ export const SuperadminPage: React.FC = () => {
 
   const filteredAttempts = useMemo(() => {
     const q = resultQuery.trim().toLowerCase();
-    return attempts.filter((a) => {
+    const list = attempts.filter((a) => {
       if (resultUserFilterId && a.userId !== resultUserFilterId) return false;
       if (resultOwnerFilter !== 'all' && a.ownerType !== resultOwnerFilter) return false;
       if (resultModeFilter !== 'all' && a.mode !== resultModeFilter) return false;
-      if (resultIntegrityFilter !== 'all' && a.integrityStatus !== resultIntegrityFilter) return false;
+      if (resultSetFilter !== 'all') {
+        if (resultSetFilter === 'none' && a.setId !== null) return false;
+        if (resultSetFilter !== 'none' && a.setId !== resultSetFilter) return false;
+      }
+      if (resultIntegrityFilter !== 'all') {
+        if (resultIntegrityFilter === 'appeal_approved') {
+          if (!a.appealApprovedAt) return false;
+        } else if (a.integrityStatus !== resultIntegrityFilter) {
+          return false;
+        }
+      }
       if (resultStatusFilter !== 'all' && a.status !== resultStatusFilter) return false;
       if (!q) return true;
       return (
@@ -330,71 +497,316 @@ export const SuperadminPage: React.FC = () => {
         (a.guestName || '').toLowerCase().includes(q) ||
         (a.guestTokenPrefix || '').toLowerCase().includes(q) ||
         a.id.toLowerCase().includes(q) ||
-        (a.setId || '').toLowerCase().includes(q)
+        (a.setId || '').toLowerCase().includes(q) ||
+        (a.subtestFilter || '').toLowerCase().includes(q)
       );
+    });
+    return [...list].sort((a, b) => {
+      let cmp = 0;
+      switch (resultSortBy) {
+        case 'started':
+          cmp = compareNullableNum(a.startedAt, b.startedAt, resultSortDir);
+          break;
+        case 'score':
+          cmp = compareNullableNum(a.scoreOverall, b.scoreOverall, resultSortDir);
+          break;
+        case 'jpm':
+          cmp = compareNullableNum(a.jpmPercent, b.jpmPercent, resultSortDir);
+          break;
+        case 'points':
+          cmp = compareNullableNum(a.pointsTotal, b.pointsTotal, resultSortDir);
+          break;
+        case 'answered':
+          cmp = compareNullableNum(a.answeredCount, b.answeredCount, resultSortDir);
+          break;
+        case 'correct':
+          cmp = compareNullableNum(a.correctCount, b.correctCount, resultSortDir);
+          break;
+        case 'violations':
+          cmp = compareNullableNum(a.violationCount, b.violationCount, resultSortDir);
+          break;
+        case 'owner':
+          cmp = compareText(a.ownerName, b.ownerName, resultSortDir);
+          break;
+        case 'mode':
+          cmp = compareText(formatModePacket(a), formatModePacket(b), resultSortDir);
+          break;
+        case 'time':
+        default:
+          cmp = compareNullableNum(a.finishedAt || a.startedAt, b.finishedAt || b.startedAt, resultSortDir);
+          break;
+      }
+      return cmp !== 0 ? cmp : compareNullableNum(a.startedAt, b.startedAt, 'desc');
     });
   }, [
     attempts,
     resultQuery,
     resultOwnerFilter,
     resultModeFilter,
+    resultSetFilter,
     resultIntegrityFilter,
     resultStatusFilter,
     resultUserFilterId,
+    resultSortBy,
+    resultSortDir,
   ]);
 
   const appealAttempts = useMemo(() => {
-    if (appealSubFilter === 'flagged') {
-      return attempts.filter((a) => a.integrityStatus === 'flagged');
-    }
-    if (appealSubFilter === 'warning') {
-      return attempts.filter((a) => a.integrityStatus === 'warning');
-    }
-    return attempts.filter((a) => Boolean(a.appealApprovedAt));
-  }, [attempts, appealSubFilter]);
+    const q = appealSearch.trim().toLowerCase();
+    const list = attempts.filter((a) => {
+      if (appealSubFilter === 'flagged' && a.integrityStatus !== 'flagged') return false;
+      if (appealSubFilter === 'warning' && a.integrityStatus !== 'warning') return false;
+      if (appealSubFilter === 'all_issues' && a.integrityStatus !== 'flagged' && a.integrityStatus !== 'warning') {
+        return false;
+      }
+      if (appealSubFilter === 'approved' && !a.appealApprovedAt) return false;
+      if (appealOwnerFilter !== 'all' && a.ownerType !== appealOwnerFilter) return false;
+      if (appealModeFilter !== 'all' && a.mode !== appealModeFilter) return false;
+      if (appealStatusFilter !== 'all' && a.status !== appealStatusFilter) return false;
+      if (!q) return true;
+      return (
+        a.ownerName.toLowerCase().includes(q) ||
+        (a.ownerUsername || '').toLowerCase().includes(q) ||
+        (a.guestName || '').toLowerCase().includes(q) ||
+        (a.appealNote || '').toLowerCase().includes(q) ||
+        a.id.toLowerCase().includes(q) ||
+        a.integrityEvents.some(
+          (ev) => ev.eventType.toLowerCase().includes(q) || (ev.detail || '').toLowerCase().includes(q)
+        )
+      );
+    });
+    return [...list].sort((a, b) => {
+      let cmp = 0;
+      switch (appealSortBy) {
+        case 'violations':
+          cmp = compareNullableNum(a.violationCount, b.violationCount, appealSortDir);
+          break;
+        case 'score':
+          cmp = compareNullableNum(a.scoreOverall, b.scoreOverall, appealSortDir);
+          break;
+        case 'points':
+          cmp = compareNullableNum(a.pointsTotal, b.pointsTotal, appealSortDir);
+          break;
+        case 'answered':
+          cmp = compareNullableNum(a.answeredCount, b.answeredCount, appealSortDir);
+          break;
+        case 'appeal_time':
+          cmp = compareNullableNum(a.appealApprovedAt, b.appealApprovedAt, appealSortDir);
+          break;
+        case 'owner':
+          cmp = compareText(a.ownerName, b.ownerName, appealSortDir);
+          break;
+        case 'time':
+        default:
+          cmp = compareNullableNum(a.finishedAt || a.startedAt, b.finishedAt || b.startedAt, appealSortDir);
+          break;
+      }
+      return cmp !== 0 ? cmp : compareNullableNum(a.startedAt, b.startedAt, 'desc');
+    });
+  }, [
+    attempts,
+    appealSubFilter,
+    appealSearch,
+    appealOwnerFilter,
+    appealModeFilter,
+    appealStatusFilter,
+    appealSortBy,
+    appealSortDir,
+  ]);
 
   const guestAttempts = useMemo(() => {
     const q = guestSearch.trim().toLowerCase();
-    return attempts.filter((a) => {
+    const list = attempts.filter((a) => {
       if (a.ownerType !== 'guest') return false;
       if (guestModeFilter !== 'all' && a.mode !== guestModeFilter) return false;
+      if (guestStatusFilter !== 'all' && a.status !== guestStatusFilter) return false;
+      if (guestIntegrityFilter !== 'all' && a.integrityStatus !== guestIntegrityFilter) return false;
+      if (guestAnsweredFilter === 'answered' && a.answeredCount <= 0) return false;
+      if (guestAnsweredFilter === 'empty' && a.answeredCount > 0) return false;
       if (!q) return true;
       return (
         (a.guestName || a.ownerName).toLowerCase().includes(q) ||
         (a.guestTokenPrefix || '').toLowerCase().includes(q) ||
-        a.id.toLowerCase().includes(q)
+        a.id.toLowerCase().includes(q) ||
+        (a.setId || '').toLowerCase().includes(q)
       );
     });
-  }, [attempts, guestSearch, guestModeFilter]);
+    return [...list].sort((a, b) => {
+      let cmp = 0;
+      switch (guestSortBy) {
+        case 'started':
+          cmp = compareNullableNum(a.startedAt, b.startedAt, guestSortDir);
+          break;
+        case 'score':
+          cmp = compareNullableNum(a.scoreOverall, b.scoreOverall, guestSortDir);
+          break;
+        case 'points':
+          cmp = compareNullableNum(a.pointsTotal, b.pointsTotal, guestSortDir);
+          break;
+        case 'answered':
+          cmp = compareNullableNum(a.answeredCount, b.answeredCount, guestSortDir);
+          break;
+        case 'correct':
+          cmp = compareNullableNum(a.correctCount, b.correctCount, guestSortDir);
+          break;
+        case 'name':
+          cmp = compareText(a.guestName || a.ownerName, b.guestName || b.ownerName, guestSortDir);
+          break;
+        case 'mode':
+          cmp = compareText(formatModePacket(a), formatModePacket(b), guestSortDir);
+          break;
+        case 'status':
+          cmp = compareText(a.status, b.status, guestSortDir);
+          break;
+        case 'time':
+        default:
+          cmp = compareNullableNum(a.finishedAt || a.startedAt, b.finishedAt || b.startedAt, guestSortDir);
+          break;
+      }
+      return cmp !== 0 ? cmp : compareNullableNum(a.startedAt, b.startedAt, 'desc');
+    });
+  }, [
+    attempts,
+    guestSearch,
+    guestModeFilter,
+    guestStatusFilter,
+    guestIntegrityFilter,
+    guestAnsweredFilter,
+    guestSortBy,
+    guestSortDir,
+  ]);
 
   const targetAccountOptions = useMemo(() => {
     const q = targetUserSearch.trim().toLowerCase();
-    return users.filter((u) => {
-      if (u.isDisabled) return false;
-      if (!q) return true;
-      return (
-        u.name.toLowerCase().includes(q) ||
-        u.username.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q)
-      );
-    });
+    return users
+      .filter((u) => {
+        if (u.isDisabled) return false;
+        if (!q) return true;
+        return (
+          u.name.toLowerCase().includes(q) ||
+          u.username.toLowerCase().includes(q) ||
+          u.email.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => compareText(a.name, b.name, 'asc'));
   }, [users, targetUserSearch]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
-    return users.filter((u) => {
+    const list = users.filter((u) => {
       if (userRoleFilter === 'superadmin' && u.role !== 'superadmin') return false;
       if (userRoleFilter === 'user' && (u.role !== 'user' || u.isDisabled)) return false;
       if (userRoleFilter === 'disabled' && !u.isDisabled) return false;
+      if (userJenjangFilter !== 'all' && u.jenjangTarget !== userJenjangFilter) return false;
+      if (userAuthFilter === 'password' && !u.hasPassword) return false;
+      if (userAuthFilter === 'google' && !u.hasGoogle) return false;
+      if (userAuthFilter === 'both' && !(u.hasPassword && u.hasGoogle)) return false;
+      if (userActivityFilter === 'tested' && u.completedAttempts <= 0) return false;
+      if (userActivityFilter === 'never_tested' && u.totalAttempts > 0) return false;
+      if (userActivityFilter === 'has_flagged' && u.flaggedCount <= 0) return false;
       if (!q) return true;
       return (
         u.name.toLowerCase().includes(q) ||
         u.username.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
-        u.instansi.toLowerCase().includes(q)
+        u.instansi.toLowerCase().includes(q) ||
+        u.jabatan.toLowerCase().includes(q) ||
+        u.id.toLowerCase().includes(q)
       );
     });
-  }, [users, userSearch, userRoleFilter]);
+    return [...list].sort((a, b) => {
+      let cmp = 0;
+      switch (userSortBy) {
+        case 'best_sim':
+          cmp = compareNullableNum(a.bestSimScore, b.bestSimScore, userSortDir);
+          break;
+        case 'streak':
+          cmp = compareNullableNum(a.streakBest, b.streakBest, userSortDir);
+          break;
+        case 'completed':
+          cmp = compareNullableNum(a.completedAttempts, b.completedAttempts, userSortDir);
+          break;
+        case 'total_att':
+          cmp = compareNullableNum(a.totalAttempts, b.totalAttempts, userSortDir);
+          break;
+        case 'flagged':
+          cmp = compareNullableNum(a.flaggedCount, b.flaggedCount, userSortDir);
+          break;
+        case 'last_active':
+          cmp = compareNullableNum(a.lastActivityAt, b.lastActivityAt, userSortDir);
+          break;
+        case 'created':
+          cmp = compareNullableNum(a.createdAt, b.createdAt, userSortDir);
+          break;
+        case 'name':
+          cmp = compareText(a.name, b.name, userSortDir);
+          break;
+        case 'username':
+          cmp = compareText(a.username, b.username, userSortDir);
+          break;
+        case 'email':
+          cmp = compareText(a.email, b.email, userSortDir);
+          break;
+        case 'instansi':
+          cmp = compareText(a.instansi, b.instansi, userSortDir);
+          break;
+        case 'role': {
+          const rankA = a.isRootSuperadmin ? 3 : a.role === 'superadmin' ? 2 : a.isDisabled ? 0 : 1;
+          const rankB = b.isRootSuperadmin ? 3 : b.role === 'superadmin' ? 2 : b.isDisabled ? 0 : 1;
+          cmp = compareNullableNum(rankA, rankB, userSortDir);
+          break;
+        }
+        case 'xp':
+        default:
+          cmp = compareNullableNum(a.xp, b.xp, userSortDir);
+          break;
+      }
+      return cmp !== 0 ? cmp : compareNullableNum(a.xp, b.xp, 'desc');
+    });
+  }, [
+    users,
+    userSearch,
+    userRoleFilter,
+    userJenjangFilter,
+    userAuthFilter,
+    userActivityFilter,
+    userSortBy,
+    userSortDir,
+  ]);
+
+  const sortedDetailAttempts = useMemo(() => {
+    const raw = userDetailModal?.attempts || [];
+    const list = detailModeFilter === 'all' ? raw : raw.filter((a) => a.mode === detailModeFilter);
+    return [...list].sort((a, b) => {
+      switch (detailSortBy) {
+        case 'score':
+          return compareNullableNum(a.scoreOverall, b.scoreOverall, detailSortDir);
+        case 'points':
+          return compareNullableNum(a.pointsTotal, b.pointsTotal, detailSortDir);
+        case 'violations':
+          return compareNullableNum(a.violationCount, b.violationCount, detailSortDir);
+        case 'time':
+        default:
+          return compareNullableNum(a.finishedAt || a.startedAt, b.finishedAt || b.startedAt, detailSortDir);
+      }
+    });
+  }, [userDetailModal?.attempts, detailModeFilter, detailSortBy, detailSortDir]);
+
+  const toggleSort = <T extends string>(
+    currentKey: T,
+    targetKey: T,
+    currentDir: SortDir,
+    setKey: (k: T) => void,
+    setDir: (d: SortDir) => void,
+    defaultDirForKey: SortDir = 'desc'
+  ) => {
+    if (currentKey === targetKey) {
+      setDir(currentDir === 'desc' ? 'asc' : 'desc');
+    } else {
+      setKey(targetKey);
+      setDir(defaultDirForKey);
+    }
+  };
 
   const openAppealModal = (att: AdminAttemptRow) => {
     setAppealModalAttempt(att);
@@ -495,6 +907,9 @@ export const SuperadminPage: React.FC = () => {
   };
 
   const handleOpenUserDetail = async (u: AdminUserRow) => {
+    setDetailModeFilter('all');
+    setDetailSortBy('time');
+    setDetailSortDir('desc');
     setUserDetailLoading(true);
     setUserDetailModal({ user: u, weakSpotCount: 0, attempts: [] });
     try {
@@ -942,8 +1357,8 @@ export const SuperadminPage: React.FC = () => {
       {activeTab === 'results' && (
         <section className="space-y-4">
           <div className="surface-panel p-4 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-              <div className="relative sm:col-span-2 lg:col-span-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="relative sm:col-span-2">
                 <SearchIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
@@ -952,7 +1367,7 @@ export const SuperadminPage: React.FC = () => {
                     setResultQuery(e.target.value);
                     setResultsLimit(50);
                   }}
-                  placeholder="Cari nama, @username, guest, atau ID sesi..."
+                  placeholder="Cari nama, @username, guest, token, atau ID sesi..."
                   className="field-input pl-9"
                   aria-label="Cari hasil peserta"
                 />
@@ -980,6 +1395,23 @@ export const SuperadminPage: React.FC = () => {
                 <option value="subtes_drill">Drill Subtes</option>
                 <option value="review_salah">Review Salah</option>
               </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <select
+                value={resultSetFilter}
+                onChange={(e) => setResultSetFilter(e.target.value)}
+                className="field-input"
+                aria-label="Filter paket simulasi"
+              >
+                <option value="all">Semua Paket</option>
+                <option value="set_1">Paket A (SET_1)</option>
+                <option value="set_2">Paket B (SET_2)</option>
+                <option value="set_3">Paket C (SET_3)</option>
+                <option value="set_4">Paket D (SET_4)</option>
+                <option value="set_5">Paket E (SET_5)</option>
+                <option value="none">Tanpa Paket (Drill/FC/Blitz)</option>
+              </select>
               <select
                 value={resultIntegrityFilter}
                 onChange={(e) => setResultIntegrityFilter(e.target.value)}
@@ -990,6 +1422,7 @@ export const SuperadminPage: React.FC = () => {
                 <option value="clean">Clean</option>
                 <option value="warning">Warning</option>
                 <option value="flagged">Flagged</option>
+                <option value="appeal_approved">Clean (Banding Disetujui)</option>
               </select>
               <select
                 value={resultStatusFilter}
@@ -1001,12 +1434,62 @@ export const SuperadminPage: React.FC = () => {
                 <option value="completed">Selesai</option>
                 <option value="active">Aktif</option>
               </select>
+              <SortControl<ResultSortKey>
+                label="Urutkan hasil"
+                sortBy={resultSortBy}
+                sortDir={resultSortDir}
+                onChangeSortBy={(v) => setResultSortBy(v)}
+                onToggleDir={() => setResultSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                options={[
+                  { value: 'time', label: 'Waktu Selesai/Aktif' },
+                  { value: 'started', label: 'Waktu Mulai' },
+                  { value: 'score', label: 'Skor ProASN (%)' },
+                  { value: 'jpm', label: 'Nilai JPM (%)' },
+                  { value: 'points', label: 'Total Poin' },
+                  { value: 'answered', label: 'Soal Terjawab' },
+                  { value: 'correct', label: 'Benar / Optimal' },
+                  { value: 'violations', label: 'Jumlah Pelanggaran' },
+                  { value: 'owner', label: 'Nama Peserta' },
+                  { value: 'mode', label: 'Mode & Paket' },
+                ]}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[var(--text-muted)]">
+              <span>
+                Menampilkan <strong className="font-mono-num text-[var(--text-primary)]">{filteredAttempts.length}</strong> dari{' '}
+                <strong className="font-mono-num text-[var(--text-primary)]">{attempts.length}</strong> sesi
+              </span>
+              {(resultQuery ||
+                resultOwnerFilter !== 'all' ||
+                resultModeFilter !== 'all' ||
+                resultSetFilter !== 'all' ||
+                resultIntegrityFilter !== 'all' ||
+                resultStatusFilter !== 'all' ||
+                resultUserFilterId) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResultQuery('');
+                    setResultOwnerFilter('all');
+                    setResultModeFilter('all');
+                    setResultSetFilter('all');
+                    setResultIntegrityFilter('all');
+                    setResultStatusFilter('all');
+                    setResultUserFilterId('');
+                    setResultsLimit(50);
+                  }}
+                  className="text-xs font-bold text-[var(--accent-text)] hover:underline"
+                >
+                  Reset Semua Filter
+                </button>
+              )}
             </div>
 
             {activeUserFilterObj && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-xs">
                 <span className="text-[var(--text-secondary)]">
-                  Menampilkan sesi milik:{' '}
+                  Filter akun aktif:{' '}
                   <strong className="text-[var(--text-primary)]">{activeUserFilterObj.name}</strong>{' '}
                   <span className="font-mono-num text-[var(--accent-text)]">@{activeUserFilterObj.username}</span>
                 </span>
@@ -1125,12 +1608,48 @@ export const SuperadminPage: React.FC = () => {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                      <th className="py-3 px-4 font-semibold">Peserta / Guest</th>
-                      <th className="py-3 px-3 font-semibold">Mode &amp; Paket</th>
-                      <th className="py-3 px-3 font-semibold">Skor / JPM</th>
-                      <th className="py-3 px-3 font-semibold">Progres</th>
-                      <th className="py-3 px-3 font-semibold">Integritas</th>
-                      <th className="py-3 px-3 font-semibold">Waktu</th>
+                      <SortTh
+                        label="Peserta / Guest"
+                        active={resultSortBy === 'owner'}
+                        dir={resultSortDir}
+                        onClick={() => toggleSort(resultSortBy, 'owner', resultSortDir, setResultSortBy, setResultSortDir, 'asc')}
+                        className="py-3 px-4"
+                      />
+                      <SortTh
+                        label="Mode & Paket"
+                        active={resultSortBy === 'mode'}
+                        dir={resultSortDir}
+                        onClick={() => toggleSort(resultSortBy, 'mode', resultSortDir, setResultSortBy, setResultSortDir, 'asc')}
+                        className="py-3 px-3"
+                      />
+                      <SortTh
+                        label="Skor / JPM"
+                        active={resultSortBy === 'score' || resultSortBy === 'jpm' || resultSortBy === 'points'}
+                        dir={resultSortDir}
+                        onClick={() => toggleSort(resultSortBy, 'score', resultSortDir, setResultSortBy, setResultSortDir, 'desc')}
+                        className="py-3 px-3"
+                      />
+                      <SortTh
+                        label="Progres"
+                        active={resultSortBy === 'answered' || resultSortBy === 'correct'}
+                        dir={resultSortDir}
+                        onClick={() => toggleSort(resultSortBy, 'answered', resultSortDir, setResultSortBy, setResultSortDir, 'desc')}
+                        className="py-3 px-3"
+                      />
+                      <SortTh
+                        label="Integritas"
+                        active={resultSortBy === 'violations'}
+                        dir={resultSortDir}
+                        onClick={() => toggleSort(resultSortBy, 'violations', resultSortDir, setResultSortBy, setResultSortDir, 'desc')}
+                        className="py-3 px-3"
+                      />
+                      <SortTh
+                        label="Waktu"
+                        active={resultSortBy === 'time' || resultSortBy === 'started'}
+                        dir={resultSortDir}
+                        onClick={() => toggleSort(resultSortBy, 'time', resultSortDir, setResultSortBy, setResultSortDir, 'desc')}
+                        className="py-3 px-3"
+                      />
                       <th className="py-3 px-4 font-semibold text-right">Aksi</th>
                     </tr>
                   </thead>
@@ -1242,31 +1761,100 @@ export const SuperadminPage: React.FC = () => {
       {/* TAB 2: BANDING ANTI-CHEAT */}
       {activeTab === 'appeals' && (
         <section className="space-y-4">
-          <div className="surface-panel p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { id: 'flagged', label: `Flagged (${attempts.filter((a) => a.integrityStatus === 'flagged').length})` },
-                  { id: 'warning', label: `Warning (${attempts.filter((a) => a.integrityStatus === 'warning').length})` },
-                  {
-                    id: 'approved',
-                    label: `Riwayat Disetujui (${attempts.filter((a) => Boolean(a.appealApprovedAt)).length})`,
-                  },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setAppealSubFilter(opt.id)}
-                  className={`btn btn-sm ${appealSubFilter === opt.id ? 'btn-primary' : 'btn-secondary'}`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+          <div className="surface-panel p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: 'flagged', label: `Flagged (${attempts.filter((a) => a.integrityStatus === 'flagged').length})` },
+                    { id: 'warning', label: `Warning (${attempts.filter((a) => a.integrityStatus === 'warning').length})` },
+                    {
+                      id: 'all_issues',
+                      label: `Semua Bermasalah (${attempts.filter((a) => a.integrityStatus === 'flagged' || a.integrityStatus === 'warning').length})`,
+                    },
+                    {
+                      id: 'approved',
+                      label: `Riwayat Disetujui (${attempts.filter((a) => Boolean(a.appealApprovedAt)).length})`,
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAppealSubFilter(opt.id)}
+                    className={`btn btn-sm ${appealSubFilter === opt.id ? 'btn-primary' : 'btn-secondary'}`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs text-[var(--text-muted)]">
+                Menampilkan <strong className="font-mono-num text-[var(--text-primary)]">{appealAttempts.length}</strong> sesi
+              </span>
             </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              Meloloskan banding mengubah status menjadi Clean, mengkreditkan XP sesi (sekali), dan mengembalikan skor ke Leaderboard.
-            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <div className="relative sm:col-span-2 lg:col-span-1">
+                <SearchIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={appealSearch}
+                  onChange={(e) => setAppealSearch(e.target.value)}
+                  placeholder="Cari nama, pelanggaran, catatan..."
+                  className="field-input pl-9"
+                  aria-label="Cari sesi banding"
+                />
+              </div>
+              <select
+                value={appealOwnerFilter}
+                onChange={(e) => setAppealOwnerFilter(e.target.value as 'all' | 'user' | 'guest')}
+                className="field-input"
+                aria-label="Filter pemilik sesi banding"
+              >
+                <option value="all">Semua Pemilik</option>
+                <option value="user">Akun Terdaftar</option>
+                <option value="guest">Peserta Guest</option>
+              </select>
+              <select
+                value={appealModeFilter}
+                onChange={(e) => setAppealModeFilter(e.target.value)}
+                className="field-input"
+                aria-label="Filter mode sesi banding"
+              >
+                <option value="all">Semua Mode</option>
+                <option value="simulasi_penuh">Simulasi Penuh</option>
+                <option value="flashcard">Flash Card</option>
+                <option value="blitz_sprint">Blitz Sprint</option>
+                <option value="subtes_drill">Drill Subtes</option>
+                <option value="review_salah">Review Salah</option>
+              </select>
+              <select
+                value={appealStatusFilter}
+                onChange={(e) => setAppealStatusFilter(e.target.value as 'all' | 'completed' | 'active')}
+                className="field-input"
+                aria-label="Filter status sesi banding"
+              >
+                <option value="all">Semua Status Sesi</option>
+                <option value="completed">Sudah Selesai</option>
+                <option value="active">Masih Aktif</option>
+              </select>
+              <SortControl<AppealSortKey>
+                label="Urutkan sesi banding"
+                sortBy={appealSortBy}
+                sortDir={appealSortDir}
+                onChangeSortBy={(v) => setAppealSortBy(v)}
+                onToggleDir={() => setAppealSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                options={[
+                  { value: 'time', label: 'Waktu Sesi' },
+                  { value: 'violations', label: 'Jumlah Pelanggaran' },
+                  { value: 'score', label: 'Skor ProASN (%)' },
+                  { value: 'points', label: 'Total Poin' },
+                  { value: 'answered', label: 'Soal Terjawab' },
+                  { value: 'appeal_time', label: 'Waktu Banding Disetujui' },
+                  { value: 'owner', label: 'Nama Peserta' },
+                ]}
+              />
+            </div>
           </div>
 
           {appealAttempts.length === 0 ? (
@@ -1405,13 +1993,13 @@ export const SuperadminPage: React.FC = () => {
 
               <div className="space-y-2.5 flex flex-col justify-between">
                 <div className="space-y-2">
-                  <div className="text-xs font-bold text-[var(--text-secondary)]">2. Filter &amp; Opsi Penetapan</div>
+                  <div className="text-xs font-bold text-[var(--text-secondary)]">2. Filter, Urutkan &amp; Opsi Penetapan</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
                       type="text"
                       value={guestSearch}
                       onChange={(e) => setGuestSearch(e.target.value)}
-                      placeholder="Cari nama guest / ID..."
+                      placeholder="Cari nama guest, token, atau ID..."
                       className="field-input"
                       aria-label="Cari sesi guest"
                     />
@@ -1429,18 +2017,91 @@ export const SuperadminPage: React.FC = () => {
                       <option value="review_salah">Review Salah</option>
                     </select>
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      value={guestStatusFilter}
+                      onChange={(e) => setGuestStatusFilter(e.target.value as 'all' | 'completed' | 'active')}
+                      className="field-input"
+                      aria-label="Filter status sesi guest"
+                    >
+                      <option value="all">Semua Status</option>
+                      <option value="completed">Sudah Selesai</option>
+                      <option value="active">Masih Aktif</option>
+                    </select>
+                    <select
+                      value={guestIntegrityFilter}
+                      onChange={(e) =>
+                        setGuestIntegrityFilter(e.target.value as 'all' | 'clean' | 'warning' | 'flagged')
+                      }
+                      className="field-input"
+                      aria-label="Filter integritas guest"
+                    >
+                      <option value="all">Semua Integritas</option>
+                      <option value="clean">Clean</option>
+                      <option value="warning">Warning</option>
+                      <option value="flagged">Flagged</option>
+                    </select>
+                    <select
+                      value={guestAnsweredFilter}
+                      onChange={(e) => setGuestAnsweredFilter(e.target.value as 'all' | 'answered' | 'empty')}
+                      className="field-input"
+                      aria-label="Filter progres jawaban guest"
+                    >
+                      <option value="all">Semua Progres</option>
+                      <option value="answered">Sudah Ada Jawaban</option>
+                      <option value="empty">Kosong (0 Dijawab)</option>
+                    </select>
+                  </div>
+                  <SortControl<GuestSortKey>
+                    label="Urutkan sesi guest"
+                    sortBy={guestSortBy}
+                    sortDir={guestSortDir}
+                    onChangeSortBy={(v) => setGuestSortBy(v)}
+                    onToggleDir={() => setGuestSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                    options={[
+                      { value: 'time', label: 'Waktu Selesai/Aktif' },
+                      { value: 'started', label: 'Waktu Mulai' },
+                      { value: 'score', label: 'Skor ProASN (%)' },
+                      { value: 'points', label: 'Total Poin' },
+                      { value: 'answered', label: 'Soal Terjawab' },
+                      { value: 'correct', label: 'Jumlah Benar' },
+                      { value: 'name', label: 'Nama Guest' },
+                      { value: 'mode', label: 'Mode & Paket' },
+                      { value: 'status', label: 'Status Sesi' },
+                    ]}
+                  />
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
-                  <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={finalizeActiveOnAssign}
-                      onChange={(e) => setFinalizeActiveOnAssign(e.target.checked)}
-                      className="w-4 h-4 accent-[var(--accent-primary)]"
-                    />
-                    <span>Finalisasi otomatis sesi aktif yang sudah dijawab</span>
-                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={finalizeActiveOnAssign}
+                        onChange={(e) => setFinalizeActiveOnAssign(e.target.checked)}
+                        className="w-4 h-4 accent-[var(--accent-primary)]"
+                      />
+                      <span>Finalisasi otomatis sesi aktif yang sudah dijawab</span>
+                    </label>
+                    {guestAttempts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allVisibleSelected = guestAttempts.every((g) => selectedGuestIds.has(g.id));
+                          if (allVisibleSelected) {
+                            setSelectedGuestIds(new Set());
+                          } else {
+                            setSelectedGuestIds(new Set(guestAttempts.slice(0, 50).map((g) => g.id)));
+                          }
+                        }}
+                        className="text-xs font-bold text-[var(--accent-text)] hover:underline"
+                      >
+                        {guestAttempts.every((g) => selectedGuestIds.has(g.id))
+                          ? 'Batal Pilih Semua'
+                          : `Pilih Semua Tampil (${Math.min(50, guestAttempts.length)})`}
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="button"
                     disabled={assignBusy || selectedGuestIds.size === 0 || !targetUserId}
@@ -1459,81 +2120,165 @@ export const SuperadminPage: React.FC = () => {
               Tidak ada sesi Guest unclaimed yang sesuai dengan filter.
             </div>
           ) : (
-            <div className="surface-panel overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                    <th className="py-3 px-3 w-10 text-center">Pilih</th>
-                    <th className="py-3 px-3 font-semibold">Guest &amp; Token</th>
-                    <th className="py-3 px-3 font-semibold">Mode &amp; Status</th>
-                    <th className="py-3 px-3 font-semibold">Skor / Progres</th>
-                    <th className="py-3 px-3 font-semibold">Integritas</th>
-                    <th className="py-3 px-3 font-semibold">Waktu</th>
-                    <th className="py-3 px-4 font-semibold text-right">Rapor</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {guestAttempts.map((a) => {
-                    const checked = selectedGuestIds.has(a.id);
-                    return (
-                      <tr
-                        key={a.id}
-                        className={`transition-colors ${checked ? 'bg-[var(--accent-soft)]/50' : 'hover:bg-[var(--surface-subtle)]/70'}`}
-                      >
-                        <td className="py-3 px-3 text-center">
+            <>
+              {/* Mobile Guest Cards (< lg) */}
+              <div className="lg:hidden space-y-3">
+                {guestAttempts.map((a) => {
+                  const checked = selectedGuestIds.has(a.id);
+                  return (
+                    <article
+                      key={a.id}
+                      className={`surface-panel p-4 space-y-2.5 ${checked ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/35' : ''}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <label className="flex items-start gap-2.5 cursor-pointer min-w-0">
                           <input
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleSelectGuestAttempt(a.id)}
                             aria-label={`Pilih sesi guest ${a.id}`}
-                            className="w-4 h-4 accent-[var(--accent-primary)] cursor-pointer"
+                            className="w-4 h-4 mt-0.5 accent-[var(--accent-primary)] shrink-0"
                           />
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="font-bold text-[var(--text-primary)]">{a.guestName || a.ownerName}</div>
-                          <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
-                            {a.guestTokenPrefix ? `token:${a.guestTokenPrefix}` : 'no-token'} - {a.id}
+                          <div className="min-w-0">
+                            <div className="font-bold text-sm text-[var(--text-primary)] truncate">
+                              {a.guestName || a.ownerName}
+                            </div>
+                            <div className="text-[11px] font-mono-num text-[var(--text-muted)] truncate">
+                              {a.guestTokenPrefix ? `token:${a.guestTokenPrefix}` : 'no-token'} - {a.id}
+                            </div>
                           </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="font-semibold text-[var(--text-primary)]">{formatModePacket(a)}</div>
-                          <div className="text-[11px] text-[var(--text-muted)]">
-                            {a.status === 'completed' ? 'Selesai' : 'Aktif'}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 font-mono-num">
-                          <div className="font-bold text-[var(--accent-text)]">
-                            {a.scoreOverall !== null ? `${a.scoreOverall.toFixed(1)}%` : 'Profil'} - {a.pointsTotal} pts
-                          </div>
-                          <div className="text-[11px] text-[var(--text-muted)]">
-                            {a.answeredCount}/{a.totalQuestions} dijawab ({a.correctCount} benar)
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <IntegrityPill
-                            status={a.integrityStatus}
-                            violationCount={a.violationCount}
-                            appealApproved={Boolean(a.appealApprovedAt)}
-                          />
-                        </td>
-                        <td className="py-3 px-3 font-mono-num text-[11px] text-[var(--text-muted)]">
-                          {formatTs(a.finishedAt || a.startedAt)}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          {a.status === 'completed' ? (
-                            <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm">
-                              Lihat Rapor
-                            </Link>
-                          ) : (
-                            <span className="text-[11px] text-[var(--text-muted)]">Belum selesai</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </label>
+                        <IntegrityPill
+                          status={a.integrityStatus}
+                          violationCount={a.violationCount}
+                          appealApproved={Boolean(a.appealApprovedAt)}
+                        />
+                      </div>
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        {formatModePacket(a)} - {a.status === 'completed' ? 'Selesai' : 'Aktif'} -{' '}
+                        <span className="font-mono-num">{formatTs(a.finishedAt || a.startedAt)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1 text-xs font-mono-num">
+                        <span>
+                          <strong className="text-[var(--accent-text)]">
+                            {a.scoreOverall !== null ? `${a.scoreOverall.toFixed(1)}%` : 'Profil'}
+                          </strong>{' '}
+                          - {a.pointsTotal} pts ({a.answeredCount}/{a.totalQuestions})
+                        </span>
+                        {a.status === 'completed' ? (
+                          <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm">
+                            Lihat Rapor
+                          </Link>
+                        ) : (
+                          <span className="text-[11px] text-[var(--text-muted)]">Aktif</span>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Guest Table (>= lg) */}
+              <div className="hidden lg:block surface-panel overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                      <th className="py-3 px-3 w-10 text-center">Pilih</th>
+                      <SortTh
+                        label="Guest & Token"
+                        active={guestSortBy === 'name'}
+                        dir={guestSortDir}
+                        onClick={() => toggleSort(guestSortBy, 'name', guestSortDir, setGuestSortBy, setGuestSortDir, 'asc')}
+                        className="py-3 px-3"
+                      />
+                      <SortTh
+                        label="Mode & Status"
+                        active={guestSortBy === 'mode' || guestSortBy === 'status'}
+                        dir={guestSortDir}
+                        onClick={() => toggleSort(guestSortBy, 'mode', guestSortDir, setGuestSortBy, setGuestSortDir, 'asc')}
+                        className="py-3 px-3"
+                      />
+                      <SortTh
+                        label="Skor / Progres"
+                        active={guestSortBy === 'score' || guestSortBy === 'points' || guestSortBy === 'answered'}
+                        dir={guestSortDir}
+                        onClick={() => toggleSort(guestSortBy, 'score', guestSortDir, setGuestSortBy, setGuestSortDir, 'desc')}
+                        className="py-3 px-3"
+                      />
+                      <th className="py-3 px-3 font-semibold">Integritas</th>
+                      <SortTh
+                        label="Waktu"
+                        active={guestSortBy === 'time' || guestSortBy === 'started'}
+                        dir={guestSortDir}
+                        onClick={() => toggleSort(guestSortBy, 'time', guestSortDir, setGuestSortBy, setGuestSortDir, 'desc')}
+                        className="py-3 px-3"
+                      />
+                      <th className="py-3 px-4 font-semibold text-right">Rapor</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {guestAttempts.map((a) => {
+                      const checked = selectedGuestIds.has(a.id);
+                      return (
+                        <tr
+                          key={a.id}
+                          className={`transition-colors ${checked ? 'bg-[var(--accent-soft)]/50' : 'hover:bg-[var(--surface-subtle)]/70'}`}
+                        >
+                          <td className="py-3 px-3 text-center">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleSelectGuestAttempt(a.id)}
+                              aria-label={`Pilih sesi guest ${a.id}`}
+                              className="w-4 h-4 accent-[var(--accent-primary)] cursor-pointer"
+                            />
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-bold text-[var(--text-primary)]">{a.guestName || a.ownerName}</div>
+                            <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                              {a.guestTokenPrefix ? `token:${a.guestTokenPrefix}` : 'no-token'} - {a.id}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-semibold text-[var(--text-primary)]">{formatModePacket(a)}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {a.status === 'completed' ? 'Selesai' : 'Aktif'}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 font-mono-num">
+                            <div className="font-bold text-[var(--accent-text)]">
+                              {a.scoreOverall !== null ? `${a.scoreOverall.toFixed(1)}%` : 'Profil'} - {a.pointsTotal} pts
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {a.answeredCount}/{a.totalQuestions} dijawab ({a.correctCount} benar)
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <IntegrityPill
+                              status={a.integrityStatus}
+                              violationCount={a.violationCount}
+                              appealApproved={Boolean(a.appealApprovedAt)}
+                            />
+                          </td>
+                          <td className="py-3 px-3 font-mono-num text-[11px] text-[var(--text-muted)]">
+                            {formatTs(a.finishedAt || a.startedAt)}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {a.status === 'completed' ? (
+                              <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm">
+                                Lihat Rapor
+                              </Link>
+                            ) : (
+                              <span className="text-[11px] text-[var(--text-muted)]">Belum selesai</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </section>
       )}
@@ -1541,39 +2286,125 @@ export const SuperadminPage: React.FC = () => {
       {/* TAB 4: MANAJEMEN AKUN */}
       {activeTab === 'users' && (
         <section className="space-y-4">
-          <div className="surface-panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-col sm:flex-row gap-2.5 flex-1">
-              <div className="relative flex-1 max-w-md">
+          <div className="surface-panel p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="relative flex-1">
                 <SearchIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Cari nama, @username, email, instansi..."
+                  placeholder="Cari nama, @username, email, instansi, jabatan, atau ID..."
                   className="field-input pl-9"
                   aria-label="Cari akun pengguna"
                 />
               </div>
+              <button
+                type="button"
+                onClick={() => setCreateUserOpen(true)}
+                className="btn btn-primary btn-sm shrink-0"
+              >
+                <UsersIcon className="w-4 h-4" />
+                <span>Buat Akun Baru</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
               <select
                 value={userRoleFilter}
                 onChange={(e) => setUserRoleFilter(e.target.value as 'all' | 'superadmin' | 'user' | 'disabled')}
-                className="field-input sm:w-44"
+                className="field-input"
                 aria-label="Filter role akun"
               >
-                <option value="all">Semua Akun</option>
+                <option value="all">Semua Role &amp; Status</option>
                 <option value="superadmin">Superadmin</option>
                 <option value="user">Peserta Aktif</option>
                 <option value="disabled">Akun Nonaktif</option>
               </select>
+              <select
+                value={userJenjangFilter}
+                onChange={(e) => setUserJenjangFilter(e.target.value)}
+                className="field-input"
+                aria-label="Filter jenjang target"
+              >
+                <option value="all">Semua Jenjang</option>
+                {JENJANG_OPTIONS.map((j) => (
+                  <option key={j} value={j}>{j}</option>
+                ))}
+              </select>
+              <select
+                value={userAuthFilter}
+                onChange={(e) => setUserAuthFilter(e.target.value as 'all' | 'password' | 'google' | 'both')}
+                className="field-input"
+                aria-label="Filter metode autentikasi"
+              >
+                <option value="all">Semua Metode Auth</option>
+                <option value="password">Punya Password</option>
+                <option value="google">Terhubung Google</option>
+                <option value="both">Password + Google</option>
+              </select>
+              <select
+                value={userActivityFilter}
+                onChange={(e) =>
+                  setUserActivityFilter(e.target.value as 'all' | 'tested' | 'never_tested' | 'has_flagged')
+                }
+                className="field-input"
+                aria-label="Filter aktivitas akun"
+              >
+                <option value="all">Semua Aktivitas</option>
+                <option value="tested">Sudah Pernah Selesai Tes</option>
+                <option value="never_tested">Belum Pernah Tes</option>
+                <option value="has_flagged">Punya Sesi Flagged</option>
+              </select>
+              <SortControl<UserSortKey>
+                label="Urutkan akun pengguna"
+                sortBy={userSortBy}
+                sortDir={userSortDir}
+                onChangeSortBy={(v) => setUserSortBy(v)}
+                onToggleDir={() => setUserSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                options={[
+                  { value: 'xp', label: 'Total XP' },
+                  { value: 'best_sim', label: 'Skor Simulasi Terbaik' },
+                  { value: 'streak', label: 'Best Streak' },
+                  { value: 'completed', label: 'Jumlah Sesi Selesai' },
+                  { value: 'total_att', label: 'Total Sesi' },
+                  { value: 'flagged', label: 'Jumlah Flagged' },
+                  { value: 'last_active', label: 'Aktivitas Terakhir' },
+                  { value: 'created', label: 'Tanggal Daftar' },
+                  { value: 'name', label: 'Nama Lengkap' },
+                  { value: 'username', label: 'Username' },
+                  { value: 'email', label: 'Email' },
+                  { value: 'instansi', label: 'Instansi' },
+                  { value: 'role', label: 'Role & Status' },
+                ]}
+              />
             </div>
-            <button
-              type="button"
-              onClick={() => setCreateUserOpen(true)}
-              className="btn btn-primary btn-sm shrink-0"
-            >
-              <UsersIcon className="w-4 h-4" />
-              <span>Buat Akun Baru</span>
-            </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+              <span>
+                Menampilkan <strong className="font-mono-num text-[var(--text-primary)]">{filteredUsers.length}</strong> dari{' '}
+                <strong className="font-mono-num text-[var(--text-primary)]">{users.length}</strong> akun terdaftar
+              </span>
+              {(userSearch ||
+                userRoleFilter !== 'all' ||
+                userJenjangFilter !== 'all' ||
+                userAuthFilter !== 'all' ||
+                userActivityFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserSearch('');
+                    setUserRoleFilter('all');
+                    setUserJenjangFilter('all');
+                    setUserAuthFilter('all');
+                    setUserActivityFilter('all');
+                  }}
+                  className="text-xs font-bold text-[var(--accent-text)] hover:underline"
+                >
+                  Reset Filter Akun
+                </button>
+              )}
+            </div>
           </div>
 
           {filteredUsers.length === 0 ? (
@@ -1697,10 +2528,41 @@ export const SuperadminPage: React.FC = () => {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                      <th className="py-3 px-4 font-semibold">Pengguna</th>
-                      <th className="py-3 px-3 font-semibold">Instansi &amp; Target</th>
-                      <th className="py-3 px-3 font-semibold">Role &amp; Status</th>
-                      <th className="py-3 px-3 font-semibold">Statistik</th>
+                      <SortTh
+                        label="Pengguna"
+                        active={userSortBy === 'name' || userSortBy === 'username' || userSortBy === 'email'}
+                        dir={userSortDir}
+                        onClick={() => toggleSort(userSortBy, 'name', userSortDir, setUserSortBy, setUserSortDir, 'asc')}
+                        className="py-3 px-4"
+                      />
+                      <SortTh
+                        label="Instansi & Target"
+                        active={userSortBy === 'instansi'}
+                        dir={userSortDir}
+                        onClick={() => toggleSort(userSortBy, 'instansi', userSortDir, setUserSortBy, setUserSortDir, 'asc')}
+                        className="py-3 px-3"
+                      />
+                      <SortTh
+                        label="Role & Status"
+                        active={userSortBy === 'role'}
+                        dir={userSortDir}
+                        onClick={() => toggleSort(userSortBy, 'role', userSortDir, setUserSortBy, setUserSortDir, 'desc')}
+                        className="py-3 px-3"
+                      />
+                      <SortTh
+                        label="Statistik"
+                        active={
+                          userSortBy === 'xp' ||
+                          userSortBy === 'best_sim' ||
+                          userSortBy === 'streak' ||
+                          userSortBy === 'completed' ||
+                          userSortBy === 'last_active' ||
+                          userSortBy === 'flagged'
+                        }
+                        dir={userSortDir}
+                        onClick={() => toggleSort(userSortBy, 'xp', userSortDir, setUserSortBy, setUserSortDir, 'desc')}
+                        className="py-3 px-3"
+                      />
                       <th className="py-3 px-4 font-semibold text-right">Aksi</th>
                     </tr>
                   </thead>
@@ -2037,19 +2899,53 @@ export const SuperadminPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
-              Riwayat Sesi ({userDetailModal.attempts.length})
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+              <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                Riwayat Sesi ({sortedDetailAttempts.length})
+              </div>
+              {userDetailModal.attempts.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={detailModeFilter}
+                    onChange={(e) => setDetailModeFilter(e.target.value)}
+                    aria-label="Filter mode riwayat peserta"
+                    className="field-input"
+                  >
+                    <option value="all">Semua Mode</option>
+                    <option value="simulasi_penuh">Simulasi Penuh</option>
+                    <option value="flashcard">Flash Card</option>
+                    <option value="blitz_sprint">Blitz Sprint</option>
+                    <option value="subtes_drill">Drill Subtes</option>
+                    <option value="review_salah">Review Salah</option>
+                  </select>
+                  <SortControl<DetailAttemptSortKey>
+                    label="Urutkan riwayat peserta"
+                    sortBy={detailSortBy}
+                    sortDir={detailSortDir}
+                    onChangeSortBy={(v) => setDetailSortBy(v)}
+                    onToggleDir={() => setDetailSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                    options={[
+                      { value: 'time', label: 'Waktu Sesi' },
+                      { value: 'score', label: 'Skor (%)' },
+                      { value: 'points', label: 'Total Poin' },
+                      { value: 'violations', label: 'Pelanggaran' },
+                    ]}
+                  />
+                </div>
+              )}
             </div>
 
             {userDetailLoading ? (
               <div className="py-6 text-center text-xs text-[var(--text-muted)]">Memuat riwayat sesi peserta...</div>
-            ) : userDetailModal.attempts.length === 0 ? (
+            ) : sortedDetailAttempts.length === 0 ? (
               <div className="py-6 text-center text-xs text-[var(--text-muted)]">
-                Peserta ini belum memiliki riwayat latihan.
+                {userDetailModal.attempts.length === 0
+                  ? 'Peserta ini belum memiliki riwayat latihan.'
+                  : 'Tidak ada sesi yang sesuai dengan filter mode.'}
               </div>
             ) : (
               <div className="space-y-2">
-                {userDetailModal.attempts.map((a) => (
+                {sortedDetailAttempts.map((a) => (
                   <div
                     key={a.id}
                     className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
