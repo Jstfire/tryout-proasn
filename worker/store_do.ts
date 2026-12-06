@@ -67,11 +67,94 @@ export interface StoredAttempt {
   violation_count: number;
   integrity_status: string;
   integrity_events: Array<{ id: string; event_type: string; detail: string | null; created_at: number }>;
+  appeal_approved_at?: number | null;
+  appeal_approved_by?: string | null;
+  appeal_note?: string | null;
+  previous_integrity_status?: string | null;
+  xp_credited_at?: number | null;
+  assigned_by_admin?: string | null;
+  assigned_at?: number | null;
   started_at: number;
   expires_at: number | null;
   finished_at: number | null;
   subtests: StoredSubtest[];
   items: StoredAttemptItem[];
+}
+
+export interface AdminAttemptSummary {
+  id: string;
+  user_id: string | null;
+  guest_token_prefix: string | null;
+  guest_name: string | null;
+  mode: string;
+  set_id: string | null;
+  subtest_filter: string | null;
+  status: string;
+  total_questions: number;
+  answered_count: number;
+  correct_count: number;
+  streak_best: number;
+  points_total: number;
+  score_overall: number | null;
+  score_potensi: number | null;
+  score_mansoskul: number | null;
+  score_literasi: number | null;
+  jpm_percent: number | null;
+  jpm_category: string | null;
+  nine_box_pos: number | null;
+  violation_count: number;
+  integrity_status: string;
+  integrity_events: Array<{ id: string; event_type: string; detail: string | null; created_at: number }>;
+  appeal_approved_at: number | null;
+  appeal_approved_by: string | null;
+  appeal_note: string | null;
+  previous_integrity_status: string | null;
+  assigned_by_admin: string | null;
+  assigned_at: number | null;
+  xp_credited_at: number | null;
+  started_at: number;
+  finished_at: number | null;
+}
+
+function toAdminAttemptSummary(att: StoredAttempt): AdminAttemptSummary {
+  const includeEvents =
+    (att.violation_count || 0) > 0 ||
+    att.integrity_status !== 'clean' ||
+    Boolean(att.appeal_approved_at);
+  return {
+    id: att.id,
+    user_id: att.user_id,
+    guest_token_prefix: att.guest_token_hash ? att.guest_token_hash.slice(0, 8) : null,
+    guest_name: att.guest_name ?? null,
+    mode: att.mode,
+    set_id: att.set_id,
+    subtest_filter: att.subtest_filter,
+    status: att.status,
+    total_questions: att.total_questions,
+    answered_count: att.answered_count,
+    correct_count: att.correct_count,
+    streak_best: att.streak_best || 0,
+    points_total: att.points_total || 0,
+    score_overall: att.score_overall,
+    score_potensi: att.score_potensi,
+    score_mansoskul: att.score_mansoskul,
+    score_literasi: att.score_literasi,
+    jpm_percent: att.jpm_percent,
+    jpm_category: att.jpm_category,
+    nine_box_pos: att.nine_box_pos,
+    violation_count: att.violation_count || 0,
+    integrity_status: att.integrity_status || 'clean',
+    integrity_events: includeEvents ? (att.integrity_events || []).slice(-50) : [],
+    appeal_approved_at: att.appeal_approved_at ?? null,
+    appeal_approved_by: att.appeal_approved_by ?? null,
+    appeal_note: att.appeal_note ?? null,
+    previous_integrity_status: att.previous_integrity_status ?? null,
+    assigned_by_admin: att.assigned_by_admin ?? null,
+    assigned_at: att.assigned_at ?? null,
+    xp_credited_at: att.xp_credited_at ?? null,
+    started_at: att.started_at,
+    finished_at: att.finished_at,
+  };
 }
 
 export interface UserProgressEntry {
@@ -573,6 +656,12 @@ export class ProAsnStoreDO implements DurableObject {
             att.detail = rep.detail;
           }
 
+          if (att.integrity_status !== 'flagged' && !att.xp_credited_at) {
+            xpGain += Math.max(10, att.points_total || 0);
+            maxStreak = Math.max(maxStreak, att.streak_best || 0);
+            att.xp_credited_at = now;
+          }
+
           this.sql.exec(
             'UPDATE attempts_do SET user_id = ?, guest_token_hash = NULL, score_overall = ?, data_json = ? WHERE id = ?',
             userId,
@@ -580,11 +669,6 @@ export class ProAsnStoreDO implements DurableObject {
             JSON.stringify(att),
             att.id
           );
-
-          if (att.integrity_status !== 'flagged') {
-            xpGain += Math.max(10, att.points_total || 0);
-            maxStreak = Math.max(maxStreak, att.streak_best || 0);
-          }
 
           for (const it of att.items || []) {
             if (it.answered_at !== null && it.is_correct !== null) {
@@ -743,6 +827,234 @@ export class ProAsnStoreDO implements DurableObject {
           now
         );
         return Response.json({ ok: true, isBookmarked: nextBm === 1 });
+      }
+
+      case 'adminListOverview': {
+        const userRows = this.allRows<{ data_json: string }>('SELECT data_json FROM users_do ORDER BY updated_at DESC');
+        const users = userRows.map((r) => JSON.parse(r.data_json) as UserRow);
+        const attRows = this.allRows<{ data_json: string }>(
+          'SELECT data_json FROM attempts_do ORDER BY started_at DESC LIMIT 1500'
+        );
+        const attempts = attRows.map((r) => toAdminAttemptSummary(JSON.parse(r.data_json) as StoredAttempt));
+        return Response.json({ ok: true, users, attempts });
+      }
+
+      case 'adminSetAttemptIntegrity': {
+        const { attemptId, nextStatus, adminUsername, note, now } = data as {
+          attemptId: string;
+          nextStatus: 'clean' | 'warning' | 'flagged';
+          adminUsername: string;
+          note?: string | null;
+          now: number;
+        };
+        const aRow = this.firstRow<{ data_json: string }>('SELECT data_json FROM attempts_do WHERE id = ?', attemptId);
+        if (!aRow) {
+          return Response.json({ ok: false, error: 'Sesi tidak ditemukan' });
+        }
+        const att = JSON.parse(aRow.data_json) as StoredAttempt;
+        const prevStatus = att.integrity_status || 'clean';
+        att.integrity_status = nextStatus;
+
+        if (nextStatus === 'clean' && prevStatus !== 'clean') {
+          att.previous_integrity_status = prevStatus;
+          att.appeal_approved_at = now;
+          att.appeal_approved_by = adminUsername;
+          att.appeal_note = note ? String(note).slice(0, 300) : null;
+        } else if (note !== undefined) {
+          att.appeal_note = note ? String(note).slice(0, 300) : null;
+        }
+
+        let xpAdded = 0;
+        if (nextStatus === 'clean' && prevStatus === 'flagged' && att.user_id && att.status === 'completed' && !att.xp_credited_at) {
+          const xpGain = Math.max(10, att.points_total || 0);
+          att.xp_credited_at = now;
+          const uRow = this.firstRow<{ data_json: string }>('SELECT data_json FROM users_do WHERE id = ?', att.user_id);
+          if (uRow) {
+            const u = JSON.parse(uRow.data_json) as UserRow;
+            u.xp = (u.xp || 0) + xpGain;
+            u.streak_best = Math.max(u.streak_best || 0, att.streak_best || 0);
+            u.updated_at = now;
+            this.sql.exec(
+              'UPDATE users_do SET data_json = ?, updated_at = ? WHERE id = ?',
+              JSON.stringify(u),
+              now,
+              att.user_id
+            );
+            xpAdded = xpGain;
+          }
+        }
+
+        this.sql.exec(
+          'UPDATE attempts_do SET integrity_status = ?, data_json = ? WHERE id = ?',
+          att.integrity_status,
+          JSON.stringify(att),
+          att.id
+        );
+
+        return Response.json({
+          ok: true,
+          attempt: toAdminAttemptSummary(att),
+          xpAdded,
+          previousStatus: prevStatus,
+        });
+      }
+
+      case 'adminAssignGuestAttempts': {
+        const { userId, attemptIds, adminUsername, recomputedReports, now } = data as {
+          userId: string;
+          attemptIds: string[];
+          adminUsername: string;
+          recomputedReports?: Record<string, ComputedReport>;
+          now: number;
+        };
+        const uRow = this.firstRow<{ data_json: string }>('SELECT data_json FROM users_do WHERE id = ?', userId);
+        if (!uRow) {
+          return Response.json({ ok: false, error: 'Akun tujuan tidak ditemukan' });
+        }
+        const u = JSON.parse(uRow.data_json) as UserRow;
+        const uniqueIds = Array.from(
+          new Set((Array.isArray(attemptIds) ? attemptIds : []).filter((x): x is string => typeof x === 'string' && x.length > 0))
+        ).slice(0, 50);
+
+        const progRow = this.firstRow<{ progress_json: string }>('SELECT progress_json FROM uqp_do WHERE user_id = ?', userId);
+        const progressMap: UserProgressMap = progRow ? JSON.parse(progRow.progress_json) : {};
+
+        const assignedIds: string[] = [];
+        const skippedIds: string[] = [];
+        let xpGain = 0;
+        let maxStreak = 0;
+        let progressTouched = false;
+
+        for (const aid of uniqueIds) {
+          const aRow = this.firstRow<{ data_json: string }>('SELECT data_json FROM attempts_do WHERE id = ?', aid);
+          if (!aRow) {
+            skippedIds.push(aid);
+            continue;
+          }
+          const att = JSON.parse(aRow.data_json) as StoredAttempt;
+          if (att.user_id !== null || att.status !== 'completed') {
+            skippedIds.push(aid);
+            continue;
+          }
+
+          att.user_id = userId;
+          att.guest_token_hash = null;
+          att.assigned_by_admin = adminUsername;
+          att.assigned_at = now;
+          const rep = recomputedReports?.[att.id];
+          if (rep) {
+            att.score_overall = rep.scoreOverall;
+            att.score_potensi = rep.scorePotensi;
+            att.score_mansoskul = rep.scoreMansoskul;
+            att.score_literasi = rep.scoreLiterasi;
+            att.jpm_percent = rep.jpmPercent;
+            att.jpm_category = rep.jpmCategory;
+            att.nine_box_pos = rep.nineBoxPos;
+            att.riasec = rep.riasec;
+            att.talentDna = rep.talentDna;
+            att.detail = rep.detail;
+          }
+
+          if (att.integrity_status !== 'flagged' && !att.xp_credited_at) {
+            xpGain += Math.max(10, att.points_total || 0);
+            maxStreak = Math.max(maxStreak, att.streak_best || 0);
+            att.xp_credited_at = now;
+          }
+
+          this.sql.exec(
+            'UPDATE attempts_do SET user_id = ?, guest_token_hash = NULL, score_overall = ?, data_json = ? WHERE id = ?',
+            userId,
+            att.score_overall,
+            JSON.stringify(att),
+            att.id
+          );
+
+          for (const it of att.items || []) {
+            if (it.answered_at !== null && it.is_correct !== null) {
+              const prev = progressMap[it.question_id] || {
+                seen: 0,
+                corr: 0,
+                wrong: 0,
+                lastOk: null,
+                bm: 0,
+                updatedAt: now,
+              };
+              progressMap[it.question_id] = {
+                seen: prev.seen + 1,
+                corr: prev.corr + (it.is_correct === 1 ? 1 : 0),
+                wrong: prev.wrong + (it.is_correct === 0 ? 1 : 0),
+                lastOk: it.is_correct,
+                bm: prev.bm,
+                updatedAt: now,
+              };
+              progressTouched = true;
+            }
+          }
+
+          assignedIds.push(att.id);
+        }
+
+        if (assignedIds.length > 0) {
+          u.xp = (u.xp || 0) + xpGain;
+          u.streak_best = Math.max(u.streak_best || 0, maxStreak);
+          u.updated_at = now;
+          this.sql.exec(
+            'UPDATE users_do SET data_json = ?, updated_at = ? WHERE id = ?',
+            JSON.stringify(u),
+            now,
+            userId
+          );
+          if (progressTouched) {
+            this.sql.exec(
+              `INSERT INTO uqp_do (user_id, progress_json, updated_at) VALUES (?, ?, ?)
+               ON CONFLICT(user_id) DO UPDATE SET progress_json = excluded.progress_json, updated_at = excluded.updated_at`,
+              userId,
+              JSON.stringify(progressMap),
+              now
+            );
+          }
+        }
+
+        return Response.json({ ok: true, assignedIds, skippedIds, xpAdded: xpGain, user: u });
+      }
+
+      case 'adminDeleteSessionsForUser': {
+        const userId = String(data.userId || '');
+        const now = typeof data.now === 'number' ? data.now : Date.now();
+        const rows = this.allRows<{ token_hash: string }>(
+          'SELECT token_hash FROM sessions_do WHERE user_id = ?',
+          userId
+        );
+        for (const r of rows) {
+          this.sql.exec(
+            'INSERT OR REPLACE INTO revoked_tokens_do (token_hash, revoked_at) VALUES (?, ?)',
+            r.token_hash,
+            now
+          );
+        }
+        this.sql.exec('DELETE FROM sessions_do WHERE user_id = ?', userId);
+        return Response.json({ ok: true, revokedCount: rows.length });
+      }
+
+      case 'adminDeleteUser': {
+        const userId = String(data.userId || '');
+        const now = typeof data.now === 'number' ? data.now : Date.now();
+        const rows = this.allRows<{ token_hash: string }>(
+          'SELECT token_hash FROM sessions_do WHERE user_id = ?',
+          userId
+        );
+        for (const r of rows) {
+          this.sql.exec(
+            'INSERT OR REPLACE INTO revoked_tokens_do (token_hash, revoked_at) VALUES (?, ?)',
+            r.token_hash,
+            now
+          );
+        }
+        this.sql.exec('DELETE FROM sessions_do WHERE user_id = ?', userId);
+        this.sql.exec('DELETE FROM attempts_do WHERE user_id = ?', userId);
+        this.sql.exec('DELETE FROM uqp_do WHERE user_id = ?', userId);
+        this.sql.exec('DELETE FROM users_do WHERE id = ?', userId);
+        return Response.json({ ok: true });
       }
 
       default:

@@ -27,6 +27,8 @@ export interface UserRow {
   bio: string;
   xp: number;
   streak_best: number;
+  role?: 'user' | 'superadmin';
+  is_disabled?: boolean;
   created_at: number;
   updated_at: number;
 }

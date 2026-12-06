@@ -18,6 +18,7 @@ import {
   sha256Hex,
 } from '../lib/security';
 import { computeMyAsnReport, type ScoredAnswerRow } from '../lib/scoring';
+import { isSuperadmin } from '../lib/roles';
 import { sanitizeUser } from './auth';
 import {
   storeRpc,
@@ -236,7 +237,7 @@ function buildItemFeedback(q: QuestionRow, it: StoredAttemptItem, streakCurrent:
   };
 }
 
-function serializeIntegrityEvents(events: StoredAttempt['integrity_events'] | undefined) {
+export function serializeIntegrityEvents(events: StoredAttempt['integrity_events'] | undefined) {
   return (events || []).slice(-50).map((ev) => ({
     id: ev.id,
     eventType: ev.event_type,
@@ -326,7 +327,8 @@ function toGuestSummaryPayload(a: StoredAttempt) {
 async function loadOwnedAttempt(
   c: Context<{ Bindings: Env; Variables: AppVariables }>,
   attemptId: string,
-  requireNonce = false
+  requireNonce = false,
+  allowSuperadminRead = false
 ): Promise<StoredAttempt | Response> {
   const auth = c.get('auth');
   const { attempt } = await storeRpc<{ attempt: StoredAttempt | null }>(c.env, 'getAttempt', { id: attemptId });
@@ -336,7 +338,8 @@ async function loadOwnedAttempt(
   const isGuestOwner = Boolean(
     !attempt.user_id && auth.guestTokenHash && attempt.guest_token_hash === auth.guestTokenHash
   );
-  if (!isUserOwner && !isGuestOwner) {
+  const isSuperadminReader = Boolean(allowSuperadminRead && isSuperadmin(auth.user));
+  if (!isUserOwner && !isGuestOwner && !isSuperadminReader) {
     return c.json({ ok: false, error: 'Akses ditolak: sesi ini bukan milik Anda' }, 403);
   }
 
@@ -349,7 +352,7 @@ async function loadOwnedAttempt(
   return attempt;
 }
 
-async function finalizeAttempt(env: Env, bank: QuestionBankCache, attempt: StoredAttempt): Promise<StoredAttempt> {
+export async function finalizeAttempt(env: Env, bank: QuestionBankCache, attempt: StoredAttempt): Promise<StoredAttempt> {
   if (attempt.status === 'completed') return attempt;
   const now = Date.now();
   let jenjang = 'Ahli Pertama';
@@ -411,9 +414,14 @@ async function finalizeAttempt(env: Env, bank: QuestionBankCache, attempt: Store
   attempt.detail = report.detail;
   attempt.finished_at = now;
 
+  const shouldCreditXp = Boolean(attempt.user_id && attempt.integrity_status !== 'flagged' && !attempt.xp_credited_at);
+  if (shouldCreditXp) {
+    attempt.xp_credited_at = now;
+  }
+
   await storeRpc(env, 'saveAttempt', { attempt });
 
-  if (attempt.user_id && attempt.integrity_status !== 'flagged') {
+  if (shouldCreditXp && attempt.user_id) {
     const xpGain = Math.max(10, ptsTotal);
     await storeRpc(env, 'addUserXpAndStreak', {
       userId: attempt.user_id,
@@ -1509,13 +1517,30 @@ examRoutes.post('/attempts/:id/finish', async (c) => {
 });
 
 examRoutes.get('/attempts/:id/result', async (c) => {
-  const attemptOrRes = await loadOwnedAttempt(c, c.req.param('id'), false);
+  const attemptOrRes = await loadOwnedAttempt(c, c.req.param('id'), false, true);
   if (attemptOrRes instanceof Response) return attemptOrRes;
 
+  const auth = c.get('auth');
   const bank = await getQuestionBank(c.env.DB);
   let attempt = attemptOrRes;
 
+  const isOwner = Boolean(
+    (auth.user && attempt.user_id && attempt.user_id === auth.user.id) ||
+      (!attempt.user_id && auth.guestTokenHash && attempt.guest_token_hash === auth.guestTokenHash)
+  );
+  const isAdminView = Boolean(!isOwner && isSuperadmin(auth.user));
+
   if (attempt.status !== 'completed') {
+    if (isAdminView) {
+      return c.json(
+        {
+          ok: false,
+          error: 'Sesi peserta ini masih aktif (belum diselesaikan).',
+          code: 'ATTEMPT_NOT_FINISHED',
+        },
+        409
+      );
+    }
     if (attempt.mode === 'simulasi_penuh') {
       return c.json(
         {
@@ -1587,9 +1612,64 @@ examRoutes.get('/attempts/:id/result', async (c) => {
     ? null
     : resolveGuestDisplayName(attempt.guest_name, attempt.guest_token_hash || attempt.id);
 
+  let adminOwnerMeta: {
+    isGuest: boolean;
+    userId: string | null;
+    name: string;
+    username: string | null;
+    email: string | null;
+    instansi: string | null;
+    jabatan: string | null;
+    jenjangTarget: string;
+    guestName: string | null;
+    guestTokenPrefix: string | null;
+  } | null = null;
+
+  if (isAdminView) {
+    if (attempt.user_id) {
+      let ownerUser = (await storeRpc<{ user: UserRow | null }>(c.env, 'getUserById', { id: attempt.user_id })).user;
+      if (!ownerUser) {
+        try {
+          ownerUser = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
+            .bind(attempt.user_id)
+            .first<UserRow>();
+        } catch {
+          ownerUser = null;
+        }
+      }
+      adminOwnerMeta = {
+        isGuest: false,
+        userId: attempt.user_id,
+        name: ownerUser?.name || attempt.user_id,
+        username: ownerUser?.username || null,
+        email: ownerUser?.email || null,
+        instansi: ownerUser?.instansi || null,
+        jabatan: ownerUser?.jabatan || null,
+        jenjangTarget: ownerUser?.jenjang_target || 'Ahli Pertama',
+        guestName: null,
+        guestTokenPrefix: null,
+      };
+    } else {
+      adminOwnerMeta = {
+        isGuest: true,
+        userId: null,
+        name: guestName || 'Guest',
+        username: null,
+        email: null,
+        instansi: null,
+        jabatan: null,
+        jenjangTarget: 'Ahli Pertama',
+        guestName: guestName || 'Guest',
+        guestTokenPrefix: attempt.guest_token_hash ? attempt.guest_token_hash.slice(0, 8) : null,
+      };
+    }
+  }
+
   return c.json({
     ok: true,
     isGuest: !attempt.user_id,
+    isAdminView,
+    adminOwnerMeta,
     guestName,
     attempt: {
       id: attempt.id,
@@ -1614,6 +1694,11 @@ examRoutes.get('/attempts/:id/result', async (c) => {
       violationCount: attempt.violation_count,
       integrityStatus: attempt.integrity_status,
       integrityEvents: serializeIntegrityEvents(attempt.integrity_events),
+      appealApprovedAt: attempt.appeal_approved_at ?? null,
+      appealApprovedBy: attempt.appeal_approved_by ?? null,
+      appealNote: attempt.appeal_note ?? null,
+      assignedByAdmin: attempt.assigned_by_admin ?? null,
+      assignedAt: attempt.assigned_at ?? null,
       startedAt: attempt.started_at,
       finishedAt: attempt.finished_at,
     },

@@ -1,0 +1,2234 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../lib/api';
+import type { IntegrityEventItem } from '../lib/types';
+import { UserAvatar } from '../components/PresetAvatars';
+import { describeIntegrityEvent } from '../components/IntegrityNotice';
+import {
+  AlertTriangleIcon,
+  CheckCircleIcon,
+  KeyIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  ShieldCheckIcon,
+  TrashIcon,
+  UsersIcon,
+} from '../components/Icons';
+
+type AdminTab = 'results' | 'appeals' | 'guest-assign' | 'users';
+type AppealSubFilter = 'flagged' | 'warning' | 'approved';
+
+interface AdminOverviewSummary {
+  totalUsers: number;
+  superadminCount: number;
+  disabledUsersCount: number;
+  totalAttempts: number;
+  completedAttempts: number;
+  flaggedCount: number;
+  warningCount: number;
+  appealsApprovedCount: number;
+  unclaimedGuestCount: number;
+  unclaimedGuestCompletedCount: number;
+}
+
+interface AdminUserRow {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  avatarType: string;
+  avatarValue: string;
+  instansi: string;
+  jabatan: string;
+  jenjangTarget: string;
+  bio: string;
+  xp: number;
+  streakBest: number;
+  role: 'user' | 'superadmin';
+  isDisabled: boolean;
+  isRootSuperadmin: boolean;
+  hasPassword: boolean;
+  hasGoogle: boolean;
+  totalAttempts: number;
+  completedAttempts: number;
+  simulasiCount: number;
+  bestSimScore: number | null;
+  flaggedCount: number;
+  lastActivityAt: number | null;
+  createdAt: number;
+}
+
+interface AdminAttemptRow {
+  id: string;
+  userId: string | null;
+  ownerType: 'user' | 'guest';
+  ownerName: string;
+  ownerUsername: string | null;
+  ownerInstansi: string | null;
+  guestName: string | null;
+  guestTokenPrefix: string | null;
+  mode: string;
+  setId: string | null;
+  subtestFilter: string | null;
+  status: string;
+  totalQuestions: number;
+  answeredCount: number;
+  correctCount: number;
+  streakBest: number;
+  pointsTotal: number;
+  scoreOverall: number | null;
+  scorePotensi: number | null;
+  scoreMansoskul: number | null;
+  scoreLiterasi: number | null;
+  jpmPercent: number | null;
+  jpmCategory: string | null;
+  nineBoxPos: number | null;
+  violationCount: number;
+  integrityStatus: 'clean' | 'warning' | 'flagged' | string;
+  integrityEvents: IntegrityEventItem[];
+  appealApprovedAt: number | null;
+  appealApprovedBy: string | null;
+  appealNote: string | null;
+  previousIntegrityStatus: string | null;
+  assignedByAdmin: string | null;
+  assignedAt: number | null;
+  xpCreditedAt: number | null;
+  startedAt: number;
+  finishedAt: number | null;
+}
+
+const MODE_LABELS: Record<string, string> = {
+  simulasi_penuh: 'Simulasi Penuh',
+  flashcard: 'Flash Card',
+  blitz_sprint: 'Blitz Sprint',
+  subtes_drill: 'Drill Subtes',
+  review_salah: 'Review Salah',
+};
+
+const JENJANG_OPTIONS = [
+  'Pelaksana / Terampil',
+  'Ahli Pertama',
+  'Ahli Muda',
+  'Ahli Madya',
+  'JPT Pratama',
+] as const;
+
+function formatTs(ts: number | null | undefined): string {
+  if (!ts || !Number.isFinite(ts)) return '-';
+  try {
+    return new Date(ts).toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '-';
+  }
+}
+
+function formatModePacket(a: AdminAttemptRow): string {
+  const modeLabel = MODE_LABELS[a.mode] || a.mode;
+  if (a.setId) return `${modeLabel} (${a.setId.toUpperCase()})`;
+  if (a.subtestFilter) return `${modeLabel} (${a.subtestFilter})`;
+  return modeLabel;
+}
+
+function IntegrityPill({ status, violationCount, appealApproved }: { status: string; violationCount: number; appealApproved: boolean }) {
+  if (status === 'flagged') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--status-danger-border)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)] text-[11px] font-bold">
+        <AlertTriangleIcon className="w-3 h-3 shrink-0" />
+        Flagged ({violationCount})
+      </span>
+    );
+  }
+  if (status === 'warning') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--status-warning-border)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] text-[11px] font-bold">
+        Warning ({violationCount})
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--status-success-border)] bg-[var(--status-success-soft)] text-[var(--status-success-text)] text-[11px] font-bold">
+      <CheckCircleIcon className="w-3 h-3 shrink-0" />
+      {appealApproved ? 'Clean (Banding)' : 'Clean'}
+    </span>
+  );
+}
+
+export const SuperadminPage: React.FC = () => {
+  const { user, loading: authLoading, refreshUser } = useAuth();
+  const isSuperadminUser = Boolean(user && user.role === 'superadmin');
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('results');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+
+  const [summary, setSummary] = useState<AdminOverviewSummary | null>(null);
+  const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [attempts, setAttempts] = useState<AdminAttemptRow[]>([]);
+
+  // Results filters
+  const [resultQuery, setResultQuery] = useState('');
+  const [resultOwnerFilter, setResultOwnerFilter] = useState<'all' | 'user' | 'guest'>('all');
+  const [resultModeFilter, setResultModeFilter] = useState('all');
+  const [resultIntegrityFilter, setResultIntegrityFilter] = useState('all');
+  const [resultStatusFilter, setResultStatusFilter] = useState<'all' | 'completed' | 'active'>('all');
+  const [resultUserFilterId, setResultUserFilterId] = useState<string>('');
+  const [resultsLimit, setResultsLimit] = useState(50);
+
+  // Appeals state
+  const [appealSubFilter, setAppealSubFilter] = useState<AppealSubFilter>('flagged');
+  const [appealModalAttempt, setAppealModalAttempt] = useState<AdminAttemptRow | null>(null);
+  const [appealNoteInput, setAppealNoteInput] = useState('');
+  const [appealBusyId, setAppealBusyId] = useState<string | null>(null);
+
+  // Guest assignment state
+  const [guestSearch, setGuestSearch] = useState('');
+  const [guestModeFilter, setGuestModeFilter] = useState('all');
+  const [selectedGuestIds, setSelectedGuestIds] = useState<Set<string>>(new Set());
+  const [targetUserSearch, setTargetUserSearch] = useState('');
+  const [targetUserId, setTargetUserId] = useState('');
+  const [finalizeActiveOnAssign, setFinalizeActiveOnAssign] = useState(false);
+  const [assignBusy, setAssignBusy] = useState(false);
+
+  // User management filters & modals
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'superadmin' | 'user' | 'disabled'>('all');
+
+  const [userDetailModal, setUserDetailModal] = useState<{
+    user: AdminUserRow;
+    weakSpotCount: number;
+    attempts: AdminAttemptRow[];
+  } | null>(null);
+  const [userDetailLoading, setUserDetailLoading] = useState(false);
+
+  const [createUserOpen, setCreateUserOpen] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    name: '',
+    username: '',
+    email: '',
+    password: '',
+    instansi: 'Umum / Pemerintah Daerah',
+    jabatan: 'Calon / Peserta ProASN',
+    jenjang_target: 'Ahli Pertama',
+    role: 'user' as 'user' | 'superadmin',
+  });
+  const [createBusy, setCreateBusy] = useState(false);
+
+  const [editUserTarget, setEditUserTarget] = useState<AdminUserRow | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    instansi: '',
+    jabatan: '',
+    jenjang_target: 'Ahli Pertama',
+    bio: '',
+    role: 'user' as 'user' | 'superadmin',
+    xp: '0',
+    is_disabled: false,
+  });
+  const [editBusy, setEditBusy] = useState(false);
+
+  const [resetPwdTarget, setResetPwdTarget] = useState<AdminUserRow | null>(null);
+  const [resetPwdValue, setResetPwdValue] = useState('');
+  const [resetPwdRevoke, setResetPwdRevoke] = useState(true);
+  const [resetPwdBusy, setResetPwdBusy] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<AdminUserRow | null>(null);
+  const [deleteConfirmUsername, setDeleteConfirmUsername] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const fetchOverview = useCallback(async () => {
+    if (!isSuperadminUser) return;
+    setLoading(true);
+    setError('');
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        summary: AdminOverviewSummary;
+        users: AdminUserRow[];
+        attempts: AdminAttemptRow[];
+      }>('/api/admin/overview');
+      setSummary(res.summary);
+      setUsers(res.users || []);
+      setAttempts(res.attempts || []);
+    } catch (err: any) {
+      setError(err.message || 'Gagal memuat data Superadmin');
+    } finally {
+      setLoading(false);
+    }
+  }, [isSuperadminUser]);
+
+  useEffect(() => {
+    if (!authLoading && isSuperadminUser) {
+      void fetchOverview();
+    }
+  }, [authLoading, isSuperadminUser, fetchOverview]);
+
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (appealModalAttempt && !appealBusyId) setAppealModalAttempt(null);
+      if (createUserOpen && !createBusy) setCreateUserOpen(false);
+      if (editUserTarget && !editBusy) setEditUserTarget(null);
+      if (resetPwdTarget && !resetPwdBusy) setResetPwdTarget(null);
+      if (deleteTarget && !deleteBusy) setDeleteTarget(null);
+      if (userDetailModal) setUserDetailModal(null);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [
+    appealModalAttempt,
+    appealBusyId,
+    createUserOpen,
+    createBusy,
+    editUserTarget,
+    editBusy,
+    resetPwdTarget,
+    resetPwdBusy,
+    deleteTarget,
+    deleteBusy,
+    userDetailModal,
+  ]);
+
+  const activeUserFilterObj = useMemo(
+    () => users.find((u) => u.id === resultUserFilterId) || null,
+    [users, resultUserFilterId]
+  );
+
+  const filteredAttempts = useMemo(() => {
+    const q = resultQuery.trim().toLowerCase();
+    return attempts.filter((a) => {
+      if (resultUserFilterId && a.userId !== resultUserFilterId) return false;
+      if (resultOwnerFilter !== 'all' && a.ownerType !== resultOwnerFilter) return false;
+      if (resultModeFilter !== 'all' && a.mode !== resultModeFilter) return false;
+      if (resultIntegrityFilter !== 'all' && a.integrityStatus !== resultIntegrityFilter) return false;
+      if (resultStatusFilter !== 'all' && a.status !== resultStatusFilter) return false;
+      if (!q) return true;
+      return (
+        a.ownerName.toLowerCase().includes(q) ||
+        (a.ownerUsername || '').toLowerCase().includes(q) ||
+        (a.guestName || '').toLowerCase().includes(q) ||
+        (a.guestTokenPrefix || '').toLowerCase().includes(q) ||
+        a.id.toLowerCase().includes(q) ||
+        (a.setId || '').toLowerCase().includes(q)
+      );
+    });
+  }, [
+    attempts,
+    resultQuery,
+    resultOwnerFilter,
+    resultModeFilter,
+    resultIntegrityFilter,
+    resultStatusFilter,
+    resultUserFilterId,
+  ]);
+
+  const appealAttempts = useMemo(() => {
+    if (appealSubFilter === 'flagged') {
+      return attempts.filter((a) => a.integrityStatus === 'flagged');
+    }
+    if (appealSubFilter === 'warning') {
+      return attempts.filter((a) => a.integrityStatus === 'warning');
+    }
+    return attempts.filter((a) => Boolean(a.appealApprovedAt));
+  }, [attempts, appealSubFilter]);
+
+  const guestAttempts = useMemo(() => {
+    const q = guestSearch.trim().toLowerCase();
+    return attempts.filter((a) => {
+      if (a.ownerType !== 'guest') return false;
+      if (guestModeFilter !== 'all' && a.mode !== guestModeFilter) return false;
+      if (!q) return true;
+      return (
+        (a.guestName || a.ownerName).toLowerCase().includes(q) ||
+        (a.guestTokenPrefix || '').toLowerCase().includes(q) ||
+        a.id.toLowerCase().includes(q)
+      );
+    });
+  }, [attempts, guestSearch, guestModeFilter]);
+
+  const targetAccountOptions = useMemo(() => {
+    const q = targetUserSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      if (u.isDisabled) return false;
+      if (!q) return true;
+      return (
+        u.name.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q)
+      );
+    });
+  }, [users, targetUserSearch]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      if (userRoleFilter === 'superadmin' && u.role !== 'superadmin') return false;
+      if (userRoleFilter === 'user' && (u.role !== 'user' || u.isDisabled)) return false;
+      if (userRoleFilter === 'disabled' && !u.isDisabled) return false;
+      if (!q) return true;
+      return (
+        u.name.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.instansi.toLowerCase().includes(q)
+      );
+    });
+  }, [users, userSearch, userRoleFilter]);
+
+  const openAppealModal = (att: AdminAttemptRow) => {
+    setAppealModalAttempt(att);
+    setAppealNoteInput('Verifikasi manual oleh Superadmin');
+  };
+
+  const handleConfirmApproveAppeal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!appealModalAttempt) return;
+    const target = appealModalAttempt;
+    setAppealBusyId(target.id);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ ok: boolean; xpAdded?: number }>(
+        `/api/admin/attempts/${target.id}/approve-appeal`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ note: appealNoteInput.trim() || undefined }),
+        }
+      );
+      setNotice({
+        kind: 'success',
+        text: `Banding untuk ${target.ownerName} disetujui (status: Clean${res.xpAdded ? `, +${res.xpAdded} XP` : ''}). Hasil kini tampil di Papan Peringkat.`,
+      });
+      setAppealModalAttempt(null);
+      await fetchOverview();
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err.message || 'Gagal menyetujui banding' });
+    } finally {
+      setAppealBusyId(null);
+    }
+  };
+
+  const handleSetIntegrity = async (att: AdminAttemptRow, nextStatus: 'clean' | 'warning' | 'flagged') => {
+    setAppealBusyId(att.id);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/admin/attempts/${att.id}/integrity`, {
+        method: 'POST',
+        body: JSON.stringify({ status: nextStatus, note: `Diubah menjadi ${nextStatus} oleh Superadmin` }),
+      });
+      setNotice({
+        kind: 'success',
+        text: `Status integritas sesi ${att.ownerName} (${att.id}) diperbarui ke ${nextStatus}.`,
+      });
+      await fetchOverview();
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err.message || 'Gagal mengubah status integritas' });
+    } finally {
+      setAppealBusyId(null);
+    }
+  };
+
+  const toggleSelectGuestAttempt = (id: string) => {
+    setSelectedGuestIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleAssignGuestAttempts = async () => {
+    if (!targetUserId || selectedGuestIds.size === 0) return;
+    setAssignBusy(true);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        assignedIds: string[];
+        skippedIds: string[];
+        xpAdded: number;
+        targetUser: { name: string; username: string };
+      }>('/api/admin/attempts/assign-guest', {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: targetUserId,
+          attemptIds: Array.from(selectedGuestIds),
+          finalizeActive: finalizeActiveOnAssign,
+        }),
+      });
+      setNotice({
+        kind: 'success',
+        text: `${res.assignedIds.length} sesi Guest dipindahkan ke @${res.targetUser.username}${
+          res.xpAdded > 0 ? ` (+${res.xpAdded} XP)` : ''
+        }.${res.skippedIds.length > 0 ? ` (${res.skippedIds.length} dilewati)` : ''}`,
+      });
+      setSelectedGuestIds(new Set());
+      await fetchOverview();
+      if (targetUserId === user?.id) {
+        await refreshUser();
+      }
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err.message || 'Gagal memindahkan sesi Guest' });
+    } finally {
+      setAssignBusy(false);
+    }
+  };
+
+  const handleOpenUserDetail = async (u: AdminUserRow) => {
+    setUserDetailLoading(true);
+    setUserDetailModal({ user: u, weakSpotCount: 0, attempts: [] });
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        user: AdminUserRow;
+        weakSpotCount: number;
+        attempts: AdminAttemptRow[];
+      }>(`/api/admin/users/${u.id}/detail`);
+      setUserDetailModal({
+        user: { ...u, ...res.user },
+        weakSpotCount: res.weakSpotCount || 0,
+        attempts: res.attempts || [],
+      });
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err.message || 'Gagal memuat detail peserta' });
+      setUserDetailModal(null);
+    } finally {
+      setUserDetailLoading(false);
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateBusy(true);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ ok: boolean; user: AdminUserRow }>('/api/admin/users', {
+        method: 'POST',
+        body: JSON.stringify(createForm),
+      });
+      setNotice({
+        kind: 'success',
+        text: `Akun baru @${res.user.username} (${res.user.name}) berhasil dibuat dengan role ${res.user.role}.`,
+      });
+      setCreateUserOpen(false);
+      setCreateForm({
+        name: '',
+        username: '',
+        email: '',
+        password: '',
+        instansi: 'Umum / Pemerintah Daerah',
+        jabatan: 'Calon / Peserta ProASN',
+        jenjang_target: 'Ahli Pertama',
+        role: 'user',
+      });
+      await fetchOverview();
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err.message || 'Gagal membuat akun baru' });
+    } finally {
+      setCreateBusy(false);
+    }
+  };
+
+  const openEditUserModal = (u: AdminUserRow) => {
+    setEditUserTarget(u);
+    setEditForm({
+      name: u.name,
+      instansi: u.instansi,
+      jabatan: u.jabatan,
+      jenjang_target: u.jenjangTarget || 'Ahli Pertama',
+      bio: u.bio || '',
+      role: u.role,
+      xp: String(u.xp || 0),
+      is_disabled: Boolean(u.isDisabled),
+    });
+  };
+
+  const handleSaveEditUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editUserTarget) return;
+    setEditBusy(true);
+    setNotice(null);
+    try {
+      const parsedXp = Number.parseInt(editForm.xp, 10);
+      await apiFetch(`/api/admin/users/${editUserTarget.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editForm.name,
+          instansi: editForm.instansi,
+          jabatan: editForm.jabatan,
+          jenjang_target: editForm.jenjang_target,
+          bio: editForm.bio,
+          role: editForm.role,
+          xp: Number.isFinite(parsedXp) && parsedXp >= 0 ? parsedXp : 0,
+          is_disabled: editForm.is_disabled,
+        }),
+      });
+      setNotice({
+        kind: 'success',
+        text: `Profil akun @${editUserTarget.username} berhasil diperbarui.`,
+      });
+      setEditUserTarget(null);
+      await fetchOverview();
+      if (editUserTarget.id === user?.id) {
+        await refreshUser();
+      }
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err.message || 'Gagal memperbarui akun' });
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetPwdTarget) return;
+    setResetPwdBusy(true);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ ok: boolean; revokedSessions: boolean }>(
+        `/api/admin/users/${resetPwdTarget.id}/reset-password`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            newPassword: resetPwdValue,
+            revokeSessions: resetPwdRevoke,
+          }),
+        }
+      );
+      setNotice({
+        kind: 'success',
+        text: `Kata sandi @${resetPwdTarget.username} berhasil direset.${
+          res.revokedSessions ? ' Semua sesi aktif akun tersebut telah dicabut.' : ''
+        }`,
+      });
+      setResetPwdTarget(null);
+      setResetPwdValue('');
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err.message || 'Gagal mereset kata sandi' });
+    } finally {
+      setResetPwdBusy(false);
+    }
+  };
+
+  const handleDeleteUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget) return;
+    setDeleteBusy(true);
+    setNotice(null);
+    try {
+      await apiFetch(`/api/admin/users/${deleteTarget.id}`, { method: 'DELETE' });
+      setNotice({
+        kind: 'success',
+        text: `Akun @${deleteTarget.username} beserta data sesinya telah dihapus permanen.`,
+      });
+      setDeleteTarget(null);
+      setDeleteConfirmUsername('');
+      await fetchOverview();
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err.message || 'Gagal menghapus akun' });
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-12 text-center text-sm text-[var(--text-muted)]">
+        Memeriksa otorisasi Superadmin...
+      </div>
+    );
+  }
+
+  if (!isSuperadminUser) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-12">
+        <div className="surface-panel p-6 text-center space-y-4 border border-[var(--status-danger-border)]">
+          <div className="w-11 h-11 rounded-[var(--radius-md)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)] flex items-center justify-center mx-auto">
+            <ShieldCheckIcon className="w-6 h-6" />
+          </div>
+          <h1 className="font-display text-lg font-extrabold text-[var(--text-primary)]">
+            Akses Ditolak - Khusus Superadmin
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Halaman kendali sistem ini hanya dapat diakses oleh akun ber-role Superadmin.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2 pt-1">
+            <Link to="/AsesmenProASN" className="btn btn-ink btn-sm">
+              Kembali ke Beranda
+            </Link>
+            {!user && (
+              <Link to="/AsesmenProASN/login" className="btn btn-primary btn-sm">
+                Masuk Akun
+              </Link>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const visibleResults = filteredAttempts.slice(0, resultsLimit);
+
+  return (
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter">
+      {/* Header */}
+      <header className="surface-panel p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t-2 border-t-[var(--accent-primary)]">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-text)] font-bold uppercase tracking-wide">
+              Panel Superadmin
+            </span>
+            <span className="font-mono-num text-[var(--text-muted)]">@{user?.username}</span>
+          </div>
+          <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[var(--text-primary)]">
+            Kendali Hasil, Banding &amp; Manajemen Akun
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+            Pantau seluruh hasil peserta &amp; guest secara detail, proses banding anti-cheat, pindahkan sesi guest ke akun login, dan kelola akun pengguna.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void fetchOverview()}
+          disabled={loading}
+          className="btn btn-secondary btn-sm shrink-0"
+        >
+          <RefreshCwIcon className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          <span>{loading ? 'Memuat...' : 'Muat Ulang Data'}</span>
+        </button>
+      </header>
+
+      {/* KPI Strip */}
+      {summary && (
+        <section aria-label="Ringkasan statistik sistem" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <button
+            type="button"
+            onClick={() => setActiveTab('users')}
+            className="surface-panel p-4 text-left interactive-card transition-all"
+          >
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              Total Akun
+            </div>
+            <div className="mt-1 text-2xl font-extrabold font-mono-num text-[var(--text-primary)]">
+              {summary.totalUsers}
+            </div>
+            <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              {summary.superadminCount} superadmin, {summary.disabledUsersCount} nonaktif
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('results')}
+            className="surface-panel p-4 text-left interactive-card transition-all"
+          >
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              Sesi Selesai
+            </div>
+            <div className="mt-1 text-2xl font-extrabold font-mono-num text-[var(--accent-text)]">
+              {summary.completedAttempts}
+            </div>
+            <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              dari {summary.totalAttempts} total sesi tercatat
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('appeals');
+              setAppealSubFilter('flagged');
+            }}
+            className={`surface-panel p-4 text-left interactive-card transition-all ${
+              summary.flaggedCount > 0 ? 'border-[var(--status-danger-border)] bg-[var(--status-danger-soft)]/50' : ''
+            }`}
+          >
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              Menunggu Banding
+            </div>
+            <div
+              className={`mt-1 text-2xl font-extrabold font-mono-num ${
+                summary.flaggedCount > 0 ? 'text-[var(--status-danger-text)]' : 'text-[var(--text-primary)]'
+              }`}
+            >
+              {summary.flaggedCount}
+            </div>
+            <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              {summary.warningCount} warning, {summary.appealsApprovedCount} disetujui
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('guest-assign')}
+            className="surface-panel p-4 text-left interactive-card transition-all"
+          >
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              Sesi Guest Unclaimed
+            </div>
+            <div className="mt-1 text-2xl font-extrabold font-mono-num text-[var(--text-primary)]">
+              {summary.unclaimedGuestCount}
+            </div>
+            <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              {summary.unclaimedGuestCompletedCount} selesai siap assign
+            </div>
+          </button>
+        </section>
+      )}
+
+      {/* Alerts */}
+      {error && (
+        <div
+          role="alert"
+          className="surface-panel p-3.5 border-[var(--status-danger-border)] bg-[var(--status-danger-soft)] text-xs sm:text-sm font-medium text-[var(--status-danger-text)]"
+        >
+          {error}
+        </div>
+      )}
+
+      {notice && (
+        <div
+          role={notice.kind === 'error' ? 'alert' : 'status'}
+          className={`surface-panel p-3.5 text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ${
+            notice.kind === 'error'
+              ? 'border-[var(--status-danger-border)] bg-[var(--status-danger-soft)] text-[var(--status-danger-text)]'
+              : 'border-[var(--status-success-border)] bg-[var(--status-success-soft)] text-[var(--status-success-text)]'
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="text-xs font-bold underline shrink-0"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {/* Segmented Navigation Tabs */}
+      <div className="overflow-x-auto pb-1">
+        <div role="tablist" aria-label="Menu Superadmin" className="segmented-track inline-flex min-w-max">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'results'}
+            onClick={() => setActiveTab('results')}
+            className="segmented-tab whitespace-nowrap"
+          >
+            Semua Hasil ({attempts.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'appeals'}
+            onClick={() => setActiveTab('appeals')}
+            className="segmented-tab whitespace-nowrap"
+          >
+            Banding Anti-Cheat ({summary?.flaggedCount ?? 0})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'guest-assign'}
+            onClick={() => setActiveTab('guest-assign')}
+            className="segmented-tab whitespace-nowrap"
+          >
+            Assign Sesi Guest ({summary?.unclaimedGuestCount ?? 0})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'users'}
+            onClick={() => setActiveTab('users')}
+            className="segmented-tab whitespace-nowrap"
+          >
+            Manajemen Akun ({users.length})
+          </button>
+        </div>
+      </div>
+
+      {/* TAB 1: SEMUA HASIL */}
+      {activeTab === 'results' && (
+        <section className="space-y-4">
+          <div className="surface-panel p-4 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+              <div className="relative sm:col-span-2 lg:col-span-2">
+                <SearchIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={resultQuery}
+                  onChange={(e) => {
+                    setResultQuery(e.target.value);
+                    setResultsLimit(50);
+                  }}
+                  placeholder="Cari nama, @username, guest, atau ID sesi..."
+                  className="field-input pl-9"
+                  aria-label="Cari hasil peserta"
+                />
+              </div>
+              <select
+                value={resultOwnerFilter}
+                onChange={(e) => setResultOwnerFilter(e.target.value as 'all' | 'user' | 'guest')}
+                className="field-input"
+                aria-label="Filter tipe peserta"
+              >
+                <option value="all">Semua Pemilik</option>
+                <option value="user">Akun Terdaftar</option>
+                <option value="guest">Peserta Guest</option>
+              </select>
+              <select
+                value={resultModeFilter}
+                onChange={(e) => setResultModeFilter(e.target.value)}
+                className="field-input"
+                aria-label="Filter mode latihan"
+              >
+                <option value="all">Semua Mode</option>
+                <option value="simulasi_penuh">Simulasi Penuh</option>
+                <option value="flashcard">Flash Card</option>
+                <option value="blitz_sprint">Blitz Sprint</option>
+                <option value="subtes_drill">Drill Subtes</option>
+                <option value="review_salah">Review Salah</option>
+              </select>
+              <select
+                value={resultIntegrityFilter}
+                onChange={(e) => setResultIntegrityFilter(e.target.value)}
+                className="field-input"
+                aria-label="Filter integritas"
+              >
+                <option value="all">Semua Integritas</option>
+                <option value="clean">Clean</option>
+                <option value="warning">Warning</option>
+                <option value="flagged">Flagged</option>
+              </select>
+              <select
+                value={resultStatusFilter}
+                onChange={(e) => setResultStatusFilter(e.target.value as 'all' | 'completed' | 'active')}
+                className="field-input"
+                aria-label="Filter status sesi"
+              >
+                <option value="all">Semua Status</option>
+                <option value="completed">Selesai</option>
+                <option value="active">Aktif</option>
+              </select>
+            </div>
+
+            {activeUserFilterObj && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-xs">
+                <span className="text-[var(--text-secondary)]">
+                  Menampilkan sesi milik:{' '}
+                  <strong className="text-[var(--text-primary)]">{activeUserFilterObj.name}</strong>{' '}
+                  <span className="font-mono-num text-[var(--accent-text)]">@{activeUserFilterObj.username}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setResultUserFilterId('')}
+                  className="text-xs font-bold text-[var(--accent-text)] hover:underline"
+                >
+                  Hapus Filter Akun
+                </button>
+              </div>
+            )}
+          </div>
+
+          {visibleResults.length === 0 ? (
+            <div className="surface-panel p-8 text-center text-sm text-[var(--text-muted)]">
+              {loading ? 'Memuat daftar hasil...' : 'Tidak ada sesi yang sesuai dengan filter.'}
+            </div>
+          ) : (
+            <>
+              {/* Mobile Cards (< lg) */}
+              <div className="lg:hidden space-y-3">
+                {visibleResults.map((a) => (
+                  <article key={a.id} className="surface-panel p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-sm text-[var(--text-primary)] truncate">
+                            {a.ownerName}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-secondary)]">
+                            {a.ownerType === 'user' ? `@${a.ownerUsername}` : 'Guest'}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                          {formatModePacket(a)} - {a.status === 'completed' ? 'Selesai' : 'Aktif'}
+                        </div>
+                      </div>
+                      <IntegrityPill
+                        status={a.integrityStatus}
+                        violationCount={a.violationCount}
+                        appealApproved={Boolean(a.appealApprovedAt)}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 surface-subtle p-2.5 text-center">
+                      <div>
+                        <div className="text-[10px] uppercase text-[var(--text-muted)]">Skor</div>
+                        <div className="font-mono-num text-sm font-bold text-[var(--accent-text)]">
+                          {a.scoreOverall !== null ? `${a.scoreOverall.toFixed(1)}%` : '-'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase text-[var(--text-muted)]">JPM / Benar</div>
+                        <div className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
+                          {a.jpmPercent !== null ? `${Math.round(a.jpmPercent)}%` : `${a.correctCount}/${a.answeredCount}`}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] uppercase text-[var(--text-muted)]">Poin</div>
+                        <div className="font-mono-num text-sm font-bold text-[var(--text-primary)]">
+                          {a.pointsTotal}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                      <span>{formatTs(a.finishedAt || a.startedAt)}</span>
+                      <span className="font-mono-num">{a.answeredCount}/{a.totalQuestions} soal</span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {a.status === 'completed' ? (
+                        <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-primary btn-sm flex-1">
+                          Detail Rapor
+                        </Link>
+                      ) : (
+                        <span className="text-xs text-[var(--text-muted)] py-2">Sesi masih berlangsung</span>
+                      )}
+                      {a.integrityStatus === 'flagged' && (
+                        <button
+                          type="button"
+                          onClick={() => openAppealModal(a)}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Loloskan
+                        </button>
+                      )}
+                      {a.ownerType === 'guest' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedGuestIds(new Set([a.id]));
+                            setActiveTab('guest-assign');
+                          }}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Assign
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              {/* Desktop Table (>= lg) */}
+              <div className="hidden lg:block surface-panel overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                      <th className="py-3 px-4 font-semibold">Peserta / Guest</th>
+                      <th className="py-3 px-3 font-semibold">Mode &amp; Paket</th>
+                      <th className="py-3 px-3 font-semibold">Skor / JPM</th>
+                      <th className="py-3 px-3 font-semibold">Progres</th>
+                      <th className="py-3 px-3 font-semibold">Integritas</th>
+                      <th className="py-3 px-3 font-semibold">Waktu</th>
+                      <th className="py-3 px-4 font-semibold text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {visibleResults.map((a) => (
+                      <tr key={a.id} className="hover:bg-[var(--surface-subtle)]/70 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-[var(--text-primary)]">{a.ownerName}</div>
+                          <div className="text-[11px] text-[var(--text-muted)] font-mono-num">
+                            {a.ownerType === 'user' ? (
+                              <>@{a.ownerUsername}</>
+                            ) : (
+                              <>Guest{a.guestTokenPrefix ? ` (${a.guestTokenPrefix})` : ''}</>
+                            )}
+                            {a.assignedByAdmin ? ` - assigned` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-[var(--text-primary)]">{formatModePacket(a)}</div>
+                          <div className="text-[11px] text-[var(--text-muted)]">
+                            {a.status === 'completed' ? 'Selesai' : 'Aktif'} - <span className="font-mono-num">{a.id}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono-num">
+                          <div className="font-bold text-[var(--accent-text)]">
+                            {a.scoreOverall !== null ? `${a.scoreOverall.toFixed(1)}%` : 'Profil'}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)]">
+                            {a.jpmPercent !== null ? `JPM ${Math.round(a.jpmPercent)}%` : 'Non-JPM'} - {a.pointsTotal} pts
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono-num text-[var(--text-secondary)]">
+                          <div>{a.answeredCount}/{a.totalQuestions} dijawab</div>
+                          <div className="text-[11px] text-[var(--text-muted)]">{a.correctCount} benar/opt</div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <IntegrityPill
+                            status={a.integrityStatus}
+                            violationCount={a.violationCount}
+                            appealApproved={Boolean(a.appealApprovedAt)}
+                          />
+                        </td>
+                        <td className="py-3 px-3 font-mono-num text-[11px] text-[var(--text-muted)]">
+                          {formatTs(a.finishedAt || a.startedAt)}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {a.status === 'completed' ? (
+                              <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-primary btn-sm">
+                                Detail Rapor
+                              </Link>
+                            ) : (
+                              <span className="text-[11px] text-[var(--text-muted)] px-2">Aktif</span>
+                            )}
+                            {a.integrityStatus === 'flagged' && (
+                              <button
+                                type="button"
+                                onClick={() => openAppealModal(a)}
+                                className="btn btn-secondary btn-sm"
+                              >
+                                Loloskan
+                              </button>
+                            )}
+                            {a.ownerType === 'guest' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedGuestIds(new Set([a.id]));
+                                  setActiveTab('guest-assign');
+                                }}
+                                className="btn btn-secondary btn-sm"
+                              >
+                                Assign
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {filteredAttempts.length > resultsLimit && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setResultsLimit((prev) => prev + 50)}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Tampilkan Lebih Banyak ({filteredAttempts.length - resultsLimit} tersisa)
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {/* TAB 2: BANDING ANTI-CHEAT */}
+      {activeTab === 'appeals' && (
+        <section className="space-y-4">
+          <div className="surface-panel p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: 'flagged', label: `Flagged (${attempts.filter((a) => a.integrityStatus === 'flagged').length})` },
+                  { id: 'warning', label: `Warning (${attempts.filter((a) => a.integrityStatus === 'warning').length})` },
+                  {
+                    id: 'approved',
+                    label: `Riwayat Disetujui (${attempts.filter((a) => Boolean(a.appealApprovedAt)).length})`,
+                  },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAppealSubFilter(opt.id)}
+                  className={`btn btn-sm ${appealSubFilter === opt.id ? 'btn-primary' : 'btn-secondary'}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Meloloskan banding mengubah status menjadi Clean, mengkreditkan XP sesi (sekali), dan mengembalikan skor ke Leaderboard.
+            </p>
+          </div>
+
+          {appealAttempts.length === 0 ? (
+            <div className="surface-panel p-8 text-center text-sm text-[var(--text-muted)]">
+              Tidak ada sesi pada kategori ini.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {appealAttempts.map((a) => (
+                <article key={a.id} className="surface-panel p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-sm sm:text-base text-[var(--text-primary)]">{a.ownerName}</span>
+                        <span className="text-xs font-mono-num text-[var(--accent-text)]">
+                          {a.ownerType === 'user' ? `@${a.ownerUsername}` : `Guest (${a.guestTokenPrefix || a.id})`}
+                        </span>
+                        <IntegrityPill
+                          status={a.integrityStatus}
+                          violationCount={a.violationCount}
+                          appealApproved={Boolean(a.appealApprovedAt)}
+                        />
+                      </div>
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        {formatModePacket(a)} - Skor {a.scoreOverall !== null ? `${a.scoreOverall.toFixed(1)}%` : '-'} -{' '}
+                        {a.pointsTotal} pts - {formatTs(a.finishedAt || a.startedAt)}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {a.status === 'completed' && (
+                        <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm">
+                          Detail Rapor
+                        </Link>
+                      )}
+                      {a.integrityStatus !== 'clean' ? (
+                        <button
+                          type="button"
+                          disabled={appealBusyId === a.id}
+                          onClick={() => openAppealModal(a)}
+                          className="btn btn-primary btn-sm"
+                        >
+                          Loloskan Banding (Clean)
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={appealBusyId === a.id}
+                          onClick={() => void handleSetIntegrity(a, 'flagged')}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Tandai Flagged Kembali
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {a.appealApprovedAt && (
+                    <div className="rounded-[var(--radius-sm)] border border-[var(--status-success-border)] bg-[var(--status-success-soft)] px-3 py-2 text-xs text-[var(--status-success-text)]">
+                      Banding disetujui oleh <strong>@{a.appealApprovedBy || 'superadmin'}</strong> pada{' '}
+                      {formatTs(a.appealApprovedAt)}
+                      {a.appealNote ? ` - Catatan: ${a.appealNote}` : ''}
+                    </div>
+                  )}
+
+                  {a.integrityEvents.length > 0 && (
+                    <div className="surface-subtle p-3 space-y-1.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                        Log Pelanggaran Integritas ({a.integrityEvents.length})
+                      </div>
+                      <ol className="space-y-1 max-h-48 overflow-y-auto pr-1 text-xs">
+                        {a.integrityEvents.map((ev, idx) => {
+                          const desc = describeIntegrityEvent(ev.eventType);
+                          return (
+                            <li
+                              key={ev.id || `${a.id}_ev_${idx}`}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-[var(--border-subtle)]/60 pb-1 last:border-b-0 last:pb-0"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-semibold text-[var(--text-primary)]">
+                                  #{idx + 1} {desc.label}
+                                </span>
+                                {ev.detail && (
+                                  <span className="ml-2 font-mono-num text-[11px] text-[var(--accent-text)]">
+                                    ({ev.detail})
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono-num text-[11px] text-[var(--text-muted)] shrink-0">
+                                {formatTs(ev.createdAt)}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAB 3: ASSIGN SESI GUEST */}
+      {activeTab === 'guest-assign' && (
+        <section className="space-y-4">
+          <div className="surface-panel p-4 sm:p-5 space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label htmlFor="target-user-search" className="block text-xs font-bold text-[var(--text-secondary)]">
+                  1. Pilih Akun Login Tujuan ({selectedGuestIds.size} sesi guest dipilih)
+                </label>
+                <input
+                  id="target-user-search"
+                  type="text"
+                  value={targetUserSearch}
+                  onChange={(e) => setTargetUserSearch(e.target.value)}
+                  placeholder="Filter akun tujuan berdasarkan nama / @username..."
+                  className="field-input"
+                />
+                <select
+                  value={targetUserId}
+                  onChange={(e) => setTargetUserId(e.target.value)}
+                  className="field-input"
+                  aria-label="Akun login tujuan"
+                >
+                  <option value="">-- Pilih akun peserta terdaftar --</option>
+                  {targetAccountOptions.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} (@{u.username}) - {u.jenjangTarget}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-2.5 flex flex-col justify-between">
+                <div className="space-y-2">
+                  <div className="text-xs font-bold text-[var(--text-secondary)]">2. Filter &amp; Opsi Penetapan</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={guestSearch}
+                      onChange={(e) => setGuestSearch(e.target.value)}
+                      placeholder="Cari nama guest / ID..."
+                      className="field-input"
+                      aria-label="Cari sesi guest"
+                    />
+                    <select
+                      value={guestModeFilter}
+                      onChange={(e) => setGuestModeFilter(e.target.value)}
+                      className="field-input"
+                      aria-label="Filter mode guest"
+                    >
+                      <option value="all">Semua Mode</option>
+                      <option value="simulasi_penuh">Simulasi Penuh</option>
+                      <option value="flashcard">Flash Card</option>
+                      <option value="blitz_sprint">Blitz Sprint</option>
+                      <option value="subtes_drill">Drill Subtes</option>
+                      <option value="review_salah">Review Salah</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={finalizeActiveOnAssign}
+                      onChange={(e) => setFinalizeActiveOnAssign(e.target.checked)}
+                      className="w-4 h-4 accent-[var(--accent-primary)]"
+                    />
+                    <span>Finalisasi otomatis sesi aktif yang sudah dijawab</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={assignBusy || selectedGuestIds.size === 0 || !targetUserId}
+                    onClick={() => void handleAssignGuestAttempts()}
+                    className="btn btn-primary btn-sm shrink-0"
+                  >
+                    {assignBusy ? 'Memindahkan...' : `Assign ${selectedGuestIds.size} Sesi ke Akun`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {guestAttempts.length === 0 ? (
+            <div className="surface-panel p-8 text-center text-sm text-[var(--text-muted)]">
+              Tidak ada sesi Guest unclaimed yang sesuai dengan filter.
+            </div>
+          ) : (
+            <div className="surface-panel overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                    <th className="py-3 px-3 w-10 text-center">Pilih</th>
+                    <th className="py-3 px-3 font-semibold">Guest &amp; Token</th>
+                    <th className="py-3 px-3 font-semibold">Mode &amp; Status</th>
+                    <th className="py-3 px-3 font-semibold">Skor / Progres</th>
+                    <th className="py-3 px-3 font-semibold">Integritas</th>
+                    <th className="py-3 px-3 font-semibold">Waktu</th>
+                    <th className="py-3 px-4 font-semibold text-right">Rapor</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {guestAttempts.map((a) => {
+                    const checked = selectedGuestIds.has(a.id);
+                    return (
+                      <tr
+                        key={a.id}
+                        className={`transition-colors ${checked ? 'bg-[var(--accent-soft)]/50' : 'hover:bg-[var(--surface-subtle)]/70'}`}
+                      >
+                        <td className="py-3 px-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSelectGuestAttempt(a.id)}
+                            aria-label={`Pilih sesi guest ${a.id}`}
+                            className="w-4 h-4 accent-[var(--accent-primary)] cursor-pointer"
+                          />
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-bold text-[var(--text-primary)]">{a.guestName || a.ownerName}</div>
+                          <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                            {a.guestTokenPrefix ? `token:${a.guestTokenPrefix}` : 'no-token'} - {a.id}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-[var(--text-primary)]">{formatModePacket(a)}</div>
+                          <div className="text-[11px] text-[var(--text-muted)]">
+                            {a.status === 'completed' ? 'Selesai' : 'Aktif'}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono-num">
+                          <div className="font-bold text-[var(--accent-text)]">
+                            {a.scoreOverall !== null ? `${a.scoreOverall.toFixed(1)}%` : 'Profil'} - {a.pointsTotal} pts
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)]">
+                            {a.answeredCount}/{a.totalQuestions} dijawab ({a.correctCount} benar)
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <IntegrityPill
+                            status={a.integrityStatus}
+                            violationCount={a.violationCount}
+                            appealApproved={Boolean(a.appealApprovedAt)}
+                          />
+                        </td>
+                        <td className="py-3 px-3 font-mono-num text-[11px] text-[var(--text-muted)]">
+                          {formatTs(a.finishedAt || a.startedAt)}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {a.status === 'completed' ? (
+                            <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm">
+                              Lihat Rapor
+                            </Link>
+                          ) : (
+                            <span className="text-[11px] text-[var(--text-muted)]">Belum selesai</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAB 4: MANAJEMEN AKUN */}
+      {activeTab === 'users' && (
+        <section className="space-y-4">
+          <div className="surface-panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row gap-2.5 flex-1">
+              <div className="relative flex-1 max-w-md">
+                <SearchIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Cari nama, @username, email, instansi..."
+                  className="field-input pl-9"
+                  aria-label="Cari akun pengguna"
+                />
+              </div>
+              <select
+                value={userRoleFilter}
+                onChange={(e) => setUserRoleFilter(e.target.value as 'all' | 'superadmin' | 'user' | 'disabled')}
+                className="field-input sm:w-44"
+                aria-label="Filter role akun"
+              >
+                <option value="all">Semua Akun</option>
+                <option value="superadmin">Superadmin</option>
+                <option value="user">Peserta Aktif</option>
+                <option value="disabled">Akun Nonaktif</option>
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCreateUserOpen(true)}
+              className="btn btn-primary btn-sm shrink-0"
+            >
+              <UsersIcon className="w-4 h-4" />
+              <span>Buat Akun Baru</span>
+            </button>
+          </div>
+
+          {filteredUsers.length === 0 ? (
+            <div className="surface-panel p-8 text-center text-sm text-[var(--text-muted)]">
+              Tidak ada akun yang sesuai dengan filter.
+            </div>
+          ) : (
+            <>
+              {/* Mobile Cards (< lg) */}
+              <div className="lg:hidden space-y-3">
+                {filteredUsers.map((u) => {
+                  const isSelf = u.id === user?.id;
+                  const protectedUser = u.isRootSuperadmin || isSelf;
+                  return (
+                    <article key={u.id} className="surface-panel p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <UserAvatar
+                            avatarType={u.avatarType}
+                            avatarValue={u.avatarValue}
+                            name={u.name}
+                            sizeClass="w-10 h-10"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-sm text-[var(--text-primary)] truncate">{u.name}</div>
+                            <div className="text-xs font-mono-num text-[var(--accent-text)] truncate">@{u.username}</div>
+                            <div className="text-[11px] text-[var(--text-muted)] truncate">{u.email}</div>
+                          </div>
+                        </div>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[10px] font-bold uppercase ${
+                              u.role === 'superadmin'
+                                ? 'bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-text)]'
+                                : 'bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {u.isRootSuperadmin ? 'Superadmin Utama' : u.role === 'superadmin' ? 'Superadmin' : 'Peserta'}
+                          </span>
+                          {u.isDisabled && (
+                            <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[var(--status-danger-text)] text-[10px] font-bold uppercase">
+                              Nonaktif
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        {u.instansi} - {u.jenjangTarget}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 surface-subtle p-2 text-center font-mono-num">
+                        <div>
+                          <div className="text-[10px] uppercase text-[var(--text-muted)]">Sesi</div>
+                          <div className="text-xs font-bold">{u.completedAttempts}/{u.totalAttempts}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase text-[var(--text-muted)]">Best Sim</div>
+                          <div className="text-xs font-bold text-[var(--accent-text)]">
+                            {u.bestSimScore !== null ? `${u.bestSimScore.toFixed(1)}%` : '-'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase text-[var(--text-muted)]">XP</div>
+                          <div className="text-xs font-bold">{u.xp}</div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        <button type="button" onClick={() => void handleOpenUserDetail(u)} className="btn btn-primary btn-sm flex-1">
+                          Detail Hasil
+                        </button>
+                        <button type="button" onClick={() => openEditUserModal(u)} className="btn btn-secondary btn-sm">
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetPwdTarget(u);
+                            setResetPwdValue('');
+                            setResetPwdRevoke(!isSelf);
+                          }}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Sandi
+                        </button>
+                        {!protectedUser && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteTarget(u);
+                              setDeleteConfirmUsername('');
+                            }}
+                            className="btn btn-danger btn-sm"
+                            aria-label={`Hapus akun ${u.username}`}
+                          >
+                            <TrashIcon className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (>= lg) */}
+              <div className="hidden lg:block surface-panel overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                      <th className="py-3 px-4 font-semibold">Pengguna</th>
+                      <th className="py-3 px-3 font-semibold">Instansi &amp; Target</th>
+                      <th className="py-3 px-3 font-semibold">Role &amp; Status</th>
+                      <th className="py-3 px-3 font-semibold">Statistik</th>
+                      <th className="py-3 px-4 font-semibold text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {filteredUsers.map((u) => {
+                      const isSelf = u.id === user?.id;
+                      const protectedUser = u.isRootSuperadmin || isSelf;
+                      return (
+                        <tr key={u.id} className="hover:bg-[var(--surface-subtle)]/70 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <UserAvatar
+                                avatarType={u.avatarType}
+                                avatarValue={u.avatarValue}
+                                name={u.name}
+                                sizeClass="w-8 h-8"
+                              />
+                              <div>
+                                <div className="font-bold text-[var(--text-primary)]">{u.name}</div>
+                                <div className="text-[11px] font-mono-num text-[var(--accent-text)]">
+                                  @{u.username} <span className="text-[var(--text-muted)]">- {u.email}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="text-[var(--text-primary)]">{u.instansi}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {u.jabatan} - {u.jenjangTarget}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="flex flex-wrap gap-1">
+                              <span
+                                className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[10px] font-bold uppercase ${
+                                  u.role === 'superadmin'
+                                    ? 'bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-text)]'
+                                    : 'bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                                }`}
+                              >
+                                {u.isRootSuperadmin ? 'Superadmin Utama' : u.role === 'superadmin' ? 'Superadmin' : 'Peserta'}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-[var(--radius-xs)] text-[10px] font-bold uppercase ${
+                                  u.isDisabled
+                                    ? 'bg-[var(--status-danger-soft)] border border-[var(--status-danger-border)] text-[var(--status-danger-text)]'
+                                    : 'bg-[var(--status-success-soft)] border border-[var(--status-success-border)] text-[var(--status-success-text)]'
+                                }`}
+                              >
+                                {u.isDisabled ? 'Nonaktif' : 'Aktif'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 font-mono-num">
+                            <div className="font-semibold text-[var(--text-primary)]">
+                              {u.xp} XP - {u.completedAttempts} selesai
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              Best Sim: {u.bestSimScore !== null ? `${u.bestSimScore.toFixed(1)}%` : '-'}
+                              {u.flaggedCount > 0 ? ` - ${u.flaggedCount} flagged` : ''}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleOpenUserDetail(u)}
+                                className="btn btn-primary btn-sm"
+                              >
+                                Hasil
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditUserModal(u)}
+                                className="btn btn-secondary btn-sm"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetPwdTarget(u);
+                                  setResetPwdValue('');
+                                  setResetPwdRevoke(!isSelf);
+                                }}
+                                className="btn btn-secondary btn-sm"
+                                title="Reset kata sandi"
+                              >
+                                <KeyIcon className="w-3.5 h-3.5" />
+                                <span>Sandi</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={protectedUser}
+                                onClick={() => {
+                                  setDeleteTarget(u);
+                                  setDeleteConfirmUsername('');
+                                }}
+                                title={protectedUser ? 'Akun ini dilindungi dari penghapusan' : 'Hapus akun permanen'}
+                                className="btn btn-danger btn-sm"
+                                aria-label={`Hapus akun ${u.username}`}
+                              >
+                                <TrashIcon className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {/* MODAL: APPROVE APPEAL */}
+      {appealModalAttempt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi Loloskan Banding"
+          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !appealBusyId && setAppealModalAttempt(null)}
+        >
+          <div className="surface-panel max-w-md w-full p-5 sm:p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">
+              Loloskan Banding Anti-Cheat
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+              Sesi <strong>{appealModalAttempt.ownerName}</strong> ({formatModePacket(appealModalAttempt)}) akan diubah ke status{' '}
+              <strong>Clean</strong>, mengembalikan visibilitas di Papan Peringkat, dan mengkreditkan XP (jika belum pernah dikreditkan).
+            </p>
+            <form onSubmit={handleConfirmApproveAppeal} className="space-y-3">
+              <div>
+                <label htmlFor="appeal-note-input" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                  Catatan Audit Banding (Opsional)
+                </label>
+                <input
+                  id="appeal-note-input"
+                  type="text"
+                  maxLength={300}
+                  value={appealNoteInput}
+                  onChange={(e) => setAppealNoteInput(e.target.value)}
+                  className="field-input"
+                  placeholder="Alasan / keterangan pelolosan banding"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={Boolean(appealBusyId)}
+                  onClick={() => setAppealModalAttempt(null)}
+                  className="btn btn-secondary btn-sm"
+                >
+                  Batal
+                </button>
+                <button type="submit" disabled={Boolean(appealBusyId)} className="btn btn-primary btn-sm">
+                  {appealBusyId ? 'Memproses...' : 'Loloskan Sekarang'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: USER DETAIL & ATTEMPTS */}
+      {userDetailModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Detail Akun dan Hasil Peserta"
+          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setUserDetailModal(null)}
+        >
+          <div
+            className="surface-panel max-w-3xl w-full max-h-[88dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <UserAvatar
+                  avatarType={userDetailModal.user.avatarType}
+                  avatarValue={userDetailModal.user.avatarValue}
+                  name={userDetailModal.user.name}
+                  sizeClass="w-11 h-11"
+                />
+                <div className="min-w-0">
+                  <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)] truncate">
+                    {userDetailModal.user.name}
+                  </h2>
+                  <div className="text-xs font-mono-num text-[var(--accent-text)]">
+                    @{userDetailModal.user.username} - {userDetailModal.user.email}
+                  </div>
+                </div>
+              </div>
+              <button type="button" onClick={() => setUserDetailModal(null)} className="btn btn-secondary btn-sm">
+                Tutup
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 surface-subtle p-3 text-xs">
+              <div>
+                <div className="text-[var(--text-muted)]">Jenjang</div>
+                <div className="font-semibold text-[var(--text-primary)]">{userDetailModal.user.jenjangTarget}</div>
+              </div>
+              <div>
+                <div className="text-[var(--text-muted)]">XP / Streak</div>
+                <div className="font-mono-num font-bold text-[var(--accent-text)]">
+                  {userDetailModal.user.xp} XP / {userDetailModal.user.streakBest}x
+                </div>
+              </div>
+              <div>
+                <div className="text-[var(--text-muted)]">Soal Lemah/BM</div>
+                <div className="font-mono-num font-bold text-[var(--text-primary)]">
+                  {userDetailModal.weakSpotCount} butir
+                </div>
+              </div>
+              <div>
+                <div className="text-[var(--text-muted)]">Autentikasi</div>
+                <div className="font-semibold text-[var(--text-primary)]">
+                  {userDetailModal.user.hasGoogle ? 'Google' : ''}
+                  {userDetailModal.user.hasGoogle && userDetailModal.user.hasPassword ? ' + ' : ''}
+                  {userDetailModal.user.hasPassword ? 'Sandi' : ''}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                Riwayat Sesi ({userDetailModal.attempts.length})
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setResultUserFilterId(userDetailModal.user.id);
+                  setActiveTab('results');
+                  setUserDetailModal(null);
+                }}
+                className="btn btn-secondary btn-sm"
+              >
+                Filter di Tab Semua Hasil
+              </button>
+            </div>
+
+            {userDetailLoading ? (
+              <div className="py-6 text-center text-xs text-[var(--text-muted)]">Memuat riwayat sesi peserta...</div>
+            ) : userDetailModal.attempts.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[var(--text-muted)]">
+                Peserta ini belum memiliki riwayat latihan.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {userDetailModal.attempts.map((a) => (
+                  <div
+                    key={a.id}
+                    className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[var(--text-primary)]">{formatModePacket(a)}</span>
+                        <IntegrityPill
+                          status={a.integrityStatus}
+                          violationCount={a.violationCount}
+                          appealApproved={Boolean(a.appealApprovedAt)}
+                        />
+                      </div>
+                      <div className="text-[var(--text-muted)] font-mono-num">
+                        Skor {a.scoreOverall !== null ? `${a.scoreOverall.toFixed(1)}%` : 'Profil'} - {a.pointsTotal} pts -{' '}
+                        {a.answeredCount}/{a.totalQuestions} soal - {formatTs(a.finishedAt || a.startedAt)}
+                      </div>
+                    </div>
+                    {a.status === 'completed' ? (
+                      <Link
+                        to={`/AsesmenProASN/hasil/${a.id}`}
+                        onClick={() => setUserDetailModal(null)}
+                        className="btn btn-primary btn-sm shrink-0"
+                      >
+                        Buka Rapor &amp; Pembahasan
+                      </Link>
+                    ) : (
+                      <span className="text-[11px] text-[var(--text-muted)]">Aktif</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREATE USER */}
+      {createUserOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Buat Akun Baru"
+          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !createBusy && setCreateUserOpen(false)}
+        >
+          <div
+            className="surface-panel max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">Buat Akun Baru</h2>
+            <form onSubmit={handleCreateUser} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Nama Lengkap</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    value={createForm.name}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Username</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={24}
+                    value={createForm.username}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, username: e.target.value }))}
+                    className="field-input"
+                    placeholder="huruf_angka_underscore"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={createForm.email}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))}
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Kata Sandi</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={createForm.password}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))}
+                    className="field-input"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Jenjang Target</label>
+                  <select
+                    value={createForm.jenjang_target}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, jenjang_target: e.target.value }))}
+                    className="field-input"
+                  >
+                    {JENJANG_OPTIONS.map((j) => (
+                      <option key={j} value={j}>{j}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Role Akun</label>
+                  <select
+                    value={createForm.role}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, role: e.target.value as 'user' | 'superadmin' }))}
+                    className="field-input"
+                  >
+                    <option value="user">Peserta (user)</option>
+                    <option value="superadmin">Superadmin</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Instansi</label>
+                  <input
+                    type="text"
+                    value={createForm.instansi}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, instansi: e.target.value }))}
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Jabatan</label>
+                  <input
+                    type="text"
+                    value={createForm.jabatan}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, jabatan: e.target.value }))}
+                    className="field-input"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" disabled={createBusy} onClick={() => setCreateUserOpen(false)} className="btn btn-secondary btn-sm">
+                  Batal
+                </button>
+                <button type="submit" disabled={createBusy} className="btn btn-primary btn-sm">
+                  {createBusy ? 'Menyimpan...' : 'Buat Akun'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT USER */}
+      {editUserTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Akun Pengguna"
+          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !editBusy && setEditUserTarget(null)}
+        >
+          <div
+            className="surface-panel max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">
+                Edit Akun @{editUserTarget.username}
+              </h2>
+              {editUserTarget.isRootSuperadmin && (
+                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-[10px] font-bold uppercase">
+                  Superadmin Utama
+                </span>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveEditUser} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Nama Lengkap</label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                  className="field-input"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Instansi</label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.instansi}
+                    onChange={(e) => setEditForm((f) => ({ ...f, instansi: e.target.value }))}
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Jabatan</label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.jabatan}
+                    onChange={(e) => setEditForm((f) => ({ ...f, jabatan: e.target.value }))}
+                    className="field-input"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Jenjang Target</label>
+                  <select
+                    value={editForm.jenjang_target}
+                    onChange={(e) => setEditForm((f) => ({ ...f, jenjang_target: e.target.value }))}
+                    className="field-input"
+                  >
+                    {JENJANG_OPTIONS.map((j) => (
+                      <option key={j} value={j}>{j}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Role</label>
+                  <select
+                    value={editForm.role}
+                    disabled={editUserTarget.isRootSuperadmin || editUserTarget.id === user?.id}
+                    onChange={(e) => setEditForm((f) => ({ ...f, role: e.target.value as 'user' | 'superadmin' }))}
+                    className="field-input disabled:opacity-60"
+                  >
+                    <option value="user">Peserta</option>
+                    <option value="superadmin">Superadmin</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">XP</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000000}
+                    value={editForm.xp}
+                    onChange={(e) => setEditForm((f) => ({ ...f, xp: e.target.value }))}
+                    className="field-input font-mono-num"
+                  />
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editForm.is_disabled}
+                  disabled={editUserTarget.isRootSuperadmin || editUserTarget.id === user?.id}
+                  onChange={(e) => setEditForm((f) => ({ ...f, is_disabled: e.target.checked }))}
+                  className="w-4 h-4 accent-[var(--status-danger)]"
+                />
+                <span>Nonaktifkan akun ini (cabut semua sesi dan blokir login)</span>
+              </label>
+
+              {(editUserTarget.isRootSuperadmin || editUserTarget.id === user?.id) && (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Role dan status aktif Superadmin utama / akun yang sedang Anda pakai terkunci demi keamanan sistem.
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" disabled={editBusy} onClick={() => setEditUserTarget(null)} className="btn btn-secondary btn-sm">
+                  Batal
+                </button>
+                <button type="submit" disabled={editBusy} className="btn btn-primary btn-sm">
+                  {editBusy ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: RESET PASSWORD */}
+      {resetPwdTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reset Kata Sandi"
+          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !resetPwdBusy && setResetPwdTarget(null)}
+        >
+          <div className="surface-panel max-w-md w-full p-5 sm:p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h2 className="font-display text-lg font-extrabold text-[var(--text-primary)]">
+              Reset Kata Sandi @{resetPwdTarget.username}
+            </h2>
+            <form onSubmit={handleResetPassword} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                  Kata Sandi Baru (minimal 6 karakter)
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  maxLength={100}
+                  value={resetPwdValue}
+                  onChange={(e) => setResetPwdValue(e.target.value)}
+                  className="field-input"
+                  placeholder="Masukkan kata sandi baru"
+                />
+              </div>
+              {resetPwdTarget.id !== user?.id && (
+                <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={resetPwdRevoke}
+                    onChange={(e) => setResetPwdRevoke(e.target.checked)}
+                    className="w-4 h-4 accent-[var(--accent-primary)]"
+                  />
+                  <span>Cabut seluruh sesi login aktif akun ini</span>
+                </label>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" disabled={resetPwdBusy} onClick={() => setResetPwdTarget(null)} className="btn btn-secondary btn-sm">
+                  Batal
+                </button>
+                <button type="submit" disabled={resetPwdBusy} className="btn btn-primary btn-sm">
+                  {resetPwdBusy ? 'Memproses...' : 'Reset Sandi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: DELETE USER */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Hapus Akun Permanen"
+          className="fixed inset-0 z-50 bg-[var(--surface-backdrop)] backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !deleteBusy && setDeleteTarget(null)}
+        >
+          <div className="surface-panel max-w-md w-full p-5 sm:p-6 space-y-4 border border-[var(--status-danger-border)]" onClick={(e) => e.stopPropagation()}>
+            <h2 className="font-display text-lg font-extrabold text-[var(--status-danger-text)]">
+              Hapus Akun Permanen
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+              Tindakan ini menghapus akun <strong>{deleteTarget.name}</strong> (<code>@{deleteTarget.username}</code>), sesi login, dan seluruh riwayat latihannya secara permanen.
+            </p>
+            <form onSubmit={handleDeleteUser} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+                  Ketik <span className="font-mono-num font-bold text-[var(--text-primary)]">{deleteTarget.username}</span> untuk konfirmasi
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={deleteConfirmUsername}
+                  onChange={(e) => setDeleteConfirmUsername(e.target.value)}
+                  className="field-input"
+                  placeholder={deleteTarget.username}
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" disabled={deleteBusy} onClick={() => setDeleteTarget(null)} className="btn btn-secondary btn-sm">
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={deleteBusy || deleteConfirmUsername.trim() !== deleteTarget.username}
+                  className="btn btn-danger btn-sm"
+                >
+                  {deleteBusy ? 'Menghapus...' : 'Hapus Permanen'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

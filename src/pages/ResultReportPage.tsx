@@ -58,13 +58,15 @@ export const ResultReportPage: React.FC = () => {
   const [selectedCompetencyKey, setSelectedCompetencyKey] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<ReviewStatusFilter>('all');
   const [visibleLimit, setVisibleLimit] = useState<number>(30);
+  const [approvingAppeal, setApprovingAppeal] = useState(false);
+  const [appealMessage, setAppealMessage] = useState('');
   const subtestStripRef = useRef<HTMLDivElement>(null);
 
   const loadResult = useCallback(() => {
     apiFetch(`/api/attempts/${attemptId}/result?review=1`)
       .then((res) => {
         setData(res);
-        if (res?.isGuest && !attemptId.startsWith('off_att_') && res?.attempt) {
+        if (res?.isGuest && !res?.isAdminView && !attemptId.startsWith('off_att_') && res?.attempt) {
           const a = res.attempt;
           upsertLocalGuestAttempt({
             attemptId: a.id || attemptId,
@@ -296,11 +298,45 @@ export const ResultReportPage: React.FC = () => {
 
   const att = data.attempt;
   const isGuest: boolean = data.isGuest;
+  const isAdminView: boolean = Boolean(data.isAdminView);
+  const adminOwnerMeta = data.adminOwnerMeta as {
+    isGuest: boolean;
+    userId: string | null;
+    name: string;
+    username: string | null;
+    email: string | null;
+    instansi: string | null;
+    jabatan: string | null;
+    jenjangTarget: string;
+    guestName: string | null;
+    guestTokenPrefix: string | null;
+  } | null;
   const isOffline: boolean = Boolean(data.isOffline || attemptId.startsWith('off_att_'));
   const detail = att.detail as MyAsnDetailReport | null;
   const riasec = att.riasec as RiasecProfile | null;
   const talentDna = att.talentDna as TalentDnaProfile | null;
   const reviewItems: any[] = data.reviewItems || [];
+
+  const handleQuickApproveAppeal = async () => {
+    setApprovingAppeal(true);
+    setAppealMessage('');
+    try {
+      const res = await apiFetch<{ ok: boolean; xpAdded?: number }>(`/api/admin/attempts/${attemptId}/approve-appeal`, {
+        method: 'POST',
+        body: JSON.stringify({ note: 'Banding disetujui dari inspeksi detail rapor' }),
+      });
+      setAppealMessage(
+        res.xpAdded
+          ? `Banding disetujui (+${res.xpAdded} XP dikreditkan).`
+          : 'Banding disetujui. Status integritas kini Clean dan hasil tampil di Papan Peringkat.'
+      );
+      loadResult();
+    } catch (err: any) {
+      setAppealMessage(err.message || 'Gagal menyetujui banding');
+    } finally {
+      setApprovingAppeal(false);
+    }
+  };
 
   const containerCls = user
     ? 'max-w-[1400px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 page-stage-enter'
@@ -308,6 +344,57 @@ export const ResultReportPage: React.FC = () => {
 
   return (
     <div className={containerCls}>
+      {isAdminView && adminOwnerMeta && (
+        <div
+          role="region"
+          aria-label="Banner Inspeksi Superadmin"
+          className="surface-panel border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-primary)] text-[var(--text-on-accent)] font-bold uppercase tracking-wide">
+                Inspeksi Superadmin
+              </span>
+              <span className="font-bold text-[var(--text-primary)] truncate">{adminOwnerMeta.name}</span>
+              {adminOwnerMeta.username ? (
+                <span className="font-mono-num text-[var(--accent-text)]">@{adminOwnerMeta.username}</span>
+              ) : (
+                <span className="font-mono-num text-[var(--text-secondary)]">
+                  Guest{adminOwnerMeta.guestTokenPrefix ? ` (${adminOwnerMeta.guestTokenPrefix})` : ''}
+                </span>
+              )}
+              {adminOwnerMeta.instansi && (
+                <span className="text-[var(--text-secondary)] truncate">- {adminOwnerMeta.instansi}</span>
+              )}
+            </div>
+            {att.appealApprovedAt && (
+              <p className="text-xs text-[var(--status-success-text)] font-medium">
+                Banding disetujui oleh @{att.appealApprovedBy || 'superadmin'}
+                {att.appealNote ? ` - Catatan: ${att.appealNote}` : ''}
+              </p>
+            )}
+            {appealMessage && (
+              <p className="text-xs font-semibold text-[var(--accent-text)]">{appealMessage}</p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {att.integrityStatus === 'flagged' && (
+              <button
+                type="button"
+                disabled={approvingAppeal}
+                onClick={handleQuickApproveAppeal}
+                className="btn btn-primary btn-sm"
+              >
+                {approvingAppeal ? 'Memproses...' : 'Loloskan Banding (Clean)'}
+              </button>
+            )}
+            <Link to="/AsesmenProASN/admin" className="btn btn-secondary btn-sm">
+              Kembali ke Panel Superadmin
+            </Link>
+          </div>
+        </div>
+      )}
+
       <header className="relative surface-panel border-t-2 border-t-[var(--accent-primary)] p-5 sm:p-6 space-y-4">
         <BurstConfetti triggerKey={att.scoreOverall !== null && att.scoreOverall >= 70 ? 1 : 0} variant="victory" />
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -369,7 +456,7 @@ export const ResultReportPage: React.FC = () => {
               </>
             )}
           </div>
-        ) : isGuest && (
+        ) : isGuest && !isAdminView && (
           <div className="pt-3.5 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm">
             <div className="space-y-1 min-w-0">
               {att.guestName && (

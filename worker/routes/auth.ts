@@ -24,6 +24,7 @@ import {
   uploadAvatarToDrive,
 } from '../lib/gdrive';
 import { storeRpc } from '../store_do';
+import { isAccountDisabled, isRootSuperadminUsername, resolveUserRole } from '../lib/roles';
 
 export const authRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -69,6 +70,8 @@ export function sanitizeUser(u: UserRow) {
     bio: u.bio,
     xp: u.xp,
     streakBest: u.streak_best,
+    role: resolveUserRole(u),
+    isDisabled: isAccountDisabled(u),
     createdAt: u.created_at,
   };
 }
@@ -163,6 +166,9 @@ authRoutes.post('/restore-session', async (c) => {
   if (!doSess.user) {
     return c.json({ ok: false, error: 'Sesi sudah keluar atau tidak valid' }, 401);
   }
+  if (isAccountDisabled(doSess.user)) {
+    return c.json({ ok: false, error: 'Akun Anda dinonaktifkan oleh Superadmin.' }, 403);
+  }
 
   await emitSessionCookies(c, doSess.user.id, rawToken, tokenHash);
   return c.json({
@@ -235,6 +241,8 @@ authRoutes.post('/register', async (c) => {
     bio: '',
     xp: 0,
     streak_best: 0,
+    role: resolveUserRole({ username }),
+    is_disabled: false,
     created_at: now,
     updated_at: now,
   };
@@ -286,6 +294,9 @@ authRoutes.post('/login', async (c) => {
   const ok = await verifyPassword(parsed.data.password, user.password_hash);
   if (!ok) {
     return c.json({ ok: false, error: 'Username/email atau kata sandi salah' }, 401);
+  }
+  if (isAccountDisabled(user)) {
+    return c.json({ ok: false, error: 'Akun Anda dinonaktifkan oleh Superadmin.' }, 403);
   }
 
   const sessionToken = await createSessionForUser(c, user.id);
@@ -351,6 +362,9 @@ authRoutes.post('/logout', async (c) => {
 authRoutes.delete('/me', async (c) => {
   const auth = c.get('auth');
   if (!auth.user) return c.json({ ok: false, error: 'Autentikasi diperlukan' }, 401);
+  if (isRootSuperadminUsername(auth.user.username)) {
+    return c.json({ ok: false, error: 'Akun Superadmin utama tidak dapat dihapus.' }, 403);
+  }
   if (auth.user.avatar_drive_id) {
     await deleteDriveFileQuietly(c.env, auth.user.avatar_drive_id).catch(() => {});
   }
@@ -547,6 +561,8 @@ authRoutes.get('/google/callback', async (c) => {
       bio: '',
       xp: 0,
       streak_best: 0,
+      role: resolveUserRole({ username: cand }),
+      is_disabled: false,
       created_at: now,
       updated_at: now,
     };
@@ -557,6 +573,9 @@ authRoutes.get('/google/callback', async (c) => {
   }
 
   if (!user) return c.redirect('/AsesmenProASN/login?error=user_create_failed');
+  if (isAccountDisabled(user)) {
+    return c.redirect('/AsesmenProASN/login?error=account_disabled');
+  }
 
   c.header(
     'Set-Cookie',

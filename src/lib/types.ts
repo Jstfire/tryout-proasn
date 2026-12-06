@@ -11,6 +11,8 @@ export interface UserProfile {
   bio: string;
   xp: number;
   streakBest: number;
+  role?: 'user' | 'superadmin';
+  isDisabled?: boolean;
   createdAt: number;
 }
 

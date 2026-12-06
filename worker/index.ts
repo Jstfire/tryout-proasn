@@ -20,6 +20,8 @@ import { buildMetaHeadHtml, resolveCanonicalRedirect, resolveRouteSeoMeta } from
 import { authRoutes, avatarRoutes } from './routes/auth';
 import { examRoutes } from './routes/exam';
 import { leaderboardRoutes, profileMeRoutes, publicProfileRoutes } from './routes/profile_leaderboard';
+import { adminRoutes } from './routes/admin';
+import { isAccountDisabled } from './lib/roles';
 import { GUEST_TOKEN_REGEX } from './lib/guest';
 import { storeRpc } from './store_do';
 export { ProAsnStoreDO } from './store_do';
@@ -199,6 +201,31 @@ app.use('/api/*', async (c, next) => {
     }
   }
 
+  if (user && isAccountDisabled(user)) {
+    user = null;
+    activeRawSession = null;
+    c.header(
+      'Set-Cookie',
+      serializeCookie('tryout_session', '', {
+        maxAge: 0,
+        httpOnly: true,
+        secure: secureCookie,
+        sameSite: 'Lax',
+      }),
+      { append: true }
+    );
+    c.header(
+      'Set-Cookie',
+      serializeCookie('tryout_auth_sig', '', {
+        maxAge: 0,
+        httpOnly: true,
+        secure: secureCookie,
+        sameSite: 'Lax',
+      }),
+      { append: true }
+    );
+  }
+
   let guestTokenHash: string | null = null;
   let rawGuestToken: string | null = null;
   const headerGuest = (c.req.header('x-guest-token') || '').trim();
@@ -237,6 +264,7 @@ app.route('/api', examRoutes);
 app.route('/api/profile', profileMeRoutes);
 app.route('/api/profiles', publicProfileRoutes);
 app.route('/api/leaderboard', leaderboardRoutes);
+app.route('/api/admin', adminRoutes);
 
 // Compatibility alias if frontend hits /AsesmenProASN/api/*
 app.all('/AsesmenProASN/api/*', async (c) => {

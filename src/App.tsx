@@ -20,6 +20,7 @@ import { ResultReportPage } from './pages/ResultReportPage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
 import { MyProfilePage } from './pages/MyProfilePage';
 import { PublicProfilePage } from './pages/PublicProfilePage';
+import { SuperadminPage } from './pages/SuperadminPage';
 
 const ProAsnLayout: React.FC = () => {
   const loc = useLocation();
@@ -110,6 +111,7 @@ export function App() {
                   <Route path="leaderboard" element={<LeaderboardPage />} />
                   <Route path="profil" element={<MyProfilePage />} />
                   <Route path="profil/:username" element={<PublicProfilePage />} />
+                  <Route path="admin" element={<SuperadminPage />} />
                 </Route>
                 <Route path="/asesmenproasn/*" element={<Navigate to="/AsesmenProASN" replace />} />
                 <Route path="*" element={<Navigate to="/AsesmenProASN" replace />} />

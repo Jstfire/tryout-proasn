@@ -13,6 +13,14 @@ function resolveClientMeta(pathname: string): ClientMetaEntry {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   const allow = 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1';
 
+  if (clean === '/AsesmenProASN/admin') {
+    return {
+      title: 'Panel Superadmin | ProASN Arena',
+      description: 'Panel kendali Superadmin Tryout Asesmen ProASN 2026.',
+      canonical: `${ORIGIN}${clean}`,
+      robots: 'noindex, nofollow',
+    };
+  }
   if (
     clean === '/AsesmenProASN/login' ||
     clean === '/AsesmenProASN/register' ||

@@ -13,7 +13,14 @@ export const LoginPage: React.FC = () => {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(params.get('error') ? `Login Google gagal (${params.get('error')}).` : '');
+  const rawErrParam = params.get('error');
+  const [error, setError] = useState(
+    rawErrParam === 'account_disabled'
+      ? 'Akun Anda sedang dinonaktifkan oleh Superadmin.'
+      : rawErrParam
+      ? `Login Google gagal (${rawErrParam}).`
+      : ''
+  );
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

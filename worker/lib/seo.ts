@@ -153,14 +153,18 @@ export function resolveRouteSeoMeta(pathname: string): RouteSeoMeta {
     cleanPath === '/AsesmenProASN/login' ||
     cleanPath === '/AsesmenProASN/register' ||
     cleanPath === '/AsesmenProASN/profil' ||
+    cleanPath === '/AsesmenProASN/admin' ||
     /^\/AsesmenProASN\/exam\/[A-Za-z0-9_-]{4,80}$/.test(cleanPath) ||
     /^\/AsesmenProASN\/hasil\/[A-Za-z0-9_-]{4,80}$/.test(cleanPath)
   ) {
+    const isAdminRoute = cleanPath === '/AsesmenProASN/admin';
     return {
       status: 200,
       isIndexable: false,
-      title: 'Sesi & Akun | ProASN Arena',
-      description: 'Halaman sesi latihan atau akun peserta Tryout Asesmen ProASN 2026.',
+      title: isAdminRoute ? 'Panel Superadmin | ProASN Arena' : 'Sesi & Akun | ProASN Arena',
+      description: isAdminRoute
+        ? 'Panel kendali Superadmin Tryout Asesmen ProASN 2026.'
+        : 'Halaman sesi latihan atau akun peserta Tryout Asesmen ProASN 2026.',
       keywords: BASE_KEYWORDS,
       canonical: `${ORIGIN}${cleanPath}`,
       robots: 'noindex, nofollow',

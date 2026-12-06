@@ -11,6 +11,7 @@ import {
   LayersIcon,
   LogOutIcon,
   PanelLeftIcon,
+  ShieldCheckIcon,
   TargetIcon,
   TrophyIcon,
   UserIcon,
@@ -32,6 +33,8 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
   });
 
   if (!user) return <>{children}</>;
+
+  const isSuperadminUser = user.role === 'superadmin';
 
   const toggleCollapse = () => {
     setCollapsed((prev) => {
@@ -69,6 +72,7 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
     exact ? loc.pathname === to : loc.pathname.startsWith(to);
 
   const pageTitle = (() => {
+    if (loc.pathname.startsWith('/AsesmenProASN/admin')) return 'Panel Superadmin';
     if (loc.pathname.startsWith('/AsesmenProASN/simulasi')) return 'Simulasi Penuh ProASN';
     if (loc.pathname.startsWith('/AsesmenProASN/subtes')) return 'Drill Subtes & Profil Karier';
     if (loc.pathname.startsWith('/AsesmenProASN/leaderboard')) return 'Papan Peringkat Nasional';
@@ -197,6 +201,43 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
                 );
               })}
             </div>
+
+            {isSuperadminUser && (
+              <div className="space-y-1 pt-3 border-t border-[var(--border-subtle)]">
+                {!collapsed && (
+                  <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-text)]">
+                    Superadmin
+                  </div>
+                )}
+                {(() => {
+                  const active = isActive('/AsesmenProASN/admin', false);
+                  return (
+                    <Link
+                      to="/AsesmenProASN/admin"
+                      title={collapsed ? 'Panel Superadmin' : undefined}
+                      aria-label="Panel Superadmin"
+                      aria-current={active ? 'page' : undefined}
+                      className={`relative min-h-[42px] px-2.5 rounded-[var(--radius-sm)] flex items-center gap-2.5 text-sm transition-colors duration-150 ${
+                        collapsed ? 'justify-center' : ''
+                      } ${
+                        active
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] font-medium'
+                      }`}
+                    >
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent-primary)]"
+                        />
+                      )}
+                      <ShieldCheckIcon className="w-4 h-4 shrink-0" />
+                      {!collapsed && <span className="truncate">Panel Superadmin</span>}
+                    </Link>
+                  );
+                })()}
+              </div>
+            )}
           </nav>
         </div>
 
@@ -225,7 +266,14 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
             />
             {!collapsed && (
               <div className="min-w-0 flex-1 text-left">
-                <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{user.name}</div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-semibold text-[var(--text-primary)] truncate">{user.name}</span>
+                  {isSuperadminUser && (
+                    <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-[9px] font-bold uppercase shrink-0">
+                      SA
+                    </span>
+                  )}
+                </div>
                 <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
                   {user.xp} XP
                 </div>
@@ -261,6 +309,21 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
             </Link>
             <div className="flex items-center gap-1.5 shrink-0">
               <ThemeToggle />
+              {isSuperadminUser && (
+                <Link
+                  to="/AsesmenProASN/admin"
+                  className={`h-10 px-2 rounded-[var(--radius-sm)] border flex items-center justify-center gap-1 text-[11px] font-bold transition-colors duration-150 ${
+                    isActive('/AsesmenProASN/admin', false)
+                      ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)]'
+                  }`}
+                  aria-label="Panel Superadmin"
+                  title="Panel Superadmin"
+                >
+                  <ShieldCheckIcon className="w-4 h-4 shrink-0" />
+                  <span className="hidden xs:inline">Admin</span>
+                </Link>
+              )}
               <Link
                 to="/AsesmenProASN/profil"
                 className="w-10 h-10 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-card)] flex items-center justify-center hover:bg-[var(--surface-subtle)] transition-colors duration-150"
@@ -289,6 +352,14 @@ export const SidebarShell: React.FC<SidebarShellProps> = ({ children }) => {
         <div className="hidden md:flex h-12 px-6 border-b border-[var(--border-subtle)] bg-[var(--surface-card)]/90 backdrop-blur-xs items-center justify-between gap-4 shrink-0">
           <div className="text-xs font-semibold text-[var(--text-secondary)] truncate">{pageTitle}</div>
           <div className="flex items-center gap-3 text-xs font-mono-num text-[var(--text-muted)] shrink-0">
+            {isSuperadminUser && (
+              <Link
+                to="/AsesmenProASN/admin"
+                className="px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-sans text-[11px] font-bold hover:opacity-90"
+              >
+                Superadmin
+              </Link>
+            )}
             <span>Target: <strong className="text-[var(--text-primary)]">{user.jenjangTarget}</strong></span>
             <span>|</span>
             <span><strong className="text-[var(--accent-text)]">{user.xp} XP</strong></span>

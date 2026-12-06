@@ -700,6 +700,22 @@ def main() -> None:
             )
 
         print("[PASS] 7. Blitz/Drill/Review + All-Mode Leaderboard (inc. Guest) + Local X-Guest-Token + Guest Claim + Privacy + Offline Sync")
+
+        # 8. Superadmin Access Control & SEO Guard
+        st_sa_unauth, _, _ = Client().json("GET", "/api/admin/overview")
+        assert st_sa_unauth == 401, f"Expected 401 on /api/admin/overview when logged out, got {st_sa_unauth}"
+        assert regA["user"].get("role") == "user", f"Expected regular user role=='user', got {regA['user']}"
+        st_sa_403, _, _ = cA.json("GET", "/api/admin/overview")
+        assert st_sa_403 == 403, f"Expected 403 on /api/admin/overview for regular user, got {st_sa_403}"
+        st_sa_esc, _, sa_esc_res = cA.json("PATCH", "/api/auth/profile", {"role": "superadmin", "is_disabled": False})
+        assert st_sa_esc == 200 and sa_esc_res["user"].get("role") == "user", (
+            f"Privilege escalation blocked failed: {sa_esc_res}"
+        )
+        st_sa_html, hdr_sa_html, _ = Client().req("GET", "/AsesmenProASN/admin")
+        assert st_sa_html == 200 and "noindex" in hdr_sa_html.get("x-robots-tag", ""), (
+            f"Expected 200 noindex on /AsesmenProASN/admin, got {st_sa_html} {hdr_sa_html}"
+        )
+        print("[PASS] 8. Superadmin Access Control (401 unauth, 403 regular user, no role escalation, /admin 200 noindex)")
         all_passed = True
     finally:
         for gcli, tok_val in ((guest, g_tok), (guest2, g2_tok)):
@@ -718,7 +734,7 @@ def main() -> None:
                     raise
                 print(f"[WARN] Cleanup failed for test user: {exc}")
         if all_passed:
-            print("[PASS] 8. QA test accounts and QA guest sessions cleanly deleted")
+            print("[PASS] 9. QA test accounts and QA guest sessions cleanly deleted")
 
 
 if __name__ == "__main__":
