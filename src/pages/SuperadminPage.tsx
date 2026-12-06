@@ -105,6 +105,7 @@ interface AdminAttemptRow {
   ownerUsername: string | null;
   ownerInstansi: string | null;
   guestName: string | null;
+  guestPublicId?: string | null;
   guestTokenPrefix: string | null;
   mode: string;
   setId: string | null;
@@ -495,6 +496,7 @@ export const SuperadminPage: React.FC = () => {
         a.ownerName.toLowerCase().includes(q) ||
         (a.ownerUsername || '').toLowerCase().includes(q) ||
         (a.guestName || '').toLowerCase().includes(q) ||
+        (a.guestPublicId || '').toLowerCase().includes(q) ||
         (a.guestTokenPrefix || '').toLowerCase().includes(q) ||
         a.id.toLowerCase().includes(q) ||
         (a.setId || '').toLowerCase().includes(q) ||
@@ -568,6 +570,8 @@ export const SuperadminPage: React.FC = () => {
         a.ownerName.toLowerCase().includes(q) ||
         (a.ownerUsername || '').toLowerCase().includes(q) ||
         (a.guestName || '').toLowerCase().includes(q) ||
+        (a.guestPublicId || '').toLowerCase().includes(q) ||
+        (a.guestTokenPrefix || '').toLowerCase().includes(q) ||
         (a.appealNote || '').toLowerCase().includes(q) ||
         a.id.toLowerCase().includes(q) ||
         a.integrityEvents.some(
@@ -626,6 +630,7 @@ export const SuperadminPage: React.FC = () => {
       if (!q) return true;
       return (
         (a.guestName || a.ownerName).toLowerCase().includes(q) ||
+        (a.guestPublicId || '').toLowerCase().includes(q) ||
         (a.guestTokenPrefix || '').toLowerCase().includes(q) ||
         a.id.toLowerCase().includes(q) ||
         (a.setId || '').toLowerCase().includes(q)
@@ -1520,8 +1525,8 @@ export const SuperadminPage: React.FC = () => {
                           <span className="font-bold text-sm text-[var(--text-primary)] truncate">
                             {a.ownerName}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-secondary)]">
-                            {a.ownerType === 'user' ? `@${a.ownerUsername}` : 'Guest'}
+                          <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[10px] font-bold font-mono-num text-[var(--text-secondary)]">
+                            {a.ownerType === 'user' ? `@${a.ownerUsername}` : a.guestPublicId || 'Guest'}
                           </span>
                         </div>
                         <div className="text-xs text-[var(--text-secondary)] mt-0.5">
@@ -1662,7 +1667,9 @@ export const SuperadminPage: React.FC = () => {
                             {a.ownerType === 'user' ? (
                               <>@{a.ownerUsername}</>
                             ) : (
-                              <>Guest{a.guestTokenPrefix ? ` (${a.guestTokenPrefix})` : ''}</>
+                              <>
+                                {a.guestPublicId || `Guest${a.guestTokenPrefix ? ` (${a.guestTokenPrefix})` : ''}`}
+                              </>
                             )}
                             {a.assignedByAdmin ? ` - assigned` : ''}
                           </div>
@@ -1870,7 +1877,9 @@ export const SuperadminPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-sm sm:text-base text-[var(--text-primary)]">{a.ownerName}</span>
                         <span className="text-xs font-mono-num text-[var(--accent-text)]">
-                          {a.ownerType === 'user' ? `@${a.ownerUsername}` : `Guest (${a.guestTokenPrefix || a.id})`}
+                          {a.ownerType === 'user'
+                            ? `@${a.ownerUsername}`
+                            : `${a.guestPublicId || 'Guest'}${a.guestTokenPrefix ? ` (${a.guestTokenPrefix})` : ''}`}
                         </span>
                         <IntegrityPill
                           status={a.integrityStatus}
@@ -2144,6 +2153,7 @@ export const SuperadminPage: React.FC = () => {
                               {a.guestName || a.ownerName}
                             </div>
                             <div className="text-[11px] font-mono-num text-[var(--text-muted)] truncate">
+                              {a.guestPublicId ? `${a.guestPublicId} - ` : ''}
                               {a.guestTokenPrefix ? `token:${a.guestTokenPrefix}` : 'no-token'} - {a.id}
                             </div>
                           </div>
@@ -2236,6 +2246,7 @@ export const SuperadminPage: React.FC = () => {
                           <td className="py-3 px-3">
                             <div className="font-bold text-[var(--text-primary)]">{a.guestName || a.ownerName}</div>
                             <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                              {a.guestPublicId ? `${a.guestPublicId} - ` : ''}
                               {a.guestTokenPrefix ? `token:${a.guestTokenPrefix}` : 'no-token'} - {a.id}
                             </div>
                           </td>

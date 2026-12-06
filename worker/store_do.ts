@@ -1,5 +1,6 @@
 import type { Env, UserRow } from './types';
 import type { computeMyAsnReport } from './lib/scoring';
+import { opaqueGuestPublicId, resolveGuestDisplayName, sanitizeGuestName } from './lib/guest';
 
 type ComputedReport = ReturnType<typeof computeMyAsnReport>;
 
@@ -85,6 +86,8 @@ export interface AdminAttemptSummary {
   id: string;
   user_id: string | null;
   guest_token_prefix: string | null;
+  guest_public_id?: string | null;
+  raw_guest_name?: string | null;
   guest_name: string | null;
   mode: string;
   set_id: string | null;
@@ -116,16 +119,32 @@ export interface AdminAttemptSummary {
   finished_at: number | null;
 }
 
+function buildGuestSummaryFields(userId: string | null, rawGuestName: string | null | undefined, fullGuestTokenHash: string | null | undefined, attemptId: string) {
+  if (userId) {
+    return { guest_public_id: null, raw_guest_name: null, guest_name: null };
+  }
+  const ownerKey = fullGuestTokenHash ? `guest:${fullGuestTokenHash}` : `guest_att:${attemptId}`;
+  const seed = fullGuestTokenHash || attemptId;
+  return {
+    guest_public_id: opaqueGuestPublicId(ownerKey),
+    raw_guest_name: sanitizeGuestName(rawGuestName),
+    guest_name: resolveGuestDisplayName(rawGuestName, seed),
+  };
+}
+
 function toAdminAttemptSummary(att: StoredAttempt): AdminAttemptSummary {
   const includeEvents =
     (att.violation_count || 0) > 0 ||
     att.integrity_status !== 'clean' ||
     Boolean(att.appeal_approved_at);
+  const gf = buildGuestSummaryFields(att.user_id, att.guest_name, att.guest_token_hash, att.id);
   return {
     id: att.id,
     user_id: att.user_id,
     guest_token_prefix: att.guest_token_hash ? att.guest_token_hash.slice(0, 8) : null,
-    guest_name: att.guest_name ?? null,
+    guest_public_id: gf.guest_public_id,
+    raw_guest_name: gf.raw_guest_name,
+    guest_name: gf.guest_name,
     mode: att.mode,
     set_id: att.set_id,
     subtest_filter: att.subtest_filter,
@@ -255,13 +274,13 @@ export class ProAsnStoreDO implements DurableObject {
     return out;
   }
 
-  private queryAdminAttemptSummaries(limit = 1500): AdminAttemptSummary[] {
-    const safeLimit = Math.max(1, Math.min(2000, Math.floor(limit)));
+  private queryAdminAttemptSummaries(limit = 2500): AdminAttemptSummary[] {
+    const safeLimit = Math.max(1, Math.min(3000, Math.floor(limit)));
     try {
       const rows = this.allRows<{
         id: string;
         user_id: string | null;
-        guest_token_prefix: string | null;
+        guest_token_hash: string | null;
         guest_name: string | null;
         mode: string;
         set_id: string | null;
@@ -295,7 +314,7 @@ export class ProAsnStoreDO implements DurableObject {
         `SELECT
            id,
            user_id,
-           CASE WHEN guest_token_hash IS NOT NULL THEN substr(guest_token_hash, 1, 8) ELSE NULL END AS guest_token_prefix,
+           guest_token_hash,
            json_extract(data_json, '$.guest_name') AS guest_name,
            mode,
            set_id,
@@ -332,66 +351,77 @@ export class ProAsnStoreDO implements DurableObject {
            started_at,
            finished_at
          FROM attempts_do
-         ORDER BY started_at DESC
+         ORDER BY
+           CASE WHEN status = 'completed' OR integrity_status != 'clean' OR answered_count > 0 THEN 0 ELSE 1 END ASC,
+           started_at DESC
          LIMIT ?`,
         safeLimit
       );
-      return rows.map((r) => {
-        let parsedEvents: AdminAttemptSummary['integrity_events'] = [];
-        if (typeof r.integrity_events_json === 'string' && r.integrity_events_json.startsWith('[')) {
-          try {
-            parsedEvents = (JSON.parse(r.integrity_events_json) as AdminAttemptSummary['integrity_events']).slice(-50);
-          } catch {
-            parsedEvents = [];
+      return rows
+        .map((r) => {
+          let parsedEvents: AdminAttemptSummary['integrity_events'] = [];
+          if (typeof r.integrity_events_json === 'string' && r.integrity_events_json.startsWith('[')) {
+            try {
+              parsedEvents = (JSON.parse(r.integrity_events_json) as AdminAttemptSummary['integrity_events']).slice(-50);
+            } catch {
+              parsedEvents = [];
+            }
           }
-        }
-        return {
-          id: r.id,
-          user_id: r.user_id,
-          guest_token_prefix: r.guest_token_prefix ?? null,
-          guest_name: r.guest_name ?? null,
-          mode: r.mode,
-          set_id: r.set_id ?? null,
-          subtest_filter: r.subtest_filter ?? null,
-          status: r.status,
-          total_questions: Number(r.total_questions || 0),
-          answered_count: Number(r.answered_count || 0),
-          correct_count: Number(r.correct_count || 0),
-          streak_best: Number(r.streak_best || 0),
-          points_total: Number(r.points_total || 0),
-          score_overall: r.score_overall !== null && r.score_overall !== undefined ? Number(r.score_overall) : null,
-          score_potensi: r.score_potensi !== null && r.score_potensi !== undefined ? Number(r.score_potensi) : null,
-          score_mansoskul: r.score_mansoskul !== null && r.score_mansoskul !== undefined ? Number(r.score_mansoskul) : null,
-          score_literasi: r.score_literasi !== null && r.score_literasi !== undefined ? Number(r.score_literasi) : null,
-          jpm_percent: r.jpm_percent !== null && r.jpm_percent !== undefined ? Number(r.jpm_percent) : null,
-          jpm_category: r.jpm_category ?? null,
-          nine_box_pos: r.nine_box_pos !== null && r.nine_box_pos !== undefined ? Number(r.nine_box_pos) : null,
-          violation_count: Number(r.violation_count || 0),
-          integrity_status: r.integrity_status || 'clean',
-          integrity_events: parsedEvents,
-          appeal_approved_at: r.appeal_approved_at !== null && r.appeal_approved_at !== undefined ? Number(r.appeal_approved_at) : null,
-          appeal_approved_by: r.appeal_approved_by ?? null,
-          appeal_note: r.appeal_note ?? null,
-          previous_integrity_status: r.previous_integrity_status ?? null,
-          assigned_by_admin: r.assigned_by_admin ?? null,
-          assigned_at: r.assigned_at !== null && r.assigned_at !== undefined ? Number(r.assigned_at) : null,
-          xp_credited_at: r.xp_credited_at !== null && r.xp_credited_at !== undefined ? Number(r.xp_credited_at) : null,
-          started_at: Number(r.started_at || 0),
-          finished_at: r.finished_at !== null && r.finished_at !== undefined ? Number(r.finished_at) : null,
-        };
-      });
+          const gf = buildGuestSummaryFields(r.user_id, r.guest_name, r.guest_token_hash, r.id);
+          return {
+            id: r.id,
+            user_id: r.user_id,
+            guest_token_prefix: r.guest_token_hash ? r.guest_token_hash.slice(0, 8) : null,
+            guest_public_id: gf.guest_public_id,
+            raw_guest_name: gf.raw_guest_name,
+            guest_name: gf.guest_name,
+            mode: r.mode,
+            set_id: r.set_id ?? null,
+            subtest_filter: r.subtest_filter ?? null,
+            status: r.status,
+            total_questions: Number(r.total_questions || 0),
+            answered_count: Number(r.answered_count || 0),
+            correct_count: Number(r.correct_count || 0),
+            streak_best: Number(r.streak_best || 0),
+            points_total: Number(r.points_total || 0),
+            score_overall: r.score_overall !== null && r.score_overall !== undefined ? Number(r.score_overall) : null,
+            score_potensi: r.score_potensi !== null && r.score_potensi !== undefined ? Number(r.score_potensi) : null,
+            score_mansoskul: r.score_mansoskul !== null && r.score_mansoskul !== undefined ? Number(r.score_mansoskul) : null,
+            score_literasi: r.score_literasi !== null && r.score_literasi !== undefined ? Number(r.score_literasi) : null,
+            jpm_percent: r.jpm_percent !== null && r.jpm_percent !== undefined ? Number(r.jpm_percent) : null,
+            jpm_category: r.jpm_category ?? null,
+            nine_box_pos: r.nine_box_pos !== null && r.nine_box_pos !== undefined ? Number(r.nine_box_pos) : null,
+            violation_count: Number(r.violation_count || 0),
+            integrity_status: r.integrity_status || 'clean',
+            integrity_events: parsedEvents,
+            appeal_approved_at: r.appeal_approved_at !== null && r.appeal_approved_at !== undefined ? Number(r.appeal_approved_at) : null,
+            appeal_approved_by: r.appeal_approved_by ?? null,
+            appeal_note: r.appeal_note ?? null,
+            previous_integrity_status: r.previous_integrity_status ?? null,
+            assigned_by_admin: r.assigned_by_admin ?? null,
+            assigned_at: r.assigned_at !== null && r.assigned_at !== undefined ? Number(r.assigned_at) : null,
+            xp_credited_at: r.xp_credited_at !== null && r.xp_credited_at !== undefined ? Number(r.xp_credited_at) : null,
+            started_at: Number(r.started_at || 0),
+            finished_at: r.finished_at !== null && r.finished_at !== undefined ? Number(r.finished_at) : null,
+          };
+        })
+        .sort((a, b) => (b.started_at || 0) - (a.started_at || 0));
     } catch {
       const out: AdminAttemptSummary[] = [];
       const cur = this.sql.exec<{ data_json: string }>(
-        'SELECT data_json FROM attempts_do ORDER BY started_at DESC LIMIT ?',
-        Math.min(400, safeLimit)
+        `SELECT data_json FROM attempts_do
+         ORDER BY
+           CASE WHEN status = 'completed' OR integrity_status != 'clean' OR answered_count > 0 THEN 0 ELSE 1 END ASC,
+           started_at DESC
+         LIMIT ?`,
+        Math.min(500, safeLimit)
       );
       while (true) {
         const next = cur.next();
         if (next.done) break;
         out.push(toAdminAttemptSummary(JSON.parse(next.value.data_json) as StoredAttempt));
       }
-      return out;
+      return out.sort((a, b) => (b.started_at || 0) - (a.started_at || 0));
     }
   }
 
@@ -970,7 +1000,7 @@ export class ProAsnStoreDO implements DurableObject {
       }
 
       case 'adminListAttemptSummaries': {
-        const limit = typeof data?.limit === 'number' ? data.limit : 1500;
+        const limit = typeof data?.limit === 'number' ? data.limit : 2500;
         const attempts = this.queryAdminAttemptSummaries(limit);
         return Response.json({ ok: true, attempts });
       }
@@ -978,7 +1008,7 @@ export class ProAsnStoreDO implements DurableObject {
       case 'adminListOverview': {
         const userRows = this.allRows<{ data_json: string }>('SELECT data_json FROM users_do ORDER BY updated_at DESC');
         const users = userRows.map((r) => JSON.parse(r.data_json) as UserRow);
-        const attempts = this.queryAdminAttemptSummaries(1500);
+        const attempts = this.queryAdminAttemptSummaries(2500);
         return Response.json({ ok: true, users, attempts });
       }
 

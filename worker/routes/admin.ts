@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppVariables, AttemptRow, Env, UserRow } from '../types';
 import { getQuestionBank } from '../lib/question_cache';
-import { resolveGuestDisplayName } from '../lib/guest';
+import { opaqueGuestPublicId, resolveGuestDisplayName, sanitizeGuestName } from '../lib/guest';
 import { computeMyAsnReport, type ScoredAnswerRow } from '../lib/scoring';
 import { deleteDriveFileQuietly } from '../lib/gdrive';
 import { checkRateLimit, hashPassword, randomId } from '../lib/security';
@@ -121,12 +121,19 @@ async function loadUserDoOrD1(env: Env, userId: string): Promise<UserRow | null>
   return user;
 }
 
-function formatAdminAttempt(a: AdminAttemptSummary, userMap: Map<string, UserRow>) {
+function formatAdminAttempt(
+  a: AdminAttemptSummary,
+  userMap: Map<string, UserRow>,
+  guestLatestNameByPublicId?: Map<string, string>
+) {
   const owner = a.user_id ? userMap.get(a.user_id) || null : null;
   const ownerType = a.user_id ? 'user' : 'guest';
-  const ownerName = a.user_id
-    ? owner?.name || a.user_id
-    : resolveGuestDisplayName(a.guest_name, a.guest_token_prefix || a.id);
+  const resolvedGuestName = a.user_id
+    ? null
+    : (a.guest_public_id && guestLatestNameByPublicId?.get(a.guest_public_id)) ||
+      a.guest_name ||
+      resolveGuestDisplayName(null, a.id);
+  const ownerName = a.user_id ? owner?.name || a.user_id : resolvedGuestName || 'Guest';
 
   return {
     id: a.id,
@@ -135,7 +142,8 @@ function formatAdminAttempt(a: AdminAttemptSummary, userMap: Map<string, UserRow
     ownerName,
     ownerUsername: owner?.username || null,
     ownerInstansi: owner?.instansi || null,
-    guestName: a.user_id ? null : ownerName,
+    guestName: resolvedGuestName,
+    guestPublicId: a.user_id ? null : (a.guest_public_id ?? null),
     guestTokenPrefix: a.guest_token_prefix,
     mode: a.mode,
     setId: a.set_id,
@@ -169,11 +177,18 @@ function formatAdminAttempt(a: AdminAttemptSummary, userMap: Map<string, UserRow
 }
 
 function d1AttemptToSummary(a: AttemptRow): AdminAttemptSummary {
+  const isGuest = !a.user_id;
+  const guestPublicId = isGuest
+    ? opaqueGuestPublicId(a.guest_token_hash ? `guest:${a.guest_token_hash}` : `guest_att:${a.id}`)
+    : null;
+  const guestName = isGuest ? resolveGuestDisplayName(null, a.guest_token_hash || a.id) : null;
   return {
     id: a.id,
     user_id: a.user_id,
     guest_token_prefix: a.guest_token_hash ? a.guest_token_hash.slice(0, 8) : null,
-    guest_name: null,
+    guest_public_id: guestPublicId,
+    raw_guest_name: null,
+    guest_name: guestName,
     mode: a.mode,
     set_id: a.set_id,
     subtest_filter: a.subtest_filter,
@@ -211,7 +226,7 @@ adminRoutes.get('/overview', async (c) => {
     storeRpc<{ ok?: boolean; attempts?: AdminAttemptSummary[]; error?: string }>(
       c.env,
       'adminListAttemptSummaries',
-      { limit: 1500 }
+      { limit: 2500 }
     ).catch(() => ({ ok: false, attempts: undefined })),
   ]);
 
@@ -231,40 +246,48 @@ adminRoutes.get('/overview', async (c) => {
       'listCompletedAttempts',
       {}
     ).catch(() => ({ ok: false, attempts: [] as StoredAttempt[] }));
-    doAttemptsList = (completedFallback.attempts || []).map((a) => ({
-      id: a.id,
-      user_id: a.user_id,
-      guest_token_prefix: a.guest_token_hash ? a.guest_token_hash.slice(0, 8) : null,
-      guest_name: a.guest_name ?? null,
-      mode: a.mode,
-      set_id: a.set_id,
-      subtest_filter: a.subtest_filter,
-      status: a.status,
-      total_questions: a.total_questions,
-      answered_count: a.answered_count,
-      correct_count: a.correct_count,
-      streak_best: a.streak_best || 0,
-      points_total: a.points_total || 0,
-      score_overall: a.score_overall,
-      score_potensi: a.score_potensi,
-      score_mansoskul: a.score_mansoskul,
-      score_literasi: a.score_literasi,
-      jpm_percent: a.jpm_percent,
-      jpm_category: a.jpm_category,
-      nine_box_pos: a.nine_box_pos,
-      violation_count: a.violation_count || 0,
-      integrity_status: a.integrity_status || 'clean',
-      integrity_events: a.integrity_events || [],
-      appeal_approved_at: a.appeal_approved_at ?? null,
-      appeal_approved_by: a.appeal_approved_by ?? null,
-      appeal_note: a.appeal_note ?? null,
-      previous_integrity_status: a.previous_integrity_status ?? null,
-      assigned_by_admin: a.assigned_by_admin ?? null,
-      assigned_at: a.assigned_at ?? null,
-      xp_credited_at: a.xp_credited_at ?? null,
-      started_at: a.started_at,
-      finished_at: a.finished_at,
-    }));
+    doAttemptsList = (completedFallback.attempts || []).map((a) => {
+      const isGuest = !a.user_id;
+      const guestPublicId = isGuest
+        ? opaqueGuestPublicId(a.guest_token_hash ? `guest:${a.guest_token_hash}` : `guest_att:${a.id}`)
+        : null;
+      return {
+        id: a.id,
+        user_id: a.user_id,
+        guest_token_prefix: a.guest_token_hash ? a.guest_token_hash.slice(0, 8) : null,
+        guest_public_id: guestPublicId,
+        raw_guest_name: isGuest ? sanitizeGuestName(a.guest_name) : null,
+        guest_name: isGuest ? resolveGuestDisplayName(a.guest_name, a.guest_token_hash || a.id) : null,
+        mode: a.mode,
+        set_id: a.set_id,
+        subtest_filter: a.subtest_filter,
+        status: a.status,
+        total_questions: a.total_questions,
+        answered_count: a.answered_count,
+        correct_count: a.correct_count,
+        streak_best: a.streak_best || 0,
+        points_total: a.points_total || 0,
+        score_overall: a.score_overall,
+        score_potensi: a.score_potensi,
+        score_mansoskul: a.score_mansoskul,
+        score_literasi: a.score_literasi,
+        jpm_percent: a.jpm_percent,
+        jpm_category: a.jpm_category,
+        nine_box_pos: a.nine_box_pos,
+        violation_count: a.violation_count || 0,
+        integrity_status: a.integrity_status || 'clean',
+        integrity_events: a.integrity_events || [],
+        appeal_approved_at: a.appeal_approved_at ?? null,
+        appeal_approved_by: a.appeal_approved_by ?? null,
+        appeal_note: a.appeal_note ?? null,
+        previous_integrity_status: a.previous_integrity_status ?? null,
+        assigned_by_admin: a.assigned_by_admin ?? null,
+        assigned_at: a.assigned_at ?? null,
+        xp_credited_at: a.xp_credited_at ?? null,
+        started_at: a.started_at,
+        finished_at: a.finished_at,
+      };
+    });
   }
 
   const userMap = new Map<string, UserRow>();
@@ -370,7 +393,23 @@ adminRoutes.get('/overview', async (c) => {
       return (b.xp || 0) - (a.xp || 0);
     });
 
-  const enrichedAttempts = allSummaries.map((a) => formatAdminAttempt(a, userMap));
+  const guestLatestCustom = new Map<string, { name: string; ts: number }>();
+  for (const a of allSummaries) {
+    if (a.user_id || !a.guest_public_id) continue;
+    const clean = sanitizeGuestName(a.raw_guest_name);
+    if (!clean) continue;
+    const ts = a.finished_at || a.started_at || 0;
+    const prev = guestLatestCustom.get(a.guest_public_id);
+    if (!prev || ts >= prev.ts) {
+      guestLatestCustom.set(a.guest_public_id, { name: clean, ts });
+    }
+  }
+  const guestLatestNameByPublicId = new Map<string, string>();
+  for (const [pubId, val] of guestLatestCustom) {
+    guestLatestNameByPublicId.set(pubId, val.name);
+  }
+
+  const enrichedAttempts = allSummaries.map((a) => formatAdminAttempt(a, userMap, guestLatestNameByPublicId));
 
   const summary = {
     totalUsers: enrichedUsers.length,
