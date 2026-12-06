@@ -133,18 +133,24 @@ export const SubtesDrillPage: React.FC = () => {
                     <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
                       {a.status === 'completed'
                         ? `${a.scoreOverall !== null && a.scoreOverall !== undefined ? `Skor ${Math.round(a.scoreOverall)}%` : 'Profil'} - ${a.pointsTotal ?? 0} pts`
+                        : a.status === 'abandoned'
+                        ? 'Diarsipkan (0 dijawab)'
                         : 'Sesi aktif di perangkat ini'}
                     </div>
                   </div>
                   {a.status === 'completed' ? (
-                    <Link to={`/AsesmenProASN/hasil/${a.attemptId}`} className="btn btn-secondary btn-sm shrink-0">
+                    <Link to={`/AsesmenProASN/hasil/${a.attemptId}`} className="btn btn-secondary btn-sm shrink-0 whitespace-nowrap">
                       Lihat Hasil
+                    </Link>
+                  ) : a.status === 'abandoned' ? (
+                    <Link to={`/AsesmenProASN/hasil/${a.attemptId}`} className="btn btn-muted btn-sm shrink-0 whitespace-nowrap">
+                      Rapor Arsip
                     </Link>
                   ) : (
                     <button
                       type="button"
                       onClick={() => void resumeLocalPractice(a.attemptId)}
-                      className="btn btn-ink btn-sm shrink-0"
+                      className="btn btn-ink btn-sm shrink-0 whitespace-nowrap"
                     >
                       Lanjutkan
                     </button>

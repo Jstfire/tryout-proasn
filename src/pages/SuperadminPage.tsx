@@ -186,6 +186,53 @@ function formatAttemptStatusLabel(status: string): string {
   return 'Aktif';
 }
 
+function AttemptReportLink({
+  attemptId,
+  status,
+  variant = 'default',
+  fullWidth = false,
+  onClick,
+}: {
+  attemptId: string;
+  status: string;
+  variant?: 'default' | 'compact' | 'detail';
+  fullWidth?: boolean;
+  onClick?: () => void;
+}) {
+  const isCompleted = status === 'completed';
+  const isAbandoned = status === 'abandoned';
+  const colorClass = isCompleted
+    ? variant === 'compact'
+      ? 'btn-secondary'
+      : 'btn-primary'
+    : isAbandoned
+    ? 'btn-muted'
+    : 'btn-warning';
+  const label = isCompleted
+    ? variant === 'detail'
+      ? 'Buka Rapor & Pembahasan'
+      : variant === 'compact'
+      ? 'Lihat Rapor'
+      : 'Detail Rapor'
+    : isAbandoned
+    ? variant === 'detail'
+      ? 'Buka Rapor Arsip'
+      : 'Rapor Arsip'
+    : variant === 'detail'
+    ? 'Buka Rapor Sementara'
+    : 'Rapor Sementara';
+
+  return (
+    <Link
+      to={`/AsesmenProASN/hasil/${attemptId}?admin=1`}
+      onClick={onClick}
+      className={`btn ${colorClass} btn-sm whitespace-nowrap shrink-0 ${fullWidth ? 'flex-1' : ''}`}
+    >
+      {label}
+    </Link>
+  );
+}
+
 function compareNullableNum(a: number | null | undefined, b: number | null | undefined, dir: SortDir): number {
   const aValid = typeof a === 'number' && Number.isFinite(a);
   const bValid = typeof b === 'number' && Number.isFinite(b);
@@ -1591,15 +1638,7 @@ export const SuperadminPage: React.FC = () => {
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                      {a.status === 'completed' ? (
-                        <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-primary btn-sm flex-1">
-                          Detail Rapor
-                        </Link>
-                      ) : (
-                        <span className="text-xs text-[var(--text-muted)] py-2">
-                          {a.status === 'abandoned' ? 'Diarsipkan (kosong)' : 'Sesi masih berlangsung'}
-                        </span>
-                      )}
+                      <AttemptReportLink attemptId={a.id} status={a.status} fullWidth />
                       {a.integrityStatus === 'flagged' && (
                         <button
                           type="button"
@@ -1737,15 +1776,7 @@ export const SuperadminPage: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
-                            {a.status === 'completed' ? (
-                              <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-primary btn-sm whitespace-nowrap">
-                                Detail Rapor
-                              </Link>
-                            ) : (
-                              <span className="text-[11px] text-[var(--text-muted)] px-2">
-                                {formatAttemptStatusLabel(a.status)}
-                              </span>
-                            )}
+                            <AttemptReportLink attemptId={a.id} status={a.status} />
                             {a.integrityStatus === 'flagged' && (
                               <button
                                 type="button"
@@ -1940,11 +1971,7 @@ export const SuperadminPage: React.FC = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {a.status === 'completed' && (
-                        <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm whitespace-nowrap">
-                          Detail Rapor
-                        </Link>
-                      )}
+                      <AttemptReportLink attemptId={a.id} status={a.status} variant="compact" />
                       {a.integrityStatus !== 'clean' ? (
                         <button
                           type="button"
@@ -2232,13 +2259,7 @@ export const SuperadminPage: React.FC = () => {
                           </strong>{' '}
                           - {a.pointsTotal} pts ({a.answeredCount}/{a.totalQuestions})
                         </span>
-                        {a.status === 'completed' ? (
-                          <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm">
-                            Lihat Rapor
-                          </Link>
-                        ) : (
-                          <span className="text-[11px] text-[var(--text-muted)]">{formatAttemptStatusLabel(a.status)}</span>
-                        )}
+                        <AttemptReportLink attemptId={a.id} status={a.status} variant="compact" />
                       </div>
                     </article>
                   );
@@ -2330,13 +2351,7 @@ export const SuperadminPage: React.FC = () => {
                             {formatTs(a.finishedAt || a.startedAt)}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            {a.status === 'completed' ? (
-                              <Link to={`/AsesmenProASN/hasil/${a.id}`} className="btn btn-secondary btn-sm whitespace-nowrap">
-                                Lihat Rapor
-                              </Link>
-                            ) : (
-                              <span className="text-[11px] text-[var(--text-muted)]">Belum selesai</span>
-                            )}
+                            <AttemptReportLink attemptId={a.id} status={a.status} variant="compact" />
                           </td>
                         </tr>
                       );
@@ -3056,17 +3071,12 @@ export const SuperadminPage: React.FC = () => {
                         {a.answeredCount}/{a.totalQuestions} soal - {formatTs(a.finishedAt || a.startedAt)}
                       </div>
                     </div>
-                    {a.status === 'completed' ? (
-                      <Link
-                        to={`/AsesmenProASN/hasil/${a.id}`}
-                        onClick={() => setUserDetailModal(null)}
-                        className="btn btn-primary btn-sm shrink-0"
-                      >
-                        Buka Rapor &amp; Pembahasan
-                      </Link>
-                    ) : (
-                      <span className="text-[11px] text-[var(--text-muted)]">{formatAttemptStatusLabel(a.status)}</span>
-                    )}
+                    <AttemptReportLink
+                      attemptId={a.id}
+                      status={a.status}
+                      variant="detail"
+                      onClick={() => setUserDetailModal(null)}
+                    />
                   </div>
                 ))}
               </div>

@@ -1689,7 +1689,9 @@ examRoutes.get('/attempts/:id/result', async (c) => {
     (auth.user && attempt.user_id && attempt.user_id === auth.user.id) ||
       (!attempt.user_id && auth.guestTokenHash && attempt.guest_token_hash === auth.guestTokenHash)
   );
-  const isAdminView = Boolean(!isOwner && isSuperadmin(auth.user));
+  const isSuperadminCaller = isSuperadmin(auth.user);
+  const adminRequested = c.req.query('admin') === '1';
+  const isAdminView = Boolean(isSuperadminCaller && (!isOwner || adminRequested));
 
   if (attempt.status === 'active') {
     const now = Date.now();
@@ -1703,38 +1705,11 @@ examRoutes.get('/attempts/:id/result', async (c) => {
       } else {
         applyAbandonmentToAttempt(attempt, finishedAt, 'auto_abandoned');
         await storeRpc(c.env, 'saveAttempt', { attempt });
-        return c.json(
-          {
-            ok: false,
-            error: 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.',
-            code: 'ATTEMPT_ABANDONED',
-          },
-          409
-        );
       }
     }
-  } else if (attempt.status === 'abandoned') {
-    return c.json(
-      {
-        ok: false,
-        error: 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.',
-        code: 'ATTEMPT_ABANDONED',
-      },
-      409
-    );
   }
 
-  if (attempt.status !== 'completed') {
-    if (isAdminView) {
-      return c.json(
-        {
-          ok: false,
-          error: 'Sesi peserta ini masih aktif (belum diselesaikan).',
-          code: 'ATTEMPT_NOT_FINISHED',
-        },
-        409
-      );
-    }
+  if (attempt.status === 'active' && !isAdminView) {
     if (attempt.mode === 'simulasi_penuh') {
       return c.json(
         {
@@ -1753,7 +1728,7 @@ examRoutes.get('/attempts/:id/result', async (c) => {
   if (includeReview) {
     const subById = new Map(bank.subtests.map((s) => [s.id, s]));
     const filteredItems =
-      attempt.mode === 'flashcard'
+      attempt.mode === 'flashcard' && attempt.status === 'completed'
         ? attempt.items.filter((i) => i.answered_at !== null || i.served_at !== null)
         : attempt.items.slice(0, 621);
 
@@ -1859,32 +1834,96 @@ examRoutes.get('/attempts/:id/result', async (c) => {
     }
   }
 
+  const isProvisional = Boolean(isAdminView && attempt.status === 'active');
+  const isArchived = attempt.status === 'abandoned';
+  let viewAnsweredCount = attempt.answered_count;
+  let viewCorrectCount = attempt.correct_count;
+  let viewPointsTotal = attempt.points_total;
+  let viewScoreOverall = attempt.score_overall;
+  let viewScorePotensi = attempt.score_potensi;
+  let viewScoreMansoskul = attempt.score_mansoskul;
+  let viewScoreLiterasi = attempt.score_literasi;
+  let viewJpmPercent = attempt.jpm_percent;
+  let viewJpmCategory = attempt.jpm_category;
+  let viewNineBoxPos = attempt.nine_box_pos;
+  let viewRiasec = attempt.riasec;
+  let viewTalentDna = attempt.talentDna;
+  let viewDetail = attempt.detail;
+
+  // Read-only snapshot for provisional (Superadmin active preview) or archived (owner + Superadmin) reports.
+  if (isProvisional || isArchived) {
+    const snapNow = Date.now();
+    const isFlash = attempt.mode === 'flashcard';
+    const scoredRows: ScoredAnswerRow[] = [];
+    for (const it of attempt.items) {
+      if (
+        isFlash &&
+        !(it.answered_at !== null || (it.served_at !== null && it.expires_at !== null && it.expires_at < snapNow))
+      ) {
+        continue;
+      }
+      const q = bank.byId.get(it.question_id);
+      if (!q) continue;
+      scoredRows.push({
+        question_id: q.id,
+        section_code: q.section_code,
+        sub_category: q.sub_category,
+        competency_tag: q.competency_tag,
+        question_type: q.question_type,
+        selected_canonical_key: it.selected_canonical_key,
+        option_weights_json: q.option_weights_json,
+        is_correct: it.is_correct,
+        earned_score: it.earned_score,
+        max_score: it.max_score,
+        response_ms: it.response_ms,
+      });
+    }
+    const ownerJenjangTarget = adminOwnerMeta?.jenjangTarget || auth.user?.jenjang_target || 'Ahli Pertama';
+    const provisionalReport = computeMyAsnReport(scoredRows, ownerJenjangTarget);
+    viewAnsweredCount = attempt.items.filter((i) => i.answered_at !== null).length;
+    viewCorrectCount = attempt.items.filter((i) => i.is_correct === 1).length;
+    viewPointsTotal = attempt.items.reduce((acc, i) => acc + (i.earned_points || 0), 0);
+    viewScoreOverall = provisionalReport.scoreOverall;
+    viewScorePotensi = provisionalReport.scorePotensi;
+    viewScoreMansoskul = provisionalReport.scoreMansoskul;
+    viewScoreLiterasi = provisionalReport.scoreLiterasi;
+    viewJpmPercent = provisionalReport.jpmPercent;
+    viewJpmCategory = provisionalReport.jpmCategory;
+    viewNineBoxPos = provisionalReport.nineBoxPos;
+    viewRiasec = provisionalReport.riasec;
+    viewTalentDna = provisionalReport.talentDna;
+    viewDetail = provisionalReport.detail;
+  }
+
   return c.json({
     ok: true,
     isGuest: !attempt.user_id,
     isAdminView,
+    isProvisional,
+    isArchived,
     adminOwnerMeta,
     guestName,
     attempt: {
       id: attempt.id,
+      status: attempt.status,
       guestName,
       mode: attempt.mode,
       setId: attempt.set_id,
       totalQuestions: attempt.total_questions,
-      answeredCount: attempt.answered_count,
-      correctCount: attempt.correct_count,
+      answeredCount: viewAnsweredCount,
+      correctCount: viewCorrectCount,
       streakBest: attempt.streak_best,
-      pointsTotal: attempt.points_total,
-      scoreOverall: attempt.score_overall,
-      scorePotensi: attempt.score_potensi,
-      scoreMansoskul: attempt.score_mansoskul,
-      scoreLiterasi: attempt.score_literasi,
-      jpmPercent: attempt.jpm_percent,
-      jpmCategory: attempt.jpm_category,
-      nineBoxPos: attempt.nine_box_pos,
-      riasec: attempt.riasec,
-      talentDna: attempt.talentDna,
-      detail: attempt.detail,
+      pointsTotal: viewPointsTotal,
+      scoreOverall: viewScoreOverall,
+      scorePotensi: viewScorePotensi,
+      scoreMansoskul: viewScoreMansoskul,
+      scoreLiterasi: viewScoreLiterasi,
+      jpmPercent: viewJpmPercent,
+      jpmCategory: viewJpmCategory,
+      nineBoxPos: viewNineBoxPos,
+      riasec: viewRiasec,
+      talentDna: viewTalentDna,
+      detail: viewDetail,
       violationCount: attempt.violation_count,
       integrityStatus: attempt.integrity_status,
       integrityEvents: serializeIntegrityEvents(attempt.integrity_events),

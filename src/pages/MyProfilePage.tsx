@@ -842,6 +842,11 @@ export const MyProfilePage: React.FC = () => {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold text-xs text-[var(--text-primary)]">
                       <span>{MODE_LABELS[a.mode] || a.mode}</span>
+                      {a.status === 'abandoned' && (
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-strong)] text-[10px] font-bold text-[var(--text-secondary)] whitespace-nowrap shrink-0">
+                          Diarsipkan
+                        </span>
+                      )}
                       {a.finish_reason === 'auto_expired' && (
                         <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] border border-[var(--status-info-border)] text-[10px] font-semibold text-[var(--status-info-text)] whitespace-nowrap shrink-0">
                           Otomatis
@@ -856,18 +861,31 @@ export const MyProfilePage: React.FC = () => {
                     <div className="text-[11px] text-[var(--text-secondary)] truncate">{formatAttemptScope(a)}</div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-mono-num font-bold text-xs text-[var(--accent-text)]">
-                      {a.score_overall !== null && a.score_overall !== undefined ? `${a.score_overall}%` : 'Profil'}
+                    <div
+                      className={`font-mono-num font-bold text-xs ${
+                        a.status === 'abandoned' ? 'text-[var(--text-muted)]' : 'text-[var(--accent-text)]'
+                      }`}
+                    >
+                      {a.status === 'abandoned'
+                        ? 'Arsip'
+                        : a.score_overall !== null && a.score_overall !== undefined
+                        ? `${a.score_overall}%`
+                        : 'Profil'}
                     </div>
                     <div className="text-[11px] font-mono-num text-[var(--text-muted)]">{a.points_total} pts</div>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-mono-num text-[var(--text-muted)]">
-                    {a.finished_at ? new Date(a.finished_at).toLocaleDateString('id-ID') : '-'} | {a.answered_count}/{a.total_questions} soal
+                    {(a.finished_at || a.started_at) ? new Date(a.finished_at || a.started_at).toLocaleDateString('id-ID') : '-'} | {a.answered_count}/{a.total_questions} soal
                   </span>
-                  <Link to={`/AsesmenProASN/hasil/${a.id}`} className="font-semibold text-[var(--accent-text)] hover:underline">
-                    Buka Rapor
+                  <Link
+                    to={`/AsesmenProASN/hasil/${a.id}`}
+                    className={`font-semibold hover:underline ${
+                      a.status === 'abandoned' ? 'text-[var(--text-secondary)]' : 'text-[var(--accent-text)]'
+                    }`}
+                  >
+                    {a.status === 'abandoned' ? 'Lihat Arsip' : 'Buka Rapor'}
                   </Link>
                 </div>
               </div>
@@ -892,6 +910,11 @@ export const MyProfilePage: React.FC = () => {
                   <tr key={a.id} className="interactive-row transition-colors duration-100">
                     <td className="py-2.5 px-4 font-semibold text-[var(--text-primary)] whitespace-nowrap">
                       <span>{MODE_LABELS[a.mode] || a.mode}</span>
+                      {a.status === 'abandoned' && (
+                        <span className="ml-2 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-strong)] text-[10px] font-bold text-[var(--text-secondary)] align-middle whitespace-nowrap shrink-0">
+                          Diarsipkan
+                        </span>
+                      )}
                       {a.finish_reason === 'auto_expired' && (
                         <span className="ml-2 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-info-soft)] border border-[var(--status-info-border)] text-[10px] font-semibold text-[var(--status-info-text)] align-middle whitespace-nowrap shrink-0">
                           Otomatis
@@ -907,13 +930,21 @@ export const MyProfilePage: React.FC = () => {
                       {formatAttemptScope(a)}
                     </td>
                     <td className="py-2.5 px-4 text-xs font-mono-num text-[var(--text-muted)] whitespace-nowrap">
-                      {a.finished_at ? new Date(a.finished_at).toLocaleDateString('id-ID') : '-'}
+                      {(a.finished_at || a.started_at) ? new Date(a.finished_at || a.started_at).toLocaleDateString('id-ID') : '-'}
                     </td>
                     <td className="py-2.5 px-4 text-xs font-mono-num text-[var(--text-secondary)] text-right">
                       {a.answered_count}/{a.total_questions}
                     </td>
-                    <td className="py-2.5 px-4 font-mono-num font-bold text-[var(--accent-text)] text-right">
-                      {a.score_overall !== null && a.score_overall !== undefined ? `${a.score_overall}%` : 'Profil'}
+                    <td
+                      className={`py-2.5 px-4 font-mono-num font-bold text-right ${
+                        a.status === 'abandoned' ? 'text-[var(--text-muted)]' : 'text-[var(--accent-text)]'
+                      }`}
+                    >
+                      {a.status === 'abandoned'
+                        ? 'Arsip'
+                        : a.score_overall !== null && a.score_overall !== undefined
+                        ? `${a.score_overall}%`
+                        : 'Profil'}
                     </td>
                     <td className="py-2.5 px-4 font-mono-num text-[var(--text-primary)] text-right">
                       {a.points_total}
@@ -921,9 +952,11 @@ export const MyProfilePage: React.FC = () => {
                     <td className="py-2.5 px-4 text-right whitespace-nowrap">
                       <Link
                         to={`/AsesmenProASN/hasil/${a.id}`}
-                        className="text-xs font-semibold text-[var(--accent-text)] hover:underline"
+                        className={`text-xs font-semibold hover:underline ${
+                          a.status === 'abandoned' ? 'text-[var(--text-secondary)]' : 'text-[var(--accent-text)]'
+                        }`}
                       >
-                        Buka Rapor
+                        {a.status === 'abandoned' ? 'Lihat Arsip' : 'Buka Rapor'}
                       </Link>
                     </td>
                   </tr>

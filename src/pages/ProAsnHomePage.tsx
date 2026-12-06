@@ -375,12 +375,19 @@ export const ProAsnHomePage: React.FC = () => {
                           Selesai Otomatis
                         </span>
                       )}
+                      {a.status === 'abandoned' && (
+                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--surface-subtle)] border border-[var(--border-strong)] text-[11px] font-semibold text-[var(--text-secondary)] whitespace-nowrap shrink-0">
+                          Diarsipkan
+                        </span>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono-num text-[var(--text-muted)]">
                       {a.status === 'completed' ? (
                         <span>
                           {a.scoreOverall !== null && a.scoreOverall !== undefined ? `Skor ${Math.round(a.scoreOverall)}%` : 'Profil'} - {a.pointsTotal ?? 0} pts - {a.answeredCount ?? 0}/{a.totalQuestions ?? 0} dijawab
                         </span>
+                      ) : a.status === 'abandoned' ? (
+                        <span>Diarsipkan (0 dijawab - melewati batas spare)</span>
                       ) : (
                         <span>
                           Sesi masih aktif
@@ -393,14 +400,18 @@ export const ProAsnHomePage: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {a.status === 'completed' ? (
-                      <Link to={`/AsesmenProASN/hasil/${a.attemptId}`} className="btn btn-secondary btn-sm">
+                      <Link to={`/AsesmenProASN/hasil/${a.attemptId}`} className="btn btn-secondary btn-sm whitespace-nowrap">
                         Hasil &amp; Pembahasan
+                      </Link>
+                    ) : a.status === 'abandoned' ? (
+                      <Link to={`/AsesmenProASN/hasil/${a.attemptId}`} className="btn btn-muted btn-sm whitespace-nowrap">
+                        Rapor Arsip
                       </Link>
                     ) : (
                       <button
                         type="button"
                         onClick={() => void handleResumeActive(a.attemptId)}
-                        className="btn btn-ink btn-sm"
+                        className="btn btn-ink btn-sm whitespace-nowrap"
                       >
                         Lanjutkan
                       </button>

@@ -52,6 +52,7 @@ function toLegacyAttemptSummary(a: StoredAttempt) {
   return {
     id: a.id,
     user_id: a.user_id,
+    status: a.status || 'completed',
     mode: a.mode,
     set_id: a.set_id,
     subtest_filter: a.subtest_filter,
@@ -84,6 +85,7 @@ type AttemptSummary = ReturnType<typeof toLegacyAttemptSummary>;
 function toSlimAttempt(a: AttemptSummary) {
   return {
     id: a.id,
+    status: a.status || 'completed',
     mode: a.mode,
     set_id: a.set_id,
     subtest_filter: a.subtest_filter,
@@ -106,6 +108,7 @@ function toSlimAttempt(a: AttemptSummary) {
           }))
         : [],
     finished_at: a.finished_at,
+    started_at: a.started_at,
     finish_reason: a.finish_reason ?? null,
   };
 }
@@ -285,6 +288,7 @@ profileMeRoutes.get('/me', async (c) => {
     ...d1Attempts.map((a) => ({
       id: a.id,
       user_id: a.user_id,
+      status: a.status || 'completed',
       mode: a.mode,
       set_id: a.set_id,
       subtest_filter: a.subtest_filter,
@@ -364,6 +368,14 @@ profileMeRoutes.get('/me', async (c) => {
   }
 
   const slimModeAttempts = modeAttemptsFull.map(toSlimAttempt);
+  const archivedDo = doRes.attempts
+    .filter((a) => a.status === 'abandoned')
+    .map(toLegacyAttemptSummary);
+  const archivedForTab = activeMode ? archivedDo.filter((a) => a.mode === activeMode) : archivedDo;
+  const recentCombined = [...modeAttemptsFull, ...archivedForTab]
+    .sort((a, b) => (b.finished_at || b.started_at || 0) - (a.finished_at || a.started_at || 0))
+    .slice(0, 25)
+    .map(toSlimAttempt);
 
   return c.json({
     ok: true,
@@ -387,7 +399,7 @@ profileMeRoutes.get('/me', async (c) => {
     },
     simulasiAttempts: simAttempts.map(toSlimAttempt),
     modeAttempts: slimModeAttempts,
-    recentAttempts: slimModeAttempts.slice(0, 20),
+    recentAttempts: recentCombined,
     subtestTitles,
     selectedAttemptId: selectedAttemptMeta?.id ?? null,
     weakSpotCount: weakIds.size,

@@ -9,7 +9,6 @@ import {
   getDeviceGuestToken,
   loadGuestIdentity,
   loadLocalGuestAttempts,
-  removeLocalGuestAttempts,
   saveGuestIdentity,
   upsertLocalGuestAttempt,
   type GuestIdentity,
@@ -79,13 +78,8 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Reconcile local offline Guest attempts (all 5 modes) from IndexedDB
     try {
       const offlineList = await listOfflineAttempts();
-      const abandonedIds: string[] = [];
       for (const oa of offlineList) {
         if (oa.user_id !== null) continue;
-        if (oa.status === 'abandoned') {
-          abandonedIds.push(oa.id);
-          continue;
-        }
         upsertLocalGuestAttempt({
           attemptId: oa.id,
           guestToken: '',
@@ -93,7 +87,7 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           mode: oa.mode,
           setId: oa.set_id ?? null,
           subtestFilter: oa.subtest_filter ?? null,
-          status: oa.status === 'completed' ? 'completed' : 'active',
+          status: oa.status === 'completed' ? 'completed' : oa.status === 'abandoned' ? 'abandoned' : 'active',
           scoreOverall: oa.score_overall ?? null,
           pointsTotal: oa.points_total ?? 0,
           answeredCount: oa.answered_count ?? 0,
@@ -106,9 +100,6 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           startedAt: oa.started_at || Date.now(),
           finishedAt: oa.finished_at ?? null,
         });
-      }
-      if (abandonedIds.length > 0) {
-        removeLocalGuestAttempts(abandonedIds);
       }
     } catch {
       // ignore IndexedDB errors
@@ -166,7 +157,7 @@ export const GuestProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           mode: srv.mode,
           setId: srv.setId ?? prev?.setId ?? null,
           subtestFilter: srv.subtestFilter ?? prev?.subtestFilter ?? null,
-          status: srv.status === 'completed' ? 'completed' : 'active',
+          status: srv.status === 'completed' ? 'completed' : srv.status === 'abandoned' ? 'abandoned' : 'active',
           scoreOverall: srv.scoreOverall,
           pointsTotal: srv.pointsTotal,
           answeredCount: srv.answeredCount,

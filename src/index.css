@@ -225,6 +225,19 @@
   border: 1px solid var(--status-danger);
 }
 
+.btn-warning {
+  background-color: var(--status-warning-soft);
+  color: var(--status-warning-text);
+  border: 1px solid var(--status-warning-border);
+  box-shadow: inset 0 -1.5px 0 rgba(154, 91, 6, 0.14), var(--shadow-sm);
+}
+
+.btn-muted {
+  background-color: var(--surface-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
 @media (hover: hover) and (pointer: fine) {
   .field-input:hover:not(:disabled):not(:focus) {
     border-color: var(--text-muted);
@@ -248,6 +261,19 @@
   .btn-danger:hover:not(:disabled) {
     background-color: var(--status-danger-hover);
     border-color: var(--status-danger-hover);
+  }
+  .btn-warning:hover:not(:disabled) {
+    background-color: #FBE9C4;
+    border-color: var(--status-warning);
+  }
+  [data-theme="dark"] .btn-warning:hover:not(:disabled) {
+    background-color: rgba(245, 158, 11, 0.24);
+    border-color: var(--status-warning-text);
+  }
+  .btn-muted:hover:not(:disabled) {
+    background-color: var(--surface-hover);
+    color: var(--text-primary);
+    border-color: var(--border-strong);
   }
   .interactive-row:hover {
     background-color: var(--surface-subtle);

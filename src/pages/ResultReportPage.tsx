@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 import {
@@ -36,6 +36,7 @@ import {
   CheckCircleIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  RefreshCwIcon,
   ShieldCheckIcon,
   XCircleIcon,
 } from '../components/Icons';
@@ -61,8 +62,11 @@ const POTENSI_LABELS: Record<string, string> = {
 export const ResultReportPage: React.FC = () => {
   const { user, refreshUser } = useAuth();
   const { attemptId = '' } = useParams();
+  const [searchParams] = useSearchParams();
+  const adminQueryFlag = searchParams.get('admin') === '1';
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshingProvisional, setRefreshingProvisional] = useState(false);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'myasn' | 'pembahasan'>('myasn');
   const [selectedSubtestId, setSelectedSubtestId] = useState<string>('all');
@@ -76,10 +80,11 @@ export const ResultReportPage: React.FC = () => {
   const subtestStripRef = useRef<HTMLDivElement>(null);
 
   const loadResult = useCallback(() => {
-    apiFetch(`/api/attempts/${attemptId}/result?review=1`)
+    const qs = adminQueryFlag ? '?review=1&admin=1' : '?review=1';
+    apiFetch(`/api/attempts/${attemptId}/result${qs}`)
       .then((res) => {
         setData(res);
-        if (res?.isGuest && !res?.isAdminView && res?.attempt) {
+        if (res?.isGuest && !res?.isAdminView && res?.attempt && (res.attempt.status === 'completed' || res.attempt.status === 'abandoned')) {
           const a = res.attempt;
           upsertLocalGuestAttempt({
             attemptId: a.id || attemptId,
@@ -88,7 +93,7 @@ export const ResultReportPage: React.FC = () => {
             mode: a.mode,
             setId: a.setId ?? null,
             subtestFilter: a.subtestFilter ?? null,
-            status: 'completed',
+            status: a.status === 'abandoned' ? 'abandoned' : 'completed',
             scoreOverall: a.scoreOverall ?? null,
             pointsTotal: a.pointsTotal ?? 0,
             answeredCount: a.answeredCount ?? 0,
@@ -104,8 +109,11 @@ export const ResultReportPage: React.FC = () => {
         }
       })
       .catch((e) => setError(e.message || 'Gagal memuat laporan hasil'))
-      .finally(() => setLoading(false));
-  }, [attemptId]);
+      .finally(() => {
+        setLoading(false);
+        setRefreshingProvisional(false);
+      });
+  }, [attemptId, adminQueryFlag]);
 
   useEffect(() => {
     setSelectedSubtestId('all');
@@ -315,6 +323,8 @@ export const ResultReportPage: React.FC = () => {
   const modeLabel = MODE_LABELS[att.mode] || att.mode.replace('_', ' ');
   const isGuest: boolean = data.isGuest;
   const isAdminView: boolean = Boolean(data.isAdminView);
+  const isProvisional: boolean = Boolean(data.isProvisional || att.status === 'active');
+  const isArchived: boolean = Boolean(data.isArchived || att.status === 'abandoned');
   const adminOwnerMeta = data.adminOwnerMeta as {
     isGuest: boolean;
     userId: string | null;
@@ -416,6 +426,16 @@ export const ResultReportPage: React.FC = () => {
               <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-primary)] text-[var(--text-on-accent)] font-bold uppercase tracking-wide whitespace-nowrap shrink-0">
                 Inspeksi Superadmin
               </span>
+              {isProvisional && (
+                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--status-warning-border)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] font-bold uppercase tracking-wide whitespace-nowrap shrink-0">
+                  Rapor Sementara (Aktif)
+                </span>
+              )}
+              {isArchived && (
+                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--border-strong)] bg-[var(--surface-card)] text-[var(--text-secondary)] font-bold uppercase tracking-wide whitespace-nowrap shrink-0">
+                  Diarsipkan (Kosong)
+                </span>
+              )}
               <span className="font-bold text-[var(--text-primary)] truncate">{adminOwnerMeta.name}</span>
               {adminOwnerMeta.username ? (
                 <span className="font-mono-num text-[var(--accent-text)]">@{adminOwnerMeta.username}</span>
@@ -428,6 +448,16 @@ export const ResultReportPage: React.FC = () => {
                 <span className="text-[var(--text-secondary)] truncate">- {adminOwnerMeta.instansi}</span>
               )}
             </div>
+            {isProvisional && (
+              <p className="text-xs text-[var(--text-secondary)]">
+                Mode pratinjau read-only terhadap sesi yang masih berjalan. Tidak menghentikan atau mengubah sesi peserta.
+              </p>
+            )}
+            {isArchived && (
+              <p className="text-xs text-[var(--text-secondary)]">
+                Sesi latihan ini melewati batas waktu dengan 0 jawaban dan diarsipkan otomatis. Kunci &amp; pembahasan soal tetap tersedia.
+              </p>
+            )}
             {att.appealApprovedAt && (
               <p className="text-xs text-[var(--status-success-text)] font-medium">
                 Banding disetujui oleh @{att.appealApprovedBy || 'superadmin'}
@@ -439,17 +469,31 @@ export const ResultReportPage: React.FC = () => {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isProvisional && (
+              <button
+                type="button"
+                disabled={refreshingProvisional}
+                onClick={() => {
+                  setRefreshingProvisional(true);
+                  loadResult();
+                }}
+                className="btn btn-warning btn-sm whitespace-nowrap"
+              >
+                <RefreshCwIcon className={`w-3.5 h-3.5 ${refreshingProvisional ? 'animate-spin' : ''}`} />
+                <span>{refreshingProvisional ? 'Memuat...' : 'Muat Ulang Progres'}</span>
+              </button>
+            )}
             {att.integrityStatus === 'flagged' && (
               <button
                 type="button"
                 disabled={approvingAppeal}
                 onClick={handleQuickApproveAppeal}
-                className="btn btn-primary btn-sm"
+                className="btn btn-primary btn-sm whitespace-nowrap"
               >
                 {approvingAppeal ? 'Memproses...' : 'Loloskan Banding (Clean)'}
               </button>
             )}
-            <Link to="/AsesmenProASN/admin" className="btn btn-secondary btn-sm">
+            <Link to="/AsesmenProASN/admin" className="btn btn-secondary btn-sm whitespace-nowrap">
               Kembali ke Panel Superadmin
             </Link>
           </div>
@@ -457,13 +501,26 @@ export const ResultReportPage: React.FC = () => {
       )}
 
       <header className="relative surface-panel p-5 sm:p-6 space-y-4">
-        <BurstConfetti triggerKey={att.scoreOverall !== null && att.scoreOverall >= 70 ? 1 : 0} variant="victory" />
+        <BurstConfetti
+          triggerKey={!isProvisional && !isArchived && att.scoreOverall !== null && att.scoreOverall >= 70 ? 1 : 0}
+          variant="victory"
+        />
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
               <span className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)] uppercase tracking-wide whitespace-nowrap shrink-0">
                 {modeLabel}
               </span>
+              {isProvisional && (
+                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--status-warning-border)] bg-[var(--status-warning-soft)] text-[var(--status-warning-text)] font-bold uppercase tracking-wide whitespace-nowrap shrink-0">
+                  Sementara - Sesi Aktif
+                </span>
+              )}
+              {isArchived && (
+                <span className="px-2 py-0.5 rounded-[var(--radius-xs)] border border-[var(--border-strong)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] font-bold uppercase tracking-wide whitespace-nowrap shrink-0">
+                  Diarsipkan
+                </span>
+              )}
               {att.setId && (
                 <>
                   <span>|</span>
@@ -478,18 +535,22 @@ export const ResultReportPage: React.FC = () => {
             </div>
 
             <h1 className="font-display text-[var(--text-h1)] font-extrabold tracking-[-0.025em] text-[var(--text-primary)]">
-              Laporan Hasil Asesmen ProASN
+              {isProvisional
+                ? 'Laporan Hasil Asesmen ProASN (Sementara)'
+                : isArchived
+                ? 'Arsip Sesi Latihan ProASN (Diarsipkan)'
+                : 'Laporan Hasil Asesmen ProASN'}
             </h1>
 
             <p className="text-sm text-[var(--text-secondary)] font-mono-num">
-              Terjawab {att.answeredCount} butir - Benar/Optimal {att.correctCount} - Total {att.pointsTotal} pts
+              Terjawab {att.answeredCount} / {att.totalQuestions} butir - Benar/Optimal {att.correctCount} - Total {att.pointsTotal} pts
             </p>
           </div>
 
           <div className="surface-subtle px-5 py-3.5 flex items-center gap-4 shrink-0">
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                Skor ProASN
+                {isProvisional ? 'Skor Sementara' : isArchived ? 'Skor Arsip' : 'Skor ProASN'}
               </div>
               <div className="text-3xl font-extrabold font-mono-num text-[var(--accent-text)] mt-0.5">
                 {att.scoreOverall !== null ? <AnimatedNumber value={Math.round(att.scoreOverall)} suffix="%" durationMs={650} /> : 'Profil'}
@@ -497,6 +558,26 @@ export const ResultReportPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {isProvisional && (
+          <div
+            role="status"
+            className="rounded-[var(--radius-md)] border border-[var(--status-warning-border)] bg-[var(--status-warning-soft)] px-4 py-3 text-xs sm:text-sm text-[var(--status-warning-text)] leading-relaxed"
+          >
+            <span className="font-bold">Status Sementara (Belum Selesai):</span>{' '}
+            Peserta masih mengerjakan sesi ini ({att.answeredCount} dari {att.totalQuestions} butir terjawab). Skor rapor dan pembahasan di bawah bersifat sementara (read-only) dan dapat berubah sampai peserta menekan Akhiri atau batas waktu spare berakhir.
+          </div>
+        )}
+
+        {isArchived && (
+          <div
+            role="status"
+            className="rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-4 py-3 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed"
+          >
+            <span className="font-bold text-[var(--text-primary)]">Sesi Diarsipkan (Kosong Expired):</span>{' '}
+            Sesi latihan ini melewati batas waktu spare/idle tanpa ada jawaban tersimpan sehingga diarsipkan otomatis dan tidak masuk Leaderboard maupun kredit XP. {isAdminView ? 'Superadmin' : 'Anda'} tetap dapat meninjau paket soal serta pembahasannya di tab Pembahasan Soal.
+          </div>
+        )}
 
         {claimFeedback && !isGuest && (
           <div
@@ -570,7 +651,7 @@ export const ResultReportPage: React.FC = () => {
               </div>
             )}
           </div>
-        ) : isGuest && !isAdminView && (
+        ) : isGuest && !isAdminView && !isArchived && !isProvisional && (
           <div className="pt-3.5 border-t border-[var(--border-subtle)]">
             <div className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="space-y-1 min-w-0">
@@ -625,7 +706,7 @@ export const ResultReportPage: React.FC = () => {
             events={att.integrityEvents || []}
             isGuest={isGuest}
           />
-        ) : !isGuest && att.scoreOverall === null ? (
+        ) : !isGuest && !isProvisional && !isArchived && att.scoreOverall === null ? (
           <div className="pt-3 border-t border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] leading-relaxed">
             <span className="font-semibold text-[var(--text-primary)]">Catatan Papan Peringkat:</span> Sesi ini hanya memuat instrumen profil non-skor (Tripatha Karier / Talent DNA), sehingga tidak masuk Papan Peringkat bernilai namun tetap tercatat di Profil MyASN dan Profil Publik Anda.
           </div>

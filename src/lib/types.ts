@@ -263,7 +263,7 @@ export interface LocalGuestAttemptRef {
   mode: string;
   setId?: string | null;
   subtestFilter?: string | null;
-  status: 'active' | 'completed';
+  status: 'active' | 'completed' | 'abandoned';
   scoreOverall?: number | null;
   pointsTotal?: number;
   answeredCount?: number;

@@ -1379,13 +1379,10 @@ export async function handleOfflineApi<T = any>(
           } else {
             applyAbandonmentToAttempt(attempt as any, finishedAt, 'auto_abandoned');
             await saveOfflineAttempt(attempt);
-            throw makeErr(409, 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.', 'ATTEMPT_ABANDONED');
           }
         }
-      } else if (attempt.status === 'abandoned') {
-        throw makeErr(409, 'Sesi latihan kosong ini melewati batas waktu dan telah diarsipkan otomatis.', 'ATTEMPT_ABANDONED');
       }
-      if (attempt.status !== 'completed') {
+      if (attempt.status === 'active') {
         if (attempt.mode === 'simulasi_penuh') {
           throw makeErr(
             409,
@@ -1396,12 +1393,65 @@ export async function handleOfflineApi<T = any>(
         attempt = await finalizeOfflineAttempt(bank, attempt, { finishReason: 'manual' });
       }
 
+      const isArchived = attempt.status === 'abandoned';
+      let viewScoreOverall = attempt.score_overall;
+      let viewScorePotensi = attempt.score_potensi;
+      let viewScoreMansoskul = attempt.score_mansoskul;
+      let viewScoreLiterasi = attempt.score_literasi;
+      let viewJpmPercent = attempt.jpm_percent;
+      let viewJpmCategory = attempt.jpm_category;
+      let viewNineBoxPos = attempt.nine_box_pos;
+      let viewRiasec = attempt.riasec;
+      let viewTalentDna = attempt.talentDna;
+      let viewDetail = attempt.detail;
+
+      if (isArchived) {
+        const snapNow = Date.now();
+        const isFlash = attempt.mode === 'flashcard';
+        const scoredRows: ScoredAnswerRow[] = [];
+        for (const it of attempt.items) {
+          if (
+            isFlash &&
+            !(it.answered_at !== null || (it.served_at !== null && it.expires_at !== null && it.expires_at < snapNow))
+          ) {
+            continue;
+          }
+          const q = bank.byId.get(it.question_id);
+          if (!q) continue;
+          scoredRows.push({
+            question_id: q.id,
+            section_code: q.section_code,
+            sub_category: q.sub_category,
+            competency_tag: q.competency_tag,
+            question_type: q.question_type,
+            selected_canonical_key: it.selected_canonical_key,
+            option_weights_json: q.option_weights_json,
+            is_correct: it.is_correct,
+            earned_score: it.earned_score,
+            max_score: it.max_score,
+            response_ms: it.response_ms,
+          });
+        }
+        const snapAuth = await getApiSnapshot<{ user?: { jenjangTarget?: string } }>('auth_me');
+        const archivedReport = computeMyAsnReport(scoredRows, snapAuth?.user?.jenjangTarget || 'Ahli Pertama');
+        viewScoreOverall = archivedReport.scoreOverall;
+        viewScorePotensi = archivedReport.scorePotensi;
+        viewScoreMansoskul = archivedReport.scoreMansoskul;
+        viewScoreLiterasi = archivedReport.scoreLiterasi;
+        viewJpmPercent = archivedReport.jpmPercent;
+        viewJpmCategory = archivedReport.jpmCategory;
+        viewNineBoxPos = archivedReport.nineBoxPos;
+        viewRiasec = archivedReport.riasec;
+        viewTalentDna = archivedReport.talentDna;
+        viewDetail = archivedReport.detail;
+      }
+
       const includeReview = u.searchParams.get('review') === '1';
       let reviewItems: any[] = [];
       if (includeReview) {
         const subById = new Map(bank.subtests.map((s) => [s.id, s]));
         const filteredItems =
-          attempt.mode === 'flashcard'
+          attempt.mode === 'flashcard' && attempt.status === 'completed'
             ? attempt.items.filter((i) => i.answered_at !== null || i.served_at !== null)
             : attempt.items.slice(0, 621);
 
@@ -1454,11 +1504,13 @@ export async function handleOfflineApi<T = any>(
       return {
         ok: true,
         isGuest: !attempt.user_id,
+        isArchived,
         guestName,
         isOffline: true,
         syncedAt: attempt.synced_at ?? null,
         attempt: {
           id: attempt.id,
+          status: attempt.status,
           guestName,
           mode: attempt.mode,
           setId: attempt.set_id,
@@ -1467,16 +1519,16 @@ export async function handleOfflineApi<T = any>(
           correctCount: attempt.correct_count,
           streakBest: attempt.streak_best,
           pointsTotal: attempt.points_total,
-          scoreOverall: attempt.score_overall,
-          scorePotensi: attempt.score_potensi,
-          scoreMansoskul: attempt.score_mansoskul,
-          scoreLiterasi: attempt.score_literasi,
-          jpmPercent: attempt.jpm_percent,
-          jpmCategory: attempt.jpm_category,
-          nineBoxPos: attempt.nine_box_pos,
-          riasec: attempt.riasec,
-          talentDna: attempt.talentDna,
-          detail: attempt.detail,
+          scoreOverall: viewScoreOverall,
+          scorePotensi: viewScorePotensi,
+          scoreMansoskul: viewScoreMansoskul,
+          scoreLiterasi: viewScoreLiterasi,
+          jpmPercent: viewJpmPercent,
+          jpmCategory: viewJpmCategory,
+          nineBoxPos: viewNineBoxPos,
+          riasec: viewRiasec,
+          talentDna: viewTalentDna,
+          detail: viewDetail,
           violationCount: attempt.violation_count,
           integrityStatus: attempt.integrity_status,
           integrityEvents: serializeOfflineIntegrityEvents(attempt.integrity_events),
@@ -1572,6 +1624,7 @@ export async function handleOfflineApi<T = any>(
 
     const toSlim = (a: OfflineAttempt) => ({
       id: a.id,
+      status: a.status,
       mode: a.mode,
       set_id: a.set_id,
       subtest_filter: a.subtest_filter,
@@ -1588,9 +1641,16 @@ export async function handleOfflineApi<T = any>(
         a.integrity_status === 'flagged' || (a.violation_count || 0) > 0
           ? serializeOfflineIntegrityEvents(a.integrity_events)
           : [],
+      started_at: a.started_at,
       finished_at: a.finished_at,
       finish_reason: a.finish_reason ?? null,
     });
+    const archivedForTab = rawOfflineList.filter(
+      (a) => a.status === 'abandoned' && (!activeMode || a.mode === activeMode)
+    );
+    const offlineRecentCombined = [...modeAtts, ...archivedForTab]
+      .sort((a, b) => (b.finished_at || b.started_at || 0) - (a.finished_at || a.started_at || 0))
+      .slice(0, 25);
 
     let report: any = null;
     let selectedMeta: OfflineAttempt | null = null;
@@ -1681,7 +1741,7 @@ export async function handleOfflineApi<T = any>(
       },
       simulasiAttempts: simList.slice(0, 30).map(toSlim),
       modeAttempts: modeAtts.map(toSlim),
-      recentAttempts: modeAtts.slice(0, 20).map(toSlim),
+      recentAttempts: offlineRecentCombined.map(toSlim),
       subtestTitles,
       selectedAttemptId: selectedMeta?.id ?? null,
       weakSpotCount: offlineWeakSet.size,
